@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, chooseBillingSection } from './fixtures';
 import { financialFixture } from './financial-fixture';
 
 test('invoice paid figures use saved money for unpaid, partial, credited and refunded cases', async ({ page }) => {
@@ -110,7 +110,7 @@ test('refund records separately and delivery retry never resends an unknown outc
   await page.getByRole('button',{name:'Confirm refund',exact:true}).click();
   await expect.poll(()=>fixture.payments[0].refunded_paisa).toBe(1180);
   expect(fixture.invoices.find(row=>row.id==='paid')?.amount_paid_paisa).toBe(1180);
-  await page.getByRole('button',{name:'Messages / receipts',exact:true}).click();
+  await chooseBillingSection(page, 'Messages / receipts');
   await expect(page.getByText('Delivery needs review',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Retry message',exact:true}).nth(1)).toBeDisabled();
   await page.getByRole('button',{name:'Retry message',exact:true}).first().click();
@@ -136,9 +136,9 @@ for(const width of [360,390,768,1280])test(`financial screens are read-only and 
   await page.goto('/apps/billing-a?tab=biz-billing&billing_view=invoices');
   await expect(page.getByRole('button',{name:'New invoice',exact:true})).toBeDisabled();
   await expect(page.getByTestId('invoice-unpaid').getByRole('button',{name:'Record payment',exact:true})).toBeDisabled();
-  await page.getByRole('button',{name:'Overview',exact:true}).click();
+  await chooseBillingSection(page, 'Overview');
   await expect(page.getByText('Reporting currency: INR',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Advanced',exact:true}).click();
+  await chooseBillingSection(page, 'Advanced');
   await expect(page.getByRole('button',{name:'Sales',exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

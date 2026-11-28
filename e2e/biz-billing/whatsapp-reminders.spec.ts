@@ -1,4 +1,4 @@
-import { test, expect, billingFixture } from './fixtures';
+import { test, expect, chooseBillingSection, billingFixture } from './fixtures';
 import { financialFixture } from './financial-fixture';
 
 for (const provider of ['meta', 'twilio']) {
@@ -43,7 +43,7 @@ test('WhatsApp receipt failure and unknown admission remain distinct from paymen
   const fixture = await financialFixture(page);
   fixture.deliveries.forEach(row => { row.intent.channel = 'whatsapp'; });
   await page.goto('/apps/billing-a?tab=biz-billing&billing_view=invoices');
-  await page.getByRole('button', { name: 'Messages / receipts', exact: true }).click();
+  await chooseBillingSection(page, 'Messages / receipts');
   await expect(page.getByText('Delivery needs review', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Retry message', exact: true }).nth(1)).toBeDisabled();
   await page.getByRole('button', { name: 'Retry message', exact: true }).first().click();

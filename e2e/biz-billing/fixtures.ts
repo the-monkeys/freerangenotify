@@ -15,6 +15,18 @@ export const test = base.extend<{ isolation: void }>({ isolation: [async ({ page
 }, { auto: true }] });
 export { expect };
 
+// The same journey uses a sheet on compact/narrow screens and a row when it fits.
+export async function chooseBillingSection(page: Page, label: string) {
+  const sheet = page.getByRole('dialog', { name: 'Billing sections', exact: true });
+  await expect(sheet).toBeHidden();
+  const picker = page.getByRole('button', { name: 'Choose billing section', exact: true });
+  const target = page.getByRole('navigation', { name: 'Business billing sections', exact: true }).getByRole('button', { name: label, exact: true });
+  await expect(picker.or(target)).toBeVisible();
+  if (await picker.isVisible()) await picker.click();
+  await target.click();
+  await expect(sheet).toBeHidden();
+}
+
 export async function billingFixture(page: Page, options: { role?: string; gatewayError?: boolean; legacy?: boolean } = {}) {
   const writes: { path: string; method: string; body: Record<string, unknown>; key?: string }[] = [];
   const products = Array.from({ length: 21 }, (_, i) => ({ id: `product-${i}`, app_id: 'billing-a', name: `Product ${i + 1}`, description: 'Service', active: true, tax_rate: 18 }));

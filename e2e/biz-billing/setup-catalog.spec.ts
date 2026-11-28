@@ -1,4 +1,4 @@
-import { test, expect, billingFixture } from './fixtures';
+import { test, expect, chooseBillingSection, billingFixture } from './fixtures';
 
 for (const width of [360, 390, 768, 1280]) test(`guided setup and typed settings at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
@@ -6,7 +6,7 @@ for (const width of [360, 390, 768, 1280]) test(`guided setup and typed settings
   await page.goto('/apps/billing-a?tab=biz-billing');
   await expect(page.getByRole('heading', { name: 'Set up customer billing' })).toBeVisible();
   await expect(page.getByText('Manual payments available', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Business settings', exact: true }).click();
+  await chooseBillingSection(page, 'Business settings');
   await expect(page.getByLabel('Default currency')).toHaveValue('INR');
   await page.getByLabel('Default currency').selectOption('USD');
   await page.getByRole('button', { name: 'Save default currency', exact: true }).click();
@@ -40,7 +40,7 @@ test('failed lifecycle readiness does not claim manual billing is available', as
 test('gateway credentials are write-only and viewer has no editing controls', async ({ page }) => {
   const fixture = await billingFixture(page);
   await page.goto('/apps/billing-a?tab=biz-billing');
-  await page.getByRole('button', { name: 'Business settings', exact: true }).click();
+  await chooseBillingSection(page, 'Business settings');
   await page.getByLabel('Razorpay account ID').fill('acc_fixture');
   await page.getByLabel('Razorpay key ID').fill('fixture-key');
   await page.getByLabel('Razorpay key secret').fill('ONLY_IN_FORM_FIXTURE');
@@ -52,7 +52,7 @@ test('gateway credentials are write-only and viewer has no editing controls', as
   await billingFixture(page, { role: 'viewer' });
   await page.reload();
   await expect(page.getByText('Read-only billing access', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Business settings', exact: true }).click();
+  await chooseBillingSection(page, 'Business settings');
   await expect(page.getByRole('button', { name: 'Save payment account', exact: true })).toBeDisabled();
 });
 
@@ -60,7 +60,7 @@ for (const width of [360, 390, 768, 1280]) test(`catalog pagination and new INR 
   await page.setViewportSize({ width, height: 900 });
   const fixture = await billingFixture(page);
   await page.goto('/apps/billing-a?tab=biz-billing');
-  await page.getByRole('button', { name: 'Catalog', exact: true }).click();
+  await chooseBillingSection(page, 'Catalog');
   await expect(page.getByText('Product 1', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Next products', exact: true }).click();
   await expect(page.getByText('Product 21', { exact: true })).toBeVisible();

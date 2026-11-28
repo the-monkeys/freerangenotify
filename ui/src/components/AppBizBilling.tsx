@@ -11,6 +11,8 @@ import BizBillingCatalog from './biz-billing/BizBillingCatalog';
 import { BillingLoadError } from './biz-billing/BillingForm';
 import { useBizBillingResource } from './biz-billing/useBizBillingResource';
 import { BillingActions } from './biz-billing/BillingActions';
+import { billingViews as views, BillingSectionNavigation, type BillingView as View } from './navigation/BillingSectionNavigation';
+import { useNavigation } from './navigation/NavigationProvider';
 
 const Invoices = lazy(() => import('./biz-billing/BizBillingInvoices'));
 const Subscriptions = lazy(() => import('./biz-billing/BizBillingSubscriptions'));
@@ -20,13 +22,12 @@ const Overview = lazy(() => import('./biz-billing/BizBillingOverview'));
 const Sales = lazy(() => import('./biz-billing/BizBillingSalesPanel'));
 const Operations = lazy(() => import('./biz-billing/BizBillingOpsPanel'));
 const Insights = lazy(() => import('./biz-billing/BizBillingInsightsPanel'));
-const views = ['setup', 'overview', 'catalog', 'subscriptions', 'invoices', 'payments', 'deliveries', 'settings', 'advanced'] as const;
-type View = typeof views[number];
 type Props = { apiKey: string; appId: string; role?: TeamRole; ownerId?: string };
 
 function BillingShell({ apiKey, appId, role, ownerId }: Props) {
   const { user } = useAuth();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const navigation = useNavigation();
   const value = params.get('billing_view');
   const view: View = views.includes(value as View) ? value as View : 'setup';
   const canManage = role ? ['owner', 'admin', 'editor'].includes(role) : !!ownerId && ownerId === user?.user_id;
@@ -34,20 +35,20 @@ function BillingShell({ apiKey, appId, role, ownerId }: Props) {
   const [advanced, setAdvanced] = useState('sales');
   const preferences = useBizBillingResource(`${appId}:preferences`, signal => bizBillingAPI.getBillingConfig(apiKey, 'preferences', signal));
   function navigate(next: View) {
-    if (next === view) return;
-    if (!window.dispatchEvent(new Event('billing:before-navigate', { cancelable: true })) && !window.confirm('Discard unsaved billing changes?')) return;
-    setParams(previous => { const updated = new URLSearchParams(previous); updated.set('billing_view', next); return updated; }, { replace: true });
+    if (next === view) { if (navigation.overlay === 'billing') navigation.closeOverlay(); return; }
+    const updated = new URLSearchParams(params);
+    updated.delete('nav'); updated.delete('menu'); updated.set('billing_view', next);
+    navigation.navigateTo(`/apps/${appId}?${updated}`);
   }
   function changeMode(next: BillingMode) {
     if (next === mode) return;
     if (!window.dispatchEvent(new Event('billing:payment-mode-change', { cancelable: true })) && !window.confirm('Discard unsaved payment-account credentials?')) return;
     setMode(next);
   }
-  const labels: Record<View, string> = { setup: 'Setup', overview:'Overview', catalog: 'Catalog', subscriptions: 'Subscriptions', invoices: 'Invoices', payments: 'Payments', deliveries:'Messages / receipts', settings: 'Business settings', advanced: 'Advanced' };
   return <section className="min-w-0 space-y-5" aria-label="Business billing">
     <header><h2 className="text-2xl font-semibold">Business billing</h2><p className="mt-1 text-sm text-muted-foreground">Bill your own customers for your products and services.</p></header>
     {!canManage && <p role="status" className="rounded-md border p-3 text-sm">Read-only billing access</p>}
-    <nav aria-label="Business billing sections" className="flex flex-wrap gap-2">{views.map(item => <Button key={item} variant={view === item ? 'default' : 'outline'} aria-current={view === item ? 'page' : undefined} onClick={() => navigate(item)}>{labels[item]}</Button>)}</nav>
+    <BillingSectionNavigation view={view} onNavigate={navigate} />
     {preferences.error ? <BillingLoadError label="currency preferences" retry={preferences.retry} /> : null}
     {view === 'setup' && <BizBillingSetup apiKey={apiKey} appId={appId} canManage={canManage} currency={preferences.data?.default_currency ?? 'INR'} mode={mode} onMode={changeMode} onSettings={() => navigate('settings')} onCatalog={() => navigate('catalog')} />}
     {view === 'settings' && <BizBillingSettings apiKey={apiKey} appId={appId} canManage={canManage} mode={mode} onMode={changeMode} onCurrencySaved={preferences.retry} />}
