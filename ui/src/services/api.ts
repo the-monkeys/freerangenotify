@@ -193,11 +193,22 @@ interface ApiResponse<T> {
 interface ApplicationListResponse {
   applications: Application[];
   total_count: number;
-  limit: number;
-  offset: number;
+  page: number;
+  page_size: number;
 }
 
+export type ApplicationSummary = Pick<Application, 'app_id' | 'app_name' | 'description'>;
+
 export const applicationsAPI = {
+  listPage: async (page = 1, signal?: AbortSignal) => {
+    const { data } = await api.get<ApiResponse<ApplicationListResponse>>('/apps/', { params: { page, page_size: 100 }, signal });
+    const result = data.data;
+    return {
+      applications: (result?.applications ?? []).map(({ app_id, app_name, description }): ApplicationSummary => ({ app_id, app_name, description })),
+      total_count: result?.total_count ?? 0,
+      page_size: result?.page_size ?? 100,
+    };
+  },
   list: async () => {
     const { data } = await api.get<ApiResponse<ApplicationListResponse>>('/apps/');
     return data.data?.applications ?? [];

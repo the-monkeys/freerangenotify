@@ -7,6 +7,7 @@ import { Button } from './ui/button';
 import { getDocLabelForPath } from '../config/docsNav';
 import { GuardedLink, useNavigation } from './navigation/NavigationProvider';
 import { useAppNavOptional } from '../contexts/AppNavContext';
+import { ApplicationSwitcher } from './navigation/ApplicationSwitcher';
 
 function useBreadcrumb(): { label: string; segments: { label: string; path?: string }[] } {
     const location = useLocation();
@@ -66,7 +67,7 @@ const Topbar: React.FC = () => {
                 <div className="flex min-w-0 items-center gap-3">
                     {navigation.compact && !navigation.appID && <Button type="button" variant="ghost" className="size-11 shrink-0" data-navigation-trigger aria-label="Open navigation" aria-expanded={navigation.overlay === 'workspace'} onClick={() => navigation.openOverlay('workspace')}><Menu className="size-5" /></Button>}
 
-                    {navigation.compact && navigation.appID ? <span className="truncate text-sm font-semibold" title={activeAppName}>{activeAppName}</span> : <nav className="flex min-w-0 flex-wrap items-center gap-1 text-sm" aria-label="Breadcrumb">
+                    {navigation.compact && navigation.appID ? <ApplicationSwitcher name={activeAppName} /> : <nav className="flex min-w-0 flex-wrap items-center gap-1 text-sm" aria-label="Breadcrumb">
                         {segments.map((segment, i) => {
                             const displayLabel = !segment.path && isAppDetailRoute
                                 ? (activeAppName || 'Application')
@@ -83,7 +84,7 @@ const Topbar: React.FC = () => {
                                         {segment.label}
                                     </GuardedLink>
                                 ) : (
-                                    <span className="text-foreground font-medium">{displayLabel}</span>
+                                    isAppDetailRoute ? <ApplicationSwitcher name={displayLabel} /> : <span className="text-foreground font-medium">{displayLabel}</span>
                                 )}
                             </React.Fragment>
                             );
