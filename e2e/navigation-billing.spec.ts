@@ -92,3 +92,26 @@ for (const width of [1100, 1920, 2089]) test(`desktop billing exposes every sect
   await expect(navigation.getByRole('button', { name: 'Business settings', exact: true })).toHaveAttribute('aria-current', 'page');
   expect(fixture.writes.filter(write => write.path !== '/admin/sse/token')).toHaveLength(0);
 });
+
+for (const width of [390, 768, 1280]) test(`advanced billing keeps its header stationary when panels change height at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await billingFixture(page);
+  await page.goto('/apps/billing-a?tab=biz-billing&billing_view=advanced');
+  // Reproduce the classic scrollbar used on Windows, including on CI hosts.
+  await page.addStyleTag({ content: '::-webkit-scrollbar { width: 17px; }' });
+  await expect(page.getByText('No estimates.', { exact: true })).toBeVisible();
+  const heading = page.getByRole('heading', { name: 'Business billing', exact: true });
+  const reference = await heading.boundingBox();
+  for (const name of ['Operations', 'Insights', 'Sales']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByRole('button', { name, exact: true })).toHaveAttribute('data-variant', 'default');
+    if (name === 'Insights') await expect(page.getByText('Tax summary', { exact: true })).toBeVisible();
+    await expect.poll(async () => {
+      const bounds = await heading.boundingBox();
+      return Math.abs(bounds!.width - reference!.width);
+    }).toBeLessThan(1);
+    const bounds = await heading.boundingBox();
+    expect(Math.abs(bounds!.x - reference!.x)).toBeLessThan(1);
+    expect(Math.abs(bounds!.y - reference!.y)).toBeLessThan(1);
+  }
+});

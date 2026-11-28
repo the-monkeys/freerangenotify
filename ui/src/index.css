@@ -126,6 +126,11 @@
   html {
     @apply font-sans;
     }
+  @media screen {
+    html {
+      scrollbar-gutter: stable;
+    }
+  }
 }
 
 .scrollbar-hide::-webkit-scrollbar {
