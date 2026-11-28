@@ -810,3 +810,70 @@ Proposed defaults resolving the design-review questions (builder choices for the
 - Proposed mobile Back behavior: an open navigation sheet is dismissed before leaving the underlying page. Selecting a different destination replaces that temporary menu entry with the destination, so Back returns to the prior visible page, not an abandoned overlay. Billing section changes become navigable pages in history on both compact and wide layouts; repeated selection of the current page adds no entry. This is an explicit proposed UX change from the current replace-only billing section navigation, while existing deep-link/query formats remain supported. Test close buttons, Escape, Back/forward and dirty-form cancellation consistently.
 
 Final fix verification checkpoint: CI46183968060 completed SUCCESS for implementation9347107; all eight jobs passed (unit tests, messaging race checks, integration tests, documentation/public UI, required business billing, coverage and both image builds). Required billing Go summary recorded345passed/0skipped; that gate also completed its migration rehearsal, browser suites and SDK/type/build checks. GHCR login steps were skipped for both manual feature-branch image builds; no production publishing/deployment, PR or merge occurred. Documentation-only follow-ups preserve the walkthrough context and navigation proposal; they do not change the verified runtime implementation. Feedback1's application-creation acceptance is complete, with existing records preserved and the visible double-click/refresh plus database count checks passed. The navigation design reviewer reported nothing important left after the proposed defaults were documented; detailed user review and the subsequent implementation task plan are next. Navigation code is still unchanged, and all other existing feedback remains tracked.
+
+## Approved navigation implementation follow-up — 2026-11-29
+
+User approved native phase-wise implementation on this same branch. This authorizes the detailed design above and routine implementation decisions; do not stop for repeated between-phase confirmations. Keep Tasks1–25/history intact; navigation continues as Tasks26–32.
+
+**Goal:** Deliver the approved three-level responsive navigation without changing APIs or existing data.
+**Architecture:** Reuse the central destination inventory and existing router, add one shared navigation controller for temporary sheets and guarded transitions, and render compact or wide navigation from that model. Financial components and idempotent creation remain unchanged.
+**Tech stack:** Existing React/TypeScript, React Router, Radix Sheet/Dialog, Tailwind and Playwright; no new dependencies.
+**Spec:** Navigation follow-up design proposal and proposed defaults immediately above.
+**Execution:** Native inline implementation; checkbox ledger follows each task's RED/GREEN evidence and focused commit. Existing unrelated changes stay unstaged.
+
+Global constraints: same codex/business-billing-end-to-end branch; compact below1024CSSpx; preserve all route IDs, billing_view and valid environment state; no app renames/merges/deletes, migrations, PR or deployment; only one existing local Compose cluster, telemetry disabled and Mailpit retained. Reuse current labels Subscribers/Notifications for compatibility; simplify Home/Business billing wording where context is explicit.
+
+Review focus: duplicated app names; stale account/app state while requests resolve; dirty forms across every navigation path; Back/forward with a temporary sheet and changed viewport; long/short screens with zoom, keyboard and bottom safe areas. Tasks29,28,30,28and32 respectively own these checks.
+
+### Task 26: Accessible workspace drawer controls (phase1a)
+Files: ui/src/components/ui/sidebar.tsx, ui/src/components/Sidebar.tsx; e2e/navigation.spec.ts and e2e/mocked.config.ts.
+Interfaces: existing useSidebar toggleSidebar/openMobile; retain its public API.
+- [ ] Add failing browser checks for a labeled44px workspace opener and Close navigation button; close/reopen at390px must work without navigation or writes.
+- [ ] Run headed navigation selection; observe expected inaccessible-control failures.
+- [ ] Give the trigger a clear Menu icon/name and44px target; distinguish mobile Close navigation from desktop Collapse sidebar. Keep native Sheet focus behavior.
+- [ ] Run selection GREEN and commit only this control fix/tests.
+
+### Task 27: Respect explicit contextual-sidebar collapse (phase1b)
+Files: ui/src/components/Sidebar.tsx; e2e/navigation.spec.ts.
+Interfaces: reuse existing sidebar state; no new persistence.
+- [ ] Add failing test: on an app or docs page at1280px, collapse remains collapsed after settling and after repeated toggles.
+- [ ] Observe RED; remove the effect that forces contextual navigation open on every collapsed state.
+- [ ] Verify GREEN and commit separately.
+
+### Task 28: Visible collapsed-sidebar recovery (phase1c)
+Files: ui/src/components/Sidebar.tsx; e2e/navigation.spec.ts.
+Interfaces: existing state/setOpen; labeled Expand sidebar action.
+- [ ] Add failing checks for visible, keyboard-operable Expand sidebar on workspace and app pages, including768px before the compact-shell change.
+- [ ] Observe RED; retain a visible expand control in the rail, preserve the logo link's normal meaning, and avoid duplicate hidden controls.
+- [ ] Verify GREEN, commit separately. Later compact tablet behavior supersedes the768px rail expectation with a reachable drawer.
+
+### Task 29: Compact application shell and guarded navigation (phase2)
+Files: create ui/src/components/navigation/NavigationProvider.tsx and AppNavigation.tsx; modify ui/src/config/appDetailNav.tsx, layouts/DashboardLayout.tsx, components/Topbar.tsx, components/Sidebar.tsx, hooks/use-mobile.ts, pages/AppDetail.tsx; e2e/navigation.spec.ts.
+Interfaces: provider exposes appID, overlay(applications|billing|null), openOverlay, closeOverlay, navigateTo(url,{replace?}), and leave guard; AppNavigation derives primary/More entries from ALL_TABS. Consumers use the same controller, not independent modal state.
+- [ ] Add failing cases for five primary links and searchable More below1024px; all existing app destinations, both credit/business billing links and global workspace access; unchanged1280px sidebar; no horizontal overflow.
+- [ ] Add failing Back/forward/same-page and dirty-settings cancellation checks. Unresolved creation must survive navigation with its original key.
+- [ ] Observe RED. Introduce route-backed transient menu state, shared billing:before-navigate guard, compact bottom bar/More view and app-context header. Keep account bell distinct. Preserve query fields for same-app destinations and clear unrelated object selection when switching views.
+- [ ] Make compact threshold1024 consistent in hook/sidebar/layout classes. Bottom bar uses safe-area spacing and main content reserves its height; avoid duplicate mobile/wide landmarks and expensive rerenders.
+- [ ] Verify navigation selection plus application-create cases GREEN; production TypeScript/build; commit the compact-shell feature.
+
+### Task 30: Searchable application switcher with isolated context (phase3)
+Files: create ui/src/components/navigation/ApplicationSwitcher.tsx; modify NavigationProvider.tsx, Topbar.tsx and existing AppsContext/api list only if needed for complete paging; e2e/navigation.spec.ts.
+Interfaces: switcher consumes current appID and existing app summaries; navigateTo target /apps/:id?tab=overview. Lists use app_id as key and a short ID for duplicate names; never persist credentials.
+- [ ] Add failing tests for duplicate-name selection, search/paging, no-results, loading/failure, account isolation and delayed app-name updates. App switching drops source environment/entity parameters and honors dirty guards.
+- [ ] Observe RED. Implement one accessible modal sheet with search, selected state, All applications, Workspace/account and Help destinations. Reuse scoped summaries; fail closed rather than showing another account's stale apps.
+- [ ] Verify GREEN; commit separately. No new backend behavior is required: retain existing paginated GET contract and report list-load failures honestly.
+
+### Task 31: Responsive business-billing section navigation (phase4)
+Files: create ui/src/components/navigation/BillingSectionNavigation.tsx; modify components/AppBizBilling.tsx and NavigationProvider.tsx; e2e/navigation.spec.ts and existing billing UI specs as needed.
+Interfaces: reuse existing nine View identifiers and labels; pass current view, navigate(view) and labels to the section-navigation component.
+- [ ] Add failing compact picker/all-nine-destinations tests, selected page, Back/forward/Close/Escape, short-height reachability, query preservation, dirty settings and read-only access without writes.
+- [ ] Observe RED. Replace wrapped buttons with width-aware section navigation and the shared modal sheet. Keep all financial views/settings behavior intact. Use URL-backed selection, no duplicate page entries, and one overlay at a time; wider navigation follows existing app section styling.
+- [ ] Verify navigation + complete billing browser suite GREEN; commit separately.
+
+### Task 32: Compatibility, visible walkthrough and final review (phase5)
+Files: existing master plan and UI documentation affected by changed navigation; fix-specific files only if review exposes defects.
+- [ ] Run full mocked and billing/docs browser suites in headed local fixtures, TypeScript/production UI build and meaningful existing compatibility checks. Do not count skips as executed tests.
+- [ ] Fresh review of this navigation commit range, including all five Review Focus cases; repair important findings using RED/GREEN and separate commits.
+- [ ] Rebuild/restart only the saved local project's UI if backend unchanged; preserve all volumes, three saved applications, other projects and Mailpit isolation.
+- [ ] Verify the rebuilt app in the visible built-in browser at phone/tablet/desktop dimensions. Do not perform financial writes or reset accounts for navigation tests.
+- [ ] Update master feedback statuses/evidence and UI/API documentation only where navigation changed; scan secrets, push same branch and check non-deploying CI. No PR or production deployment.
