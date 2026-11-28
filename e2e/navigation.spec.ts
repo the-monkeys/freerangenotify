@@ -32,3 +32,15 @@ for (const path of ['/apps/billing-a', '/docs/getting-started']) test(`contextua
     await expect(sidebar).toHaveAttribute('data-state', 'expanded');
   }
 });
+
+for (const path of ['/apps', '/apps/billing-a']) for (const width of [768, 1280]) test(`collapsed sidebar has an accessible expand control at ${width}px on ${path}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await billingFixture(page);
+  await page.goto(path);
+  await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click();
+  const expand = page.getByRole('button', { name: 'Expand sidebar', exact: true });
+  await expect(expand).toBeVisible();
+  await expand.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Collapse sidebar', exact: true })).toBeVisible();
+});

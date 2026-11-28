@@ -30,7 +30,7 @@ const SidebarNav: React.FC = () => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const { theme, toggleTheme } = useTheme();
-    const { state, setOpen, toggleSidebar, isMobile } = useSidebar();
+    const { state, toggleSidebar, isMobile } = useSidebar();
     const [changePasswordOpen, setChangePasswordOpen] = useState(false);
     const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
     const [verifyPhoneOpen, setVerifyPhoneOpen] = useState(false);
@@ -61,26 +61,18 @@ const SidebarNav: React.FC = () => {
         navigate('/register', { replace: true });
     };
 
-    const handleLogoClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-        if (state === 'collapsed') {
-            e.preventDefault();
-            setOpen(true);
-        }
-    };
+    const collapsed = state === 'collapsed' && !isMobile;
 
     return (
         <>
-            <SidebarHeader className="p-4 flex flex-row items-center justify-between">
+            <SidebarHeader className={`flex flex-row items-center justify-between ${collapsed ? 'p-0.5' : 'p-4'}`}>
+                {collapsed ? <Button type="button" variant="ghost" className="size-11 shrink-0" onClick={toggleSidebar} aria-label="Expand sidebar"><SidebarOpen className="size-5" /></Button> : <>
                 <Link
                     to="/"
                     className="group flex flex-1 items-center gap-2.5 rounded-lg no-underline transition-colors group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
-                    onClick={handleLogoClick}
                 >
                     <div className="relative size-5">
-                        <Logo className={`size-5 ${state === 'collapsed' ? 'opacity-100 group-hover:opacity-0' : 'opacity-100'}`} />
-                        {state === 'collapsed' && (
-                            <SidebarOpen className="absolute inset-0 size-5 dark:text-white text-accent opacity-0 transition-opacity group-hover:opacity-100" />
-                        )}
+                        <Logo className="size-5" />
                     </div>
                     <span className="text-sm font-semibold tracking-tight text-sidebar-foreground group-data-[collapsible=icon]:hidden">
                         FreeRange <span className="font-normal text-muted-foreground">Notify</span>
@@ -90,11 +82,12 @@ const SidebarNav: React.FC = () => {
                     type="button"
                     variant="ghost"
                     onClick={toggleSidebar}
-                    className={`size-11 shrink-0 rounded transition-colors hover:bg-sidebar-accent/50 ${state === 'collapsed' && !isMobile ? 'hidden' : 'block'}`}
+                    className="size-11 shrink-0 rounded transition-colors hover:bg-sidebar-accent/50"
                     aria-label={isMobile ? 'Close navigation' : 'Collapse sidebar'}
                 >
                     {isMobile ? <X className="size-5" /> : <SidebarClose className="size-5 dark:text-white text-accent" />}
                 </Button>
+                </>}
             </SidebarHeader>
 
             <SidebarContent className="overflow-hidden">
