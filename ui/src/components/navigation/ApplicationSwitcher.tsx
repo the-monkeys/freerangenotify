@@ -38,9 +38,9 @@ function ApplicationChoices() {
   }, [attempt]);
   const query = search.trim().toLocaleLowerCase();
   const matches = rows.filter(row => `${row.app_name} ${row.app_id}`.toLocaleLowerCase().includes(query));
-  return <>
+  return <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain">
     <Input autoFocus aria-label="Search applications" placeholder="Search applications" value={search} onChange={event => setSearch(event.target.value)} className="h-11 shrink-0" />
-    <div className="min-h-0 overflow-y-auto overscroll-contain" aria-label="Applications">
+    <div className="max-h-[40dvh] min-h-12 overflow-y-auto overscroll-contain" aria-label="Applications">
       {loading && <p role="status" className="p-3 text-muted-foreground">Loading applications…</p>}
       {failed ? <div role="alert" className="space-y-3 p-3"><p>Could not load applications. Please try again.</p><Button variant="outline" onClick={() => setAttempt(value => value + 1)}>Retry applications</Button></div> : matches.map(row => {
         const prefix = row.app_id.slice(0, 8);
@@ -58,7 +58,7 @@ function ApplicationChoices() {
       <Button variant="ghost" className="min-h-11 justify-start" onClick={navigation.openWorkspace}>Workspace &amp; account</Button>
       <GuardedLink className="flex min-h-11 items-center px-3" to="/docs/getting-started">Help &amp; documentation</GuardedLink>
     </div>
-  </>;
+  </div>;
 }
 
 export function ApplicationSwitcher({ name }: { name: string }) {

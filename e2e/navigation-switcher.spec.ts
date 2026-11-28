@@ -104,3 +104,19 @@ test('switcher loading is explicit and delayed old application details cannot re
   await expect(page.getByLabel('Application Name', { exact: true })).toHaveValue('Second Business');
   await expect(page.getByRole('button', { name: 'Switch application', exact: true })).not.toContainText('Old app response');
 });
+
+test('short-screen application switcher keeps choices and help reachable', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 320 });
+  await switching(page);
+  await page.goto('/apps/billing-a?tab=biz-billing');
+  await page.getByRole('button', { name: 'Switch application', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Switch application', exact: true });
+  const current = sheet.getByRole('button', { name: /Aarav Textiles.*billing-a/ });
+  await expect(current).toBeInViewport({ ratio: 0.9 });
+  await current.click();
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL(/\/apps\/billing-a\?/);
+  await page.getByRole('button', { name: 'Switch application', exact: true }).click();
+  await sheet.getByRole('link', { name: 'Help & documentation', exact: true }).click();
+  await expect(page).toHaveURL(/\/docs\/getting-started/);
+});
