@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { Sun, Moon, SidebarOpen, SidebarClose } from 'lucide-react';
+import { Sun, Moon, SidebarOpen, SidebarClose, X } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import UserMenu from './UserMenu';
 import ChangePasswordDialog from './ChangePasswordDialog';
@@ -30,7 +30,7 @@ const SidebarNav: React.FC = () => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const { theme, toggleTheme } = useTheme();
-    const { state, setOpen, toggleSidebar } = useSidebar();
+    const { state, setOpen, toggleSidebar, isMobile } = useSidebar();
     const [changePasswordOpen, setChangePasswordOpen] = useState(false);
     const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
     const [verifyPhoneOpen, setVerifyPhoneOpen] = useState(false);
@@ -96,10 +96,10 @@ const SidebarNav: React.FC = () => {
                     type="button"
                     variant="ghost"
                     onClick={toggleSidebar}
-                    className={`rounded p-1 transition-colors hover:bg-sidebar-accent/50 ${state === 'collapsed' ? 'hidden' : 'block'}`}
-                    aria-label="Collapse sidebar"
+                    className={`size-11 shrink-0 rounded transition-colors hover:bg-sidebar-accent/50 ${state === 'collapsed' && !isMobile ? 'hidden' : 'block'}`}
+                    aria-label={isMobile ? 'Close navigation' : 'Collapse sidebar'}
                 >
-                    <SidebarClose className="size-5 dark:text-white text-accent" />
+                    {isMobile ? <X className="size-5" /> : <SidebarClose className="size-5 dark:text-white text-accent" />}
                 </Button>
             </SidebarHeader>
 

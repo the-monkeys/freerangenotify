@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { LucideChevronsLeft, LucideChevronsRight } from "lucide-react"
+import { LucideChevronsLeft, LucideChevronsRight, Menu } from "lucide-react"
 import { Slot } from "radix-ui"
 
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -194,6 +194,10 @@ function Sidebar({
             } as React.CSSProperties
           }
           side={side}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            document.querySelector<HTMLButtonElement>('[data-sidebar="trigger"]')?.focus()
+          }}
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Sidebar</SheetTitle>
@@ -258,7 +262,7 @@ function SidebarTrigger({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar, state } = useSidebar()
+  const { toggleSidebar, state, isMobile, openMobile } = useSidebar()
 
   return (
     <Button
@@ -266,14 +270,16 @@ function SidebarTrigger({
       data-slot="sidebar-trigger"
       variant="ghost"
       size="icon"
-      className={cn("size-7", className)}
+      className={cn("size-11 shrink-0", className)}
+      aria-label={isMobile ? (openMobile ? "Close navigation" : "Open navigation") : "Toggle sidebar"}
+      aria-expanded={isMobile ? openMobile : state === "expanded"}
       onClick={(event) => {
         onClick?.(event)
         toggleSidebar()
       }}
       {...props}
     >
-      {state === "collapsed" ? <LucideChevronsRight className="h-4 w-4" /> : <LucideChevronsLeft className="h-4 w-4" />}
+      {isMobile ? <Menu className="size-5" /> : state === "collapsed" ? <LucideChevronsRight className="size-5" /> : <LucideChevronsLeft className="size-5" />}
     </Button>
   )
 }
