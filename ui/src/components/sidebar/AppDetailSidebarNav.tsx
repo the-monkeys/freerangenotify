@@ -1,5 +1,6 @@
 import React from 'react';
-import { Link, NavLink, useLocation, useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { GuardedLink as Link, GuardedLink as NavLink, useNavigation } from '../navigation/NavigationProvider';
 import { ArrowLeft } from 'lucide-react';
 import { Badge } from '../ui/badge';
 import {
@@ -22,15 +23,14 @@ const AppDetailSidebarNav: React.FC<AppDetailSidebarNavProps> = ({ appId }) => {
     const [searchParams] = useSearchParams();
     const { isMobile, setOpenMobile } = useSidebar();
     const appNav = useAppNavOptional();
+    const navigation = useNavigation();
 
     const tabParam = searchParams.get('tab') as TabId | null;
     const activeTab: TabId =
         tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'overview';
 
     const appName =
-        appNav?.appName ||
-        (typeof localStorage !== 'undefined' ? localStorage.getItem('last_app_name') : null) ||
-        'Application';
+        (appNav?.appId === appId ? appNav.appName : '') || 'Application';
     const unreadCount = appNav?.unreadCount ?? 0;
 
     const handleNavigate = () => {
@@ -40,7 +40,7 @@ const AppDetailSidebarNav: React.FC<AppDetailSidebarNavProps> = ({ appId }) => {
     };
 
     const tabLinkClass = (tabId: TabId) => {
-        const active = isTabActive(tabId, activeTab, location.pathname);
+        const active = !navigation.more && isTabActive(tabId, activeTab, location.pathname);
         return `flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm transition-colors group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 ${
             active
                 ? 'bg-sidebar-accent/50 text-foreground font-medium'
@@ -74,8 +74,10 @@ const AppDetailSidebarNav: React.FC<AppDetailSidebarNavProps> = ({ appId }) => {
                                 {group.tabs.map((tab) => (
                                     <SidebarMenuItem key={tab.id}>
                                         <NavLink
-                                            to={`/apps/${appId}?${new URLSearchParams({tab:tab.id,...(searchParams.get('environment')?{environment:searchParams.get('environment')!}:{})})}`}
-                                            className={() => tabLinkClass(tab.id)}
+                                            to={navigation.tabHref(tab.id)}
+                                            className={tabLinkClass(tab.id)}
+                                            aria-label={tab.id === 'billing' ? 'Notification credits' : tab.label}
+                                            aria-current={!navigation.more && isTabActive(tab.id, activeTab, location.pathname) ? 'page' : undefined}
                                             onClick={handleNavigate}
                                             title={tab.label}
                                         >

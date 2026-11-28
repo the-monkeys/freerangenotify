@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { Sun, Moon, SidebarOpen, SidebarClose, X } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
@@ -24,6 +24,7 @@ import { availableCredits, isCreditAmount } from '../lib/billingAvailability';
 import MainSidebarNav from './sidebar/MainSidebarNav';
 import AppDetailSidebarNav from './sidebar/AppDetailSidebarNav';
 import DocsSidebarNav from './sidebar/DocsSidebarNav';
+import { GuardedLink as Link, NavigationSheet, useNavigation } from './navigation/NavigationProvider';
 
 const SidebarNav: React.FC = () => {
     const location = useLocation();
@@ -31,6 +32,7 @@ const SidebarNav: React.FC = () => {
     const navigate = useNavigate();
     const { theme, toggleTheme } = useTheme();
     const { state, toggleSidebar, isMobile } = useSidebar();
+    const navigation = useNavigation();
     const [changePasswordOpen, setChangePasswordOpen] = useState(false);
     const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
     const [verifyPhoneOpen, setVerifyPhoneOpen] = useState(false);
@@ -81,7 +83,7 @@ const SidebarNav: React.FC = () => {
                 <Button
                     type="button"
                     variant="ghost"
-                    onClick={toggleSidebar}
+                    onClick={isMobile ? navigation.closeOverlay : toggleSidebar}
                     className="size-11 shrink-0 rounded transition-colors hover:bg-sidebar-accent/50"
                     aria-label={isMobile ? 'Close navigation' : 'Collapse sidebar'}
                 >
@@ -159,6 +161,8 @@ const SidebarNav: React.FC = () => {
 };
 
 const Sidebar: React.FC = () => {
+    const navigation = useNavigation();
+    if (navigation.compact) return navigation.appID ? null : <NavigationSheet kind="workspace" title="Workspace navigation"><div className="flex h-full min-h-0 flex-col bg-sidebar"><SidebarNav /></div></NavigationSheet>;
     return (
         <AppSidebar side="left" variant="sidebar" collapsible="icon" className="">
             <div className="flex h-full flex-col bg-sidebar">

@@ -33,7 +33,7 @@ for (const path of ['/apps/billing-a', '/docs/getting-started']) test(`contextua
   }
 });
 
-for (const path of ['/apps', '/apps/billing-a']) for (const width of [768, 1280]) test(`collapsed sidebar has an accessible expand control at ${width}px on ${path}`, async ({ page }) => {
+for (const path of ['/apps', '/apps/billing-a']) for (const width of [1280]) test(`collapsed sidebar has an accessible expand control at ${width}px on ${path}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   await billingFixture(page);
   await page.goto(path);

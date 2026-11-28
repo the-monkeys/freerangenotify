@@ -1,5 +1,6 @@
 import React from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
+import { GuardedLink as NavLink } from '../navigation/NavigationProvider';
 import { LayoutGrid, BarChart3, Workflow, Timer, Tag, ScrollText, BookOpen, CreditCard } from 'lucide-react';
 import { SidebarMenu, SidebarMenuItem, SidebarSeparator } from '../ui/sidebar';
 import { useSidebar } from '../ui/sidebar';
@@ -58,7 +59,9 @@ const MainSidebarNav: React.FC = () => {
                 <SidebarMenuItem key={item.to} className="px-1">
                     <NavLink
                         to={item.to}
-                        className={() => linkClass(isNavItemActive(location.pathname, item.to))}
+                        className={linkClass(isNavItemActive(location.pathname, item.to))}
+                        aria-label={item.label}
+                        aria-current={isNavItemActive(location.pathname, item.to) ? 'page' : undefined}
                         onClick={handleItemNavigate}
                     >
                         {item.icon}
@@ -71,7 +74,9 @@ const MainSidebarNav: React.FC = () => {
                 <SidebarMenuItem key={item.to} className="px-1">
                     <NavLink
                         to={item.to}
-                        className={() => linkClass(isNavItemActive(location.pathname, item.to))}
+                        className={linkClass(isNavItemActive(location.pathname, item.to))}
+                        aria-label={item.label}
+                        aria-current={isNavItemActive(location.pathname, item.to) ? 'page' : undefined}
                         onClick={handleItemNavigate}
                     >
                         {item.icon}
