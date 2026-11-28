@@ -440,10 +440,11 @@ func (s *ResourceLinkingTestSuite) TestListUsers_AfterUnlink_CountDecreases() {
 	s.Equal(float64(2), before, "target should see 2 linked users")
 
 	// Unlink one user from target.
-	s.deleteUser(targetKey, uid1)
-	time.Sleep(1 * time.Second)
+	status, result := s.deleteUser(targetKey, uid1)
+	s.Require().Equal(http.StatusOK, status, "unlink must succeed before checking visibility")
+	s.Require().Equal(true, result["success"])
 
-	// After unlink: target sees 1 linked user.
+	// A successful unlink must be visible immediately, without a refresh sleep.
 	_, after := s.listUsers(targetKey)
 	s.Equal(float64(1), after, "target should see 1 linked user after unlink")
 

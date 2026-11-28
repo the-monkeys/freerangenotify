@@ -228,7 +228,9 @@ func (r *BaseRepository) DeleteByQuery(ctx context.Context, query map[string]int
 		return fmt.Errorf("failed to marshal query: %w", err)
 	}
 
-	refresh := r.defaultRefresh == RefreshTrue
+	// Bulk query APIs do not accept wait_for; refresh synchronously for either
+	// policy that promises search visibility before returning.
+	refresh := r.defaultRefresh == RefreshTrue || r.defaultRefresh == RefreshWaitFor
 	req := esapi.DeleteByQueryRequest{
 		Index:   []string{r.indexName},
 		Body:    strings.NewReader(string(data)),
@@ -461,7 +463,7 @@ func (r *BaseRepository) UpdateByQuery(ctx context.Context, query map[string]int
 	if err != nil {
 		return 0, fmt.Errorf("failed to marshal query: %w", err)
 	}
-	refresh := r.defaultRefresh == RefreshTrue
+	refresh := r.defaultRefresh == RefreshTrue || r.defaultRefresh == RefreshWaitFor
 	req := esapi.UpdateByQueryRequest{
 		Index:   []string{r.indexName},
 		Body:    strings.NewReader(string(data)),
