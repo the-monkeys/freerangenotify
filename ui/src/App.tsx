@@ -1,5 +1,5 @@
-import React, { Suspense, lazy } from 'react';
-import { BrowserRouter as Router, Route, Routes, Navigate } from 'react-router-dom';
+import React, { Suspense, lazy, useState } from 'react';
+import { BrowserRouter as Router, createBrowserRouter, RouterProvider, Route, Routes, Navigate } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { AppsProvider } from './contexts/AppsContext';
 import { ThemeProvider } from './contexts/ThemeContext';
@@ -45,6 +45,7 @@ const BillingPortal = lazy(() => import('./pages/portal/BillingPortal'));
 
 // Eager-loaded global components
 import CommandPalette from './components/CommandPalette';
+import { BillingRouteGuard } from './components/navigation/BillingRouteGuard';
 
 // Loading fallback (shown while lazy chunk loads)
 const PageLoader = () => (
@@ -53,11 +54,9 @@ const PageLoader = () => (
   </div>
 );
 
-const App: React.FC = () => {
-  // Public bearer-link pages never mount dashboard session providers or analytics.
-  if (window.location.pathname.startsWith('/portal/')) return <Router><ThemeProvider><Suspense fallback={<PageLoader/>}><BillingPortal/></Suspense></ThemeProvider></Router>;
+const DashboardApp: React.FC = () => {
   return (
-    <Router>
+    <BillingRouteGuard>
       <ThemeProvider>
         <AuthProvider>
           <AppsProvider>
@@ -124,8 +123,19 @@ const App: React.FC = () => {
           </AppsProvider>
         </AuthProvider>
       </ThemeProvider>
-    </Router>
+    </BillingRouteGuard>
   );
+};
+
+function DashboardRouter() {
+  const [router] = useState(() => createBrowserRouter([{ path: '*', element: <DashboardApp /> }]));
+  return <RouterProvider router={router} />;
+}
+
+const App: React.FC = () => {
+  // Public bearer-link pages never mount dashboard session providers or analytics.
+  if (window.location.pathname.startsWith('/portal/')) return <Router><ThemeProvider><Suspense fallback={<PageLoader/>}><BillingPortal/></Suspense></ThemeProvider></Router>;
+  return <DashboardRouter />;
 };
 
 export default App;

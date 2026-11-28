@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useSidebar } from '../ui/sidebar';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../ui/sheet';
 import type { TabId } from '../../config/appDetailNav';
+import { useBillingRouteNavigate } from './BillingRouteGuard';
 
 type Overlay = 'workspace' | 'applications' | 'billing';
 type Navigation = {
@@ -21,6 +22,7 @@ const hrefWithoutSheet = (pathname: string, search: string) => {
 
 function NavigationState({ children }: { children: ReactNode }) {
   const location = useLocation(), navigate = useNavigate();
+  const navigateGuarded = useBillingRouteNavigate();
   const { isMobile: compact, setOpen } = useSidebar();
   const appID = location.pathname.match(/^\/apps\/([^/]+)/)?.[1] ?? null;
   const params = new URLSearchParams(location.search);
@@ -43,18 +45,11 @@ function NavigationState({ children }: { children: ReactNode }) {
   const navigateTo = useCallback((href: string, options?: { replace?: boolean }) => {
     const current = location.pathname + location.search;
     if (href === current || href === lastTarget.current) return true;
-    const underlying = new URLSearchParams(location.search); underlying.delete('nav'); underlying.delete('menu');
-    const underlyingHref = location.pathname + (underlying.size ? `?${underlying}` : '');
-    const destination = new URL(href, window.location.origin);
-    const destinationParams = new URLSearchParams(destination.search); destinationParams.delete('nav'); destinationParams.delete('menu');
-    const destinationHref = destination.pathname + (destinationParams.size ? `?${destinationParams}` : '');
-    if (destinationHref !== underlyingHref && !window.dispatchEvent(new Event('billing:before-navigate', { cancelable: true })) &&
-      !window.confirm('Discard unsaved billing changes?')) return false;
     if (overlay && href === hrefWithoutSheet(location.pathname, location.search)) { closeOverlay(); return true; }
+    if (!navigateGuarded(href, { replace: options?.replace ?? !!overlay })) return false;
     lastTarget.current = href;
-    navigate(href, { replace: options?.replace ?? !!overlay });
     return true;
-  }, [location, navigate, overlay, closeOverlay]);
+  }, [location, navigateGuarded, overlay, closeOverlay]);
 
   const openOverlay = useCallback((kind: Overlay) => {
     if (overlay === kind) return;
