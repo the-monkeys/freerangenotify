@@ -15,15 +15,20 @@ export const test = base.extend<{ isolation: void }>({ isolation: [async ({ page
 }, { auto: true }] });
 export { expect };
 
-// The same journey uses a sheet on compact/narrow screens and a row when it fits.
+// Desktop destinations are direct buttons; compact screens use a sheet.
 export async function chooseBillingSection(page: Page, label: string) {
   const sheet = page.getByRole('dialog', { name: 'Billing sections', exact: true });
   await expect(sheet).toBeHidden();
+  const navigation = page.getByRole('navigation', { name: 'Business billing sections', exact: true });
+  const target = navigation.getByRole('button', { name: label, exact: true });
   const picker = page.getByRole('button', { name: 'Choose billing section', exact: true });
-  const target = page.getByRole('navigation', { name: 'Business billing sections', exact: true }).getByRole('button', { name: label, exact: true });
   await expect(picker.or(target)).toBeVisible();
-  if (await picker.isVisible()) await picker.click();
-  await target.click();
+  if (await target.isVisible()) {
+    await target.click();
+    return;
+  }
+  await picker.click();
+  await sheet.getByRole('button', { name: label, exact: true }).click();
   await expect(sheet).toBeHidden();
 }
 

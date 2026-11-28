@@ -4,6 +4,8 @@ For a short dashboard walkthrough, see [receiving payments](/docs/business-billi
 
 Use **Applications > your application > Billing Setup** to manage your own products, plans, customer subscriptions, invoices and payments. Your customers are the subscribers in that application. Notification delivery credits are managed separately under [Pricing & Credits](/docs/pricing).
 
+On phones and smaller tablets, choose **Billing** in the bottom bar, then **Choose billing section** in the billing card's header. On desktop, all nine section buttons are visible directly in the header: Setup, Overview, Catalog, Subscriptions, Invoices, Payments, Messages / receipts, Business settings and Advanced. Select a desktop section with one click; the current section is highlighted. Browser Back returns to the previous section, or closes an open compact-screen picker first. Unsaved billing settings require confirmation before switching sections. The app's **Notification credits** page remains available under **More** and does not bill your customers.
+
 Business billing must be enabled on your installation. Existing applications keep their current billing lifecycle until an explicit, reviewed upgrade. Installing a release does not activate new payment collection or change historical invoices.
 
 ## Set up billing in the dashboard

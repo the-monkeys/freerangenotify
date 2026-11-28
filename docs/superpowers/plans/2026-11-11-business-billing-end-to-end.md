@@ -828,52 +828,65 @@ Review focus: duplicated app names; stale account/app state while requests resol
 ### Task 26: Accessible workspace drawer controls (phase1a)
 Files: ui/src/components/ui/sidebar.tsx, ui/src/components/Sidebar.tsx; e2e/navigation.spec.ts and e2e/mocked.config.ts.
 Interfaces: existing useSidebar toggleSidebar/openMobile; retain its public API.
-- [ ] Add failing browser checks for a labeled44px workspace opener and Close navigation button; close/reopen at390px must work without navigation or writes.
-- [ ] Run headed navigation selection; observe expected inaccessible-control failures.
-- [ ] Give the trigger a clear Menu icon/name and44px target; distinguish mobile Close navigation from desktop Collapse sidebar. Keep native Sheet focus behavior.
-- [ ] Run selection GREEN and commit only this control fix/tests.
+- [x] Add failing browser checks for a labeled44px workspace opener and Close navigation button; close/reopen at390px must work without navigation or writes.
+- [x] Run headed navigation selection; observe expected inaccessible-control failures.
+- [x] Give the trigger a clear Menu icon/name and44px target; distinguish mobile Close navigation from desktop Collapse sidebar. Keep native Sheet focus behavior.
+- [x] Run selection GREEN and commit only this control fix/tests.
 
 ### Task 27: Respect explicit contextual-sidebar collapse (phase1b)
 Files: ui/src/components/Sidebar.tsx; e2e/navigation.spec.ts.
 Interfaces: reuse existing sidebar state; no new persistence.
-- [ ] Add failing test: on an app or docs page at1280px, collapse remains collapsed after settling and after repeated toggles.
-- [ ] Observe RED; remove the effect that forces contextual navigation open on every collapsed state.
-- [ ] Verify GREEN and commit separately.
+- [x] Add failing test: on an app or docs page at1280px, collapse remains collapsed after settling and after repeated toggles.
+- [x] Observe RED; remove the effect that forces contextual navigation open on every collapsed state.
+- [x] Verify GREEN and commit separately.
 
 ### Task 28: Visible collapsed-sidebar recovery (phase1c)
 Files: ui/src/components/Sidebar.tsx; e2e/navigation.spec.ts.
 Interfaces: existing state/setOpen; labeled Expand sidebar action.
-- [ ] Add failing checks for visible, keyboard-operable Expand sidebar on workspace and app pages, including768px before the compact-shell change.
-- [ ] Observe RED; retain a visible expand control in the rail, preserve the logo link's normal meaning, and avoid duplicate hidden controls.
-- [ ] Verify GREEN, commit separately. Later compact tablet behavior supersedes the768px rail expectation with a reachable drawer.
+- [x] Add failing checks for visible, keyboard-operable Expand sidebar on workspace and app pages, including768px before the compact-shell change.
+- [x] Observe RED; retain a visible expand control in the rail, preserve the logo link's normal meaning, and avoid duplicate hidden controls.
+- [x] Verify GREEN, commit separately. Later compact tablet behavior supersedes the768px rail expectation with a reachable drawer.
 
 ### Task 29: Compact application shell and guarded navigation (phase2)
 Files: create ui/src/components/navigation/NavigationProvider.tsx and AppNavigation.tsx; modify ui/src/config/appDetailNav.tsx, layouts/DashboardLayout.tsx, components/Topbar.tsx, components/Sidebar.tsx, hooks/use-mobile.ts, pages/AppDetail.tsx; e2e/navigation.spec.ts.
 Interfaces: provider exposes appID, overlay(applications|billing|null), openOverlay, closeOverlay, navigateTo(url,{replace?}), and leave guard; AppNavigation derives primary/More entries from ALL_TABS. Consumers use the same controller, not independent modal state.
-- [ ] Add failing cases for five primary links and searchable More below1024px; all existing app destinations, both credit/business billing links and global workspace access; unchanged1280px sidebar; no horizontal overflow.
-- [ ] Add failing Back/forward/same-page and dirty-settings cancellation checks. Unresolved creation must survive navigation with its original key.
-- [ ] Observe RED. Introduce route-backed transient menu state, shared billing:before-navigate guard, compact bottom bar/More view and app-context header. Keep account bell distinct. Preserve query fields for same-app destinations and clear unrelated object selection when switching views.
-- [ ] Make compact threshold1024 consistent in hook/sidebar/layout classes. Bottom bar uses safe-area spacing and main content reserves its height; avoid duplicate mobile/wide landmarks and expensive rerenders.
-- [ ] Verify navigation selection plus application-create cases GREEN; production TypeScript/build; commit the compact-shell feature.
+- [x] Add failing cases for five primary links and searchable More below1024px; all existing app destinations, both credit/business billing links and global workspace access; unchanged1280px sidebar; no horizontal overflow.
+- [x] Add failing Back/forward/same-page and dirty-settings cancellation checks. Unresolved creation must survive navigation with its original key.
+- [x] Observe RED. Introduce route-backed transient menu state, shared billing:before-navigate guard, compact bottom bar/More view and app-context header. Keep account bell distinct. Preserve query fields for same-app destinations and clear unrelated object selection when switching views.
+- [x] Make compact threshold1024 consistent in hook/sidebar/layout classes. Bottom bar uses safe-area spacing and main content reserves its height; avoid duplicate mobile/wide landmarks and expensive rerenders.
+- [x] Verify navigation selection plus application-create cases GREEN; production TypeScript/build; commit the compact-shell feature.
 
 ### Task 30: Searchable application switcher with isolated context (phase3)
 Files: create ui/src/components/navigation/ApplicationSwitcher.tsx; modify NavigationProvider.tsx, Topbar.tsx and existing AppsContext/api list only if needed for complete paging; e2e/navigation.spec.ts.
 Interfaces: switcher consumes current appID and existing app summaries; navigateTo target /apps/:id?tab=overview. Lists use app_id as key and a short ID for duplicate names; never persist credentials.
-- [ ] Add failing tests for duplicate-name selection, search/paging, no-results, loading/failure, account isolation and delayed app-name updates. App switching drops source environment/entity parameters and honors dirty guards.
-- [ ] Observe RED. Implement one accessible modal sheet with search, selected state, All applications, Workspace/account and Help destinations. Reuse scoped summaries; fail closed rather than showing another account's stale apps.
-- [ ] Verify GREEN; commit separately. No new backend behavior is required: retain existing paginated GET contract and report list-load failures honestly.
+- [x] Add failing tests for duplicate-name selection, search/paging, no-results, loading/failure, account isolation and delayed app-name updates. App switching drops source environment/entity parameters and honors dirty guards.
+- [x] Observe RED. Implement one accessible modal sheet with search, selected state, All applications, Workspace/account and Help destinations. Reuse scoped summaries; fail closed rather than showing another account's stale apps.
+- [x] Verify GREEN; commit separately. No new backend behavior is required: retain existing paginated GET contract and report list-load failures honestly.
 
 ### Task 31: Responsive business-billing section navigation (phase4)
 Files: create ui/src/components/navigation/BillingSectionNavigation.tsx; modify components/AppBizBilling.tsx and NavigationProvider.tsx; e2e/navigation.spec.ts and existing billing UI specs as needed.
 Interfaces: reuse existing nine View identifiers and labels; pass current view, navigate(view) and labels to the section-navigation component.
-- [ ] Add failing compact picker/all-nine-destinations tests, selected page, Back/forward/Close/Escape, short-height reachability, query preservation, dirty settings and read-only access without writes.
-- [ ] Observe RED. Replace wrapped buttons with width-aware section navigation and the shared modal sheet. Keep all financial views/settings behavior intact. Use URL-backed selection, no duplicate page entries, and one overlay at a time; wider navigation follows existing app section styling.
-- [ ] Verify navigation + complete billing browser suite GREEN; commit separately.
+- [x] Add failing compact picker/all-nine-destinations tests, selected page, Back/forward/Close/Escape, short-height reachability, query preservation, dirty settings and read-only access without writes.
+- [x] Observe RED. Replace wrapped buttons with width-aware section navigation and the shared modal sheet. Keep all financial views/settings behavior intact. Use URL-backed selection, no duplicate page entries, and one overlay at a time; wider navigation follows existing app section styling.
+- [x] Verify navigation + complete billing browser suite GREEN; commit separately.
 
 ### Task 32: Compatibility, visible walkthrough and final review (phase5)
 Files: existing master plan and UI documentation affected by changed navigation; fix-specific files only if review exposes defects.
-- [ ] Run full mocked and billing/docs browser suites in headed local fixtures, TypeScript/production UI build and meaningful existing compatibility checks. Do not count skips as executed tests.
+- [ ] Run full mocked and billing/docs browser suites in CI, plus the local TypeScript/production UI build and meaningful existing compatibility checks. Local UI verification uses only the visible inbuilt browser per the subsequent user override; do not launch separate Chrome/headless fixtures. Do not count discovery or skips as executed tests.
 - [ ] Fresh review of this navigation commit range, including all five Review Focus cases; repair important findings using RED/GREEN and separate commits.
 - [ ] Rebuild/restart only the saved local project's UI if backend unchanged; preserve all volumes, three saved applications, other projects and Mailpit isolation.
 - [ ] Verify the rebuilt app in the visible built-in browser at phone/tablet/desktop dimensions. Do not perform financial writes or reset accounts for navigation tests.
 - [ ] Update master feedback statuses/evidence and UI/API documentation only where navigation changed; scan secrets, push same branch and check non-deploying CI. No PR or production deployment.
+
+
+### Navigation execution status and visual correction — 2026-11-29
+
+Tasks26–31 are implemented in separate commits; Task32 remains active for independent-review repairs, final verification and branch-only push/CI. Initial responsive acceptance used the visible inbuilt browser at390x844,768x1024 and1920x1080 without financial writes. All three saved applications and foreign Docker resources were verified preserved.
+
+The user clarified feedback12 with Templates and Billing screenshots: Templates is the visual standard. Reuse its existing Card, CardHeader and CardContent, matching title/description spacing and a compact section selector at the right. The selector will serve every width; this supersedes the earlier wide nine-section strip. Keep all nine sections and route identifiers. This styling correction gets its own commit; the original six billing phases and remaining feedback are unchanged.
+
+Subsequent user correction supersedes the selector-at-every-width proposal above: desktop must expose all nine destinations as one-click buttons, right aligned in that same card header, using the existing Templates Button size, variants and spacing. No desktop dropdown or bottom/full-screen sheet. Compact-screen section selection remains available below1024px. Preserve URLs, browser history, unsaved-setting protection, permissions and existing records. Local browser verification must use the visible inbuilt browser only; do not start separate Chrome or headless browser runs. Automated browser regressions remain for CI; report unexecuted suites honestly.
+
+Final review identified four important repairs: central dirty-route blocking (including Back and command palette), obsolete app-refresh ownership, short-screen app-switcher scrolling and short workspace-drawer scrolling. Each repair requires a reproducing regression and a separate commit. Two smaller history follow-ups are recorded: documentation drawer selection reopens the old sheet on Back; widening an open workspace drawer retains an invisible sheet history entry. These are recorded follow-ups, not silently counted as fixed.
+
+Desktop direct-navigation correction validation: observed RED in the visible inbuilt browser (no direct section navigation; desktop selector present), then replaced the selector with the existing small Button component inside the Templates-style card header. Rebuilt the UI successfully (existing large-bundle warnings remain), rebuilt/refreshed only the owned UI container, and exercised all nine destinations and browser Back visibly. The 1100 CSS-pixel desktop layout retains all nine buttons without horizontal overflow. Phone390x844 and tablet768x1024 retain the compact picker, all nine choices, and working section selection without overflow; tablet section touch targets measure48px. Canceling a dirty-business-name discard prompt retained the settings route and unsaved name; discarded that test edit without saving. No financial records or account settings were submitted. All three saved applications, six running project containers, other projects and foreign volumes verified preserved. Updated mocked suite discovery succeeds (60 tests); this is compilation/discovery evidence, not a new automated browser-suite pass. Earlier interrupted suites remain interrupted. Task32 and the two short-screen important repairs remain pending.

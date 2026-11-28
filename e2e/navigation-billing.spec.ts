@@ -69,14 +69,26 @@ test('billing section selection protects unsaved settings and does not create du
   expect(await page.evaluate(() => window.history.length)).toBeLessThanOrEqual(history + 1);
 });
 
-test('wide billing navigation uses one section row and adapts to content width', async ({ page }) => {
-  await page.setViewportSize({ width: 1920, height: 1000 });
-  await billingFixture(page);
-  await page.goto('/apps/billing-a?tab=biz-billing');
-  const nav = page.getByRole('navigation', { name: 'Business billing sections' });
-  await expect(nav.getByRole('button', { name: 'Invoices', exact: true })).toBeVisible();
-  const boxes = await nav.getByRole('button').evaluateAll(elements => elements.map(el => el.getBoundingClientRect().top));
-  expect(new Set(boxes).size).toBe(1);
-  await page.setViewportSize({ width: 1100, height: 900 });
-  await expect(page.getByRole('button', { name: 'Choose billing section', exact: true })).toBeVisible();
+for (const width of [1100, 1920, 2089]) test(`desktop billing exposes every section in one click at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1000 });
+  const fixture = await billingFixture(page, { role: 'viewer' });
+  await page.goto('/apps/billing-a?tab=biz-billing&environment=default&keep=1');
+  const navigation = page.getByRole('navigation', { name: 'Business billing sections', exact: true });
+  await expect(navigation.getByRole('button')).toHaveCount(9);
+  await expect(page.getByRole('button', { name: 'Choose billing section', exact: true })).toHaveCount(0);
+  for (const [value, label] of sections) {
+    const destination = navigation.getByRole('button', { name: label, exact: true });
+    await expect(destination).toBeVisible();
+    await destination.click();
+    await expect(destination).toHaveAttribute('aria-current', 'page');
+    expect(new URL(page.url()).searchParams.get('billing_view') ?? 'setup').toBe(value);
+    expect(new URL(page.url()).searchParams.get('environment')).toBe('default');
+    expect(new URL(page.url()).searchParams.get('keep')).toBe('1');
+    await expect(page.getByRole('dialog', { name: 'Billing sections' })).toHaveCount(0);
+    await expect(page.getByText('Read-only billing access', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.goBack();
+  await expect(navigation.getByRole('button', { name: 'Business settings', exact: true })).toHaveAttribute('aria-current', 'page');
+  expect(fixture.writes.filter(write => write.path !== '/admin/sse/token')).toHaveLength(0);
 });

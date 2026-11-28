@@ -5,6 +5,7 @@ import { bizBillingAPI } from '../services/api';
 import type { TeamRole } from '../types';
 import type { BillingMode } from '../types/bizBilling';
 import { Button } from './ui/button';
+import { Card, CardHeader, CardTitle, CardContent } from './ui/card';
 import BizBillingSetup from './biz-billing/BizBillingSetup';
 import BizBillingSettings from './biz-billing/BizBillingSettings';
 import BizBillingCatalog from './biz-billing/BizBillingCatalog';
@@ -45,10 +46,16 @@ function BillingShell({ apiKey, appId, role, ownerId }: Props) {
     if (!window.dispatchEvent(new Event('billing:payment-mode-change', { cancelable: true })) && !window.confirm('Discard unsaved payment-account credentials?')) return;
     setMode(next);
   }
-  return <section className="min-w-0 space-y-5" aria-label="Business billing">
-    <header><h2 className="text-2xl font-semibold">Business billing</h2><p className="mt-1 text-sm text-muted-foreground">Bill your own customers for your products and services.</p></header>
+  return <section className="min-w-0" aria-label="Business billing">
+    <Card className="min-w-0 overflow-visible bg-card/60 shadow-sm">
+    <CardHeader className="sticky top-14 z-30 rounded-t-xl bg-card pb-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 space-y-1 sm:flex-1"><CardTitle className="text-xl"><h2>Business billing</h2></CardTitle><p className="text-sm text-muted-foreground">Bill your own customers for your products and services.</p></div>
+        <BillingSectionNavigation view={view} onNavigate={navigate} />
+      </div>
+    </CardHeader>
+    <CardContent className="min-w-0 space-y-5">
     {!canManage && <p role="status" className="rounded-md border p-3 text-sm">Read-only billing access</p>}
-    <BillingSectionNavigation view={view} onNavigate={navigate} />
     {preferences.error ? <BillingLoadError label="currency preferences" retry={preferences.retry} /> : null}
     {view === 'setup' && <BizBillingSetup apiKey={apiKey} appId={appId} canManage={canManage} currency={preferences.data?.default_currency ?? 'INR'} mode={mode} onMode={changeMode} onSettings={() => navigate('settings')} onCatalog={() => navigate('catalog')} />}
     {view === 'settings' && <BizBillingSettings apiKey={apiKey} appId={appId} canManage={canManage} mode={mode} onMode={changeMode} onCurrencySaved={preferences.retry} />}
@@ -63,6 +70,8 @@ function BillingShell({ apiKey, appId, role, ownerId }: Props) {
       {view === 'advanced' && <div className="min-w-0 space-y-4"><div className="flex flex-wrap gap-2">{['sales', 'operations', 'insights'].map(item => <Button key={item} variant={advanced === item ? 'default' : 'outline'} onClick={() => setAdvanced(item)}>{item[0].toUpperCase() + item.slice(1)}</Button>)}</div><fieldset disabled={!canManage} className="min-w-0">{advanced === 'sales' && <Sales apiKey={apiKey} />}{advanced === 'operations' && <Operations apiKey={apiKey} />}{advanced === 'insights' && <Insights apiKey={apiKey} />}</fieldset></div>}
     </Suspense>
     </BillingActions>
+    </CardContent>
+    </Card>
   </section>;
 }
 export default function AppBizBilling(props: Props) { return <BillingShell key={props.appId} {...props} />; }
