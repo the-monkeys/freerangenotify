@@ -63,7 +63,12 @@ func creationHTTPWithRepo(r *creationApps) *fiber.App {
 	s := services.NewApplicationService(r, zap.NewNop())
 	h := NewApplicationHandler(s, nil, nil, r, validator.New(), zap.NewNop())
 	a := fiber.New(fiber.Config{ErrorHandler: httpmiddleware.ErrorHandler(zap.NewNop())})
-	a.Use(func(c *fiber.Ctx) error { c.Locals("user_id", c.Get("X-Test-Actor")); return c.Next() })
+	a.Use(func(c *fiber.Ctx) error {
+		// Match JWTAuth's owned user ID. Fiber's header strings borrow pooled
+		// request buffers and must not escape into the in-memory repository.
+		c.Locals("user_id", strings.Clone(c.Get("X-Test-Actor")))
+		return c.Next()
+	})
 	a.Post("/apps", h.Create)
 	return a
 }
