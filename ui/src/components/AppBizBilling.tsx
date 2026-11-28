@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useState, useTransition } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { bizBillingAPI } from '../services/api';
@@ -34,6 +34,7 @@ function BillingShell({ apiKey, appId, role, ownerId }: Props) {
   const canManage = role ? ['owner', 'admin', 'editor'].includes(role) : !!ownerId && ownerId === user?.user_id;
   const [mode, setMode] = useState<BillingMode>('test');
   const [advanced, setAdvanced] = useState('sales');
+  const [switchingAdvanced, startAdvancedTransition] = useTransition();
   const preferences = useBizBillingResource(`${appId}:preferences`, signal => bizBillingAPI.getBillingConfig(apiKey, 'preferences', signal));
   function navigate(next: View) {
     if (next === view) { if (navigation.overlay === 'billing') navigation.closeOverlay(); return; }
@@ -67,7 +68,21 @@ function BillingShell({ apiKey, appId, role, ownerId }: Props) {
       {view==='invoices'&&<Invoices apiKey={apiKey} appId={appId} canManage={canManage} preferences={preferences.error?undefined:preferences.data}/>}
       {view==='payments'&&<Payments apiKey={apiKey} appId={appId} canManage={canManage}/>}
       {view==='deliveries'&&<Deliveries apiKey={apiKey} appId={appId} canManage={canManage}/>}
-      {view === 'advanced' && <div className="min-w-0 space-y-4"><div className="flex flex-wrap gap-2">{['sales', 'operations', 'insights'].map(item => <Button key={item} variant={advanced === item ? 'default' : 'outline'} onClick={() => setAdvanced(item)}>{item[0].toUpperCase() + item.slice(1)}</Button>)}</div><fieldset disabled={!canManage} className="min-w-0">{advanced === 'sales' && <Sales apiKey={apiKey} />}{advanced === 'operations' && <Operations apiKey={apiKey} />}{advanced === 'insights' && <Insights apiKey={apiKey} />}</fieldset></div>}
+      {view === 'advanced' && <div className="min-w-0 space-y-4">
+        <div className="flex flex-wrap gap-2">
+          {['sales', 'operations', 'insights'].map(item => <Button
+            key={item}
+            variant={advanced === item ? 'default' : 'outline'}
+            onClick={() => startAdvancedTransition(() => setAdvanced(item))}
+          >{item[0].toUpperCase() + item.slice(1)}</Button>)}
+        </div>
+        <span role="status" className="sr-only">{switchingAdvanced ? 'Loading advanced section…' : ''}</span>
+        <fieldset disabled={!canManage || switchingAdvanced} aria-busy={switchingAdvanced} className="min-w-0">
+          {advanced === 'sales' && <Sales apiKey={apiKey} />}
+          {advanced === 'operations' && <Operations apiKey={apiKey} />}
+          {advanced === 'insights' && <Insights apiKey={apiKey} />}
+        </fieldset>
+      </div>}
     </Suspense>
     </BillingActions>
     </CardContent>

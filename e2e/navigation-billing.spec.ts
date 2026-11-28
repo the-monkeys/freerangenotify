@@ -115,3 +115,34 @@ for (const width of [390, 768, 1280]) test(`advanced billing keeps its header st
     expect(Math.abs(bounds!.y - reference!.y)).toBeLessThan(1);
   }
 });
+
+test('advanced billing keeps the current panel visible while the next panel code loads', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await billingFixture(page);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let requested = false;
+  await page.route(/\/assets\/BizBillingOpsPanel-[^/?]+\.js(?:\?.*)?$/, async route => {
+    requested = true;
+    await held;
+    await route.continue();
+  });
+  await page.goto('/apps/billing-a?tab=biz-billing&billing_view=advanced');
+  await expect(page.getByText('No estimates.', { exact: true })).toBeVisible();
+  const region = page.getByRole('region', { name: 'Business billing', exact: true });
+  const before = await region.boundingBox();
+  await page.getByRole('button', { name: 'Operations', exact: true }).click();
+  try {
+    await expect.poll(() => requested).toBe(true);
+    for (const name of ['Sales', 'Operations', 'Insights']) await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+    await expect(page.getByText('No estimates.', { exact: true })).toBeVisible();
+    await expect(region.getByRole('button', { name: 'Refresh', exact: true })).toBeDisabled();
+    const during = await region.boundingBox();
+    expect(Math.abs(during!.height - before!.height)).toBeLessThan(1);
+    expect(Math.abs(during!.width - before!.width)).toBeLessThan(1);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('button', { name: 'Operations', exact: true })).toHaveAttribute('data-variant', 'default');
+  await expect(page.getByRole('tab', { name: 'Contracts', exact: true })).toBeVisible();
+});
