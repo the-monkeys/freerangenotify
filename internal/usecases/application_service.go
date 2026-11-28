@@ -24,3 +24,9 @@ type ApplicationService interface {
 	UpdateSettings(ctx context.Context, appID string, settings application.Settings) error
 	GetSettings(ctx context.Context, appID string) (*application.Settings, error)
 }
+
+// IdempotentApplicationCreator is an additive capability; existing service
+// implementations and callers without a creation key keep their contract.
+type IdempotentApplicationCreator interface {
+	CreateIdempotent(ctx context.Context, app *application.Application, key, requestHash string) error
+}

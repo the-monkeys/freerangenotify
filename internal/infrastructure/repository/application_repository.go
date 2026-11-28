@@ -1,12 +1,16 @@
 package repository
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/elastic/go-elasticsearch/v8"
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
+	apperrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 	"go.uber.org/zap"
 )
 
@@ -26,7 +30,23 @@ func NewApplicationRepository(client *elasticsearch.Client, logger *zap.Logger) 
 func (r *ApplicationRepository) Create(ctx context.Context, app *application.Application) error {
 	app.CreatedAt = time.Now()
 	app.UpdatedAt = time.Now()
-	return r.BaseRepository.Create(ctx, app.AppID, app)
+	data, err := json.Marshal(app)
+	if err != nil {
+		return err
+	}
+	res, err := r.client.Index(r.indexName, bytes.NewReader(data), r.client.Index.WithDocumentID(app.AppID), r.client.Index.WithOpType("create"), r.client.Index.WithRefresh(string(r.defaultRefresh)), r.client.Index.WithContext(ctx))
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	_, _ = io.Copy(io.Discard, res.Body)
+	if res.StatusCode == 409 {
+		return apperrors.Conflict("Application already exists")
+	}
+	if res.IsError() {
+		return fmt.Errorf("application creation HTTP %d", res.StatusCode)
+	}
+	return nil
 }
 
 // GetByID retrieves an application by ID

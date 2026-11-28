@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { applicationsAPI, tenantsAPI } from '../services/api';
 import type {  CreateApplicationRequest, Tenant } from '../types';
@@ -11,15 +11,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Spinner } from '../components/ui/spinner';
 import { toast } from 'sonner';
 import { extractErrorMessage } from '../lib/utils';
+import { isAxiosError } from 'axios';
+import { useAuth } from '../contexts/AuthContext';
+import { clearApplicationCreation, readApplicationCreation, saveApplicationCreation, type PendingApplicationCreation } from '../lib/applicationCreation';
 
 import { useApps } from '../contexts/AppsContext';
 
-const AppsList: React.FC = () => {
+const AppsListContent: React.FC<{ ownerID: string }> = ({ ownerID }) => {
   const navigate = useNavigate();
   const { apps, loading, refreshApps } = useApps();
   const [tenants, setTenants] = useState<Tenant[]>([]);
-  const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState<CreateApplicationRequest>({
+  const [pending, setPending] = useState<PendingApplicationCreation | null>(() => readApplicationCreation(ownerID));
+  const [showForm, setShowForm] = useState(pending !== null);
+  const submitting = useRef(false);
+  const [creating, setCreating] = useState(false);
+  const [formData, setFormData] = useState<CreateApplicationRequest>(pending?.payload ?? {
     app_name: '',
     description: '',
   });
@@ -32,13 +38,39 @@ const AppsList: React.FC = () => {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
+    setCreating(true);
+    let operation: PendingApplicationCreation | undefined;
     try {
-      await applicationsAPI.create(formData);
+      // Retain the same intent on a failed/uncertain response so retrying
+      // cannot create another application after a lost acknowledgement.
+      operation = pending ?? { key: crypto.randomUUID(), payload: {
+        app_name: formData.app_name,
+        description: formData.description,
+        tenant_id: formData.tenant_id,
+      } };
+      if (!pending) {
+        saveApplicationCreation(ownerID, operation);
+        setPending(operation);
+      }
+      await applicationsAPI.create(operation.payload, operation.key);
+      clearApplicationCreation(ownerID, operation.key);
+      setPending(null);
       setFormData({ app_name: '', description: '' });
       setShowForm(false);
       refreshApps();
     } catch (error) {
+      submitting.current = false;
+      // Validation/access rejects before any write. Unknown outcomes keep their
+      // original payload/key, including across navigation or a page refresh.
+      if (operation && isAxiosError(error) && [400, 403].includes(error.response?.status ?? 0)) {
+        clearApplicationCreation(ownerID, operation.key);
+        setPending(null);
+      }
       toast.error(extractErrorMessage(error as Error, 'Failed to create application'));
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -50,7 +82,13 @@ const AppsList: React.FC = () => {
           <p className="text-muted-foreground mt-1 text-sm">Manage your notification applications and API keys</p>
         </div>
         <Button
-          onClick={() => setShowForm(!showForm)}
+          onClick={() => {
+            if (showForm && (submitting.current || pending)) return;
+            // Only an explicit new form starts another creation operation.
+            if (!showForm) submitting.current = false;
+            setShowForm(!showForm);
+          }}
+          disabled={creating || (showForm && pending !== null)}
           variant={showForm ? "outline" : "default"}
         >
           {showForm ? 'Cancel' : '+ New Application'}
@@ -64,51 +102,54 @@ const AppsList: React.FC = () => {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleCreate}>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="app_name">Application Name</Label>
-                  <Input
-                    id="app_name"
-                    type="text"
-                    required
-                    value={formData.app_name}
-                    onChange={(e) => setFormData({ ...formData, app_name: e.target.value })}
-                    placeholder="My Awesome App"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="description">Description</Label>
-                  <Input
-                    id="description"
-                    type="text"
-                    value={formData.description || ''}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                    placeholder="Short description..."
-                  />
-                </div>
-                {tenants.length > 0 && (
-                  <div className="space-y-2 md:col-span-2">
-                    <Label htmlFor="tenant_id">Organization (optional)</Label>
-                    <Select
-                      value={formData.tenant_id || 'none'}
-                      onValueChange={(v) => setFormData({ ...formData, tenant_id: v === 'none' ? undefined : v })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Personal workspace" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">Personal workspace</SelectItem>
-                        {(tenants ?? []).map((t) => (
-                          <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+              {pending && !creating && <p role="status" className="mb-4 text-sm text-muted-foreground">Your last request may already have completed. Retry to recover the same application. Its details are kept unchanged to prevent duplicates.</p>}
+              <fieldset disabled={creating || pending !== null} className="min-w-0">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="app_name">Application Name</Label>
+                    <Input
+                      id="app_name"
+                      type="text"
+                      required
+                      value={formData.app_name}
+                      onChange={(e) => setFormData({ ...formData, app_name: e.target.value })}
+                      placeholder="My Awesome App"
+                    />
                   </div>
-                )}
-              </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="description">Description</Label>
+                    <Input
+                      id="description"
+                      type="text"
+                      value={formData.description || ''}
+                      onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                      placeholder="Short description..."
+                    />
+                  </div>
+                  {tenants.length > 0 && (
+                    <div className="space-y-2 md:col-span-2">
+                      <Label htmlFor="tenant_id">Organization (optional)</Label>
+                      <Select
+                        value={formData.tenant_id || 'none'}
+                        onValueChange={(v) => setFormData({ ...formData, tenant_id: v === 'none' ? undefined : v })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Personal workspace" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Personal workspace</SelectItem>
+                          {(tenants ?? []).map((t) => (
+                            <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                </div>
+              </fieldset>
               <div className="flex justify-end mt-6">
-                <Button type="submit">
-                  Create Application
+                <Button type="submit" disabled={creating}>
+                  {creating ? 'Creating application…' : pending ? 'Retry creation' : 'Create Application'}
                 </Button>
               </div>
             </form>
@@ -158,4 +199,8 @@ const AppsList: React.FC = () => {
   );
 };
 
-export default AppsList;
+export default function AppsList() {
+  const { user } = useAuth();
+  const ownerID = user?.user_id ?? '';
+  return <AppsListContent key={ownerID} ownerID={ownerID} />;
+}

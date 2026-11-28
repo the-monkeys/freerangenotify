@@ -208,8 +208,9 @@ export const applicationsAPI = {
     return data.data;
   },
 
-  create: async (payload: CreateApplicationRequest) => {
-    const { data } = await api.post<ApiResponse<Application>>('/apps/', payload);
+  create: async (payload: CreateApplicationRequest, idempotencyKey?: string) => {
+    const { data } = await api.post<ApiResponse<Application>>('/apps/', payload,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
     return data.data;
   },
 

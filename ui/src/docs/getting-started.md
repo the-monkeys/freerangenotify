@@ -20,6 +20,8 @@ Keep keys out of browser bundles, mobile apps and source control. See [Authentic
 
 App management uses your dashboard login JWT. Set `DASHBOARD_JWT` from your authenticated session before this optional request.
 
+For safe retries, send an optional `Idempotency-Key` on `POST /v1/apps`. Use a new random key for each intended application and keep the same key and request details when retrying a timeout or lost response. The key is scoped to the signed-in creator; repeating it returns the same application with HTTP 201. Changing the details with an already-used key returns HTTP 409. Keys accept 1–256 letters, digits, dots, underscores, colons or hyphens. Existing clients without this header retain their current behavior. The dashboard handles keys and repeated clicks automatically. This retry receipt lasts while the application exists; after deletion, start a new creation with a new key.
+
 <!-- api-example:create-app:request -->
 ```json
 {

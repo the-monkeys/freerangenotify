@@ -95,6 +95,8 @@ POST /v1/apps
 ```
 Create a new application and receive an API key.
 
+Optional header: `Idempotency-Key` (1–256 letters, digits, `.`, `_`, `:` or `-`). Reuse the same key and request details to recover the same application after a timeout; a changed request with that key returns HTTP 409. Keys are scoped to the authenticated creator. Requests without the header retain their existing behavior. Use a new key for every intended new application, including after deleting an earlier application. The dashboard sends this header automatically.
+
 **Request Body:**
 ```json
 {

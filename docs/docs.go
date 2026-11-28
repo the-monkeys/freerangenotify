@@ -7901,6 +7901,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/dto.CreateApplicationRequest"
                         }
+                    },
+                    {
+                        "description": "Optional creation retry key (1-256 characters). Reuse with the same body to return the same application; changed intent returns 409.",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "type": "string"
                     }
                 ],
                 "produces": [
@@ -7923,6 +7929,13 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"

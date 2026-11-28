@@ -2,6 +2,9 @@ package handlers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"strconv"
 	"time"
 
@@ -92,9 +95,11 @@ func (h *ApplicationHandler) authorizeAppAccess(c *fiber.Ctx, appID, userID stri
 // @Accept json
 // @Produce json
 // @Param body body dto.CreateApplicationRequest true "Application creation request"
+// @Param Idempotency-Key header string false "Optional creation retry key (1-256 characters). Reuse with the same body to return the same application; changed intent returns 409."
 // @Success 201 {object} map[string]interface{}
 // @Failure 400 {object} map[string]interface{}
 // @Failure 401 {object} map[string]interface{}
+// @Failure 409 {object} map[string]interface{}
 // @Failure 500 {object} map[string]interface{}
 // @Router /v1/apps [post]
 // @Security BearerAuth
@@ -141,8 +146,23 @@ func (h *ApplicationHandler) Create(c *fiber.Ctx) error {
 		app.Settings = merged
 	}
 
-	if err := h.service.Create(c.Context(), app); err != nil {
-		return err
+	var createErr error
+	if key := c.Get("Idempotency-Key"); key != "" {
+		creator, supported := h.service.(usecases.IdempotentApplicationCreator)
+		if !supported {
+			return errors.New(errors.ErrCodeServiceUnavailable, "Idempotent application creation is unavailable")
+		}
+		canonical, err := json.Marshal(req)
+		if err != nil {
+			return errors.BadRequest("Invalid application creation request")
+		}
+		hash := sha256.Sum256(canonical)
+		createErr = creator.CreateIdempotent(c.Context(), app, key, hex.EncodeToString(hash[:]))
+	} else {
+		createErr = h.service.Create(c.Context(), app)
+	}
+	if createErr != nil {
+		return createErr
 	}
 	createdResponse := dto.ToApplicationResponse(app)
 	createdResponse.APIKey = app.APIKey // owner-only one-time creation response

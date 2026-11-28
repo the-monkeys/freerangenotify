@@ -21,6 +21,9 @@ type Application struct {
 	Settings          Settings          `json:"settings" es:"settings"`
 	CreatedAt         time.Time         `json:"created_at" es:"created_at"`
 	UpdatedAt         time.Time         `json:"updated_at" es:"updated_at"`
+	// CreationRequestHash binds an optional retry key to its original intent.
+	// It is persistence metadata, excluded from public application DTOs.
+	CreationRequestHash string `json:"creation_request_hash,omitempty" es:"creation_request_hash"`
 }
 
 // Settings represents application-specific settings

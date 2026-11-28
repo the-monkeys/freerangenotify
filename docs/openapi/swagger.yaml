@@ -5572,6 +5572,12 @@ paths:
                 - Applications
         post:
             description: Create a new application and generate an API key
+            parameters:
+                - description: Optional creation retry key (1-256 characters). Reuse with the same body to return the same application; changed intent returns 409.
+                  in: header
+                  name: Idempotency-Key
+                  schema:
+                    type: string
             requestBody:
                 content:
                     application/json:
@@ -5602,6 +5608,13 @@ paths:
                                 additionalProperties: true
                                 type: object
                     description: Unauthorized
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                additionalProperties: true
+                                type: object
+                    description: Conflict
                 "500":
                     content:
                         application/json:
