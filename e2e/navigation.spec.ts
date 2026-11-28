@@ -18,3 +18,17 @@ test('workspace drawer has clear touch controls and closes repeatedly', async ({
     await expect(opener).toBeFocused();
   }
 });
+
+for (const path of ['/apps/billing-a', '/docs/getting-started']) test(`contextual collapse stays collapsed on ${path}`, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await billingFixture(page);
+  await page.goto(path);
+  const sidebar = page.locator('[data-slot="sidebar"][data-state]');
+  for (let repeat = 0; repeat < 2; repeat++) {
+    await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click();
+    await expect(sidebar).toHaveAttribute('data-state', 'collapsed');
+    await expect(sidebar.locator('[data-slot="sidebar-gap"]')).toHaveCSS('width', '48px');
+    await page.keyboard.press('Control+b');
+    await expect(sidebar).toHaveAttribute('data-state', 'expanded');
+  }
+});

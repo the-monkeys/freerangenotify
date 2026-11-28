@@ -44,12 +44,6 @@ const SidebarNav: React.FC = () => {
     const creditsAvailable = availableCredits(billingUsage, billingEnabled);
 
     useEffect(() => {
-        if ((isDocs || isAppDrilldown) && state === 'collapsed') {
-            setOpen(true);
-        }
-    }, [isDocs, isAppDrilldown, state, setOpen]);
-
-    useEffect(() => {
         if (!user?.user_id) return;
         const timer = window.setInterval(() => {
             void refreshBilling();
