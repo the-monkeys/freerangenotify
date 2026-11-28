@@ -19,6 +19,25 @@ test('workspace drawer has clear touch controls and closes repeatedly', async ({
   }
 });
 
+test('short workspace drawer keeps all destinations and account controls reachable', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 320 });
+  await billingFixture(page);
+  await page.goto('/apps');
+  await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Workspace navigation', exact: true });
+  const billing = drawer.getByRole('link', { name: 'Billing & Licensing', exact: true });
+  await billing.scrollIntoViewIfNeeded();
+  await expect(billing).toBeInViewport({ ratio: 0.9 });
+  await billing.click();
+  await expect(page).toHaveURL(/\/billing$/);
+  await expect(drawer).toBeHidden();
+  await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  const account = drawer.getByRole('button', { name: /Billing review/ });
+  await account.scrollIntoViewIfNeeded();
+  await expect(account).toBeInViewport({ ratio: 0.9 });
+  await expect(drawer.getByRole('button', { name: 'Close navigation', exact: true })).toBeInViewport({ ratio: 0.9 });
+});
+
 for (const path of ['/apps/billing-a', '/docs/getting-started']) test(`contextual collapse stays collapsed on ${path}`, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await billingFixture(page);

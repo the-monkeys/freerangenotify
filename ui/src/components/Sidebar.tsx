@@ -67,7 +67,7 @@ const SidebarNav: React.FC = () => {
 
     return (
         <>
-            <SidebarHeader className={`flex flex-row items-center justify-between ${collapsed ? 'p-0.5' : 'p-4'}`}>
+            <SidebarHeader className={`flex flex-row items-center justify-between ${collapsed ? 'p-0.5' : 'p-4'} ${navigation.compact ? 'sticky top-0 z-10 bg-sidebar' : ''}`}>
                 {collapsed ? <Button type="button" variant="ghost" className="size-11 shrink-0" onClick={toggleSidebar} aria-label="Expand sidebar"><SidebarOpen className="size-5" /></Button> : <>
                 <Link
                     to="/"
@@ -92,7 +92,7 @@ const SidebarNav: React.FC = () => {
                 </>}
             </SidebarHeader>
 
-            <SidebarContent className="overflow-hidden">
+            <SidebarContent className={navigation.compact ? 'flex-none overflow-visible' : 'overflow-hidden'}>
                 {isDocs ? (
                     <DocsSidebarNav />
                 ) : isAppDrilldown && appId ? (
@@ -102,7 +102,7 @@ const SidebarNav: React.FC = () => {
                 )}
             </SidebarContent>
 
-            <SidebarFooter className="">
+            <SidebarFooter className={navigation.compact ? 'mt-auto' : ''}>
                 <SidebarMenu>
                     <SidebarMenuItem>
                         <SidebarMenuButton onClick={toggleTheme} className="flex h-9 w-full items-center gap-3 rounded-lg px-3 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent/50 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
@@ -162,7 +162,7 @@ const SidebarNav: React.FC = () => {
 
 const Sidebar: React.FC = () => {
     const navigation = useNavigation();
-    if (navigation.compact) return navigation.appID ? null : <NavigationSheet kind="workspace" title="Workspace navigation"><div className="flex h-full min-h-0 flex-col bg-sidebar"><SidebarNav /></div></NavigationSheet>;
+    if (navigation.compact) return navigation.appID ? null : <NavigationSheet kind="workspace" title="Workspace navigation"><div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-sidebar pb-[env(safe-area-inset-bottom)]"><div className="flex min-h-full flex-col"><SidebarNav /></div></div></NavigationSheet>;
     return (
         <AppSidebar side="left" variant="sidebar" collapsible="icon" className="">
             <div className="flex h-full flex-col bg-sidebar">

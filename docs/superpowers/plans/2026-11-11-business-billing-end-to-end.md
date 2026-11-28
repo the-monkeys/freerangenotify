@@ -873,9 +873,9 @@ Interfaces: reuse existing nine View identifiers and labels; pass current view, 
 ### Task 32: Compatibility, visible walkthrough and final review (phase5)
 Files: existing master plan and UI documentation affected by changed navigation; fix-specific files only if review exposes defects.
 - [ ] Run full mocked and billing/docs browser suites in CI, plus the local TypeScript/production UI build and meaningful existing compatibility checks. Local UI verification uses only the visible inbuilt browser per the subsequent user override; do not launch separate Chrome/headless fixtures. Do not count discovery or skips as executed tests.
-- [ ] Fresh review of this navigation commit range, including all five Review Focus cases; repair important findings using RED/GREEN and separate commits.
-- [ ] Rebuild/restart only the saved local project's UI if backend unchanged; preserve all volumes, three saved applications, other projects and Mailpit isolation.
-- [ ] Verify the rebuilt app in the visible built-in browser at phone/tablet/desktop dimensions. Do not perform financial writes or reset accounts for navigation tests.
+- [x] Fresh review of this navigation commit range, including all five Review Focus cases; repair important findings using RED/GREEN and separate commits.
+- [x] Rebuild/restart only the saved local project's UI if backend unchanged; preserve all volumes, three saved applications, other projects and Mailpit isolation.
+- [x] Verify the rebuilt app in the visible built-in browser at phone/tablet/desktop dimensions. Do not perform financial writes or reset accounts for navigation tests.
 - [ ] Update master feedback statuses/evidence and UI/API documentation only where navigation changed; scan secrets, push same branch and check non-deploying CI. No PR or production deployment.
 
 
@@ -894,6 +894,10 @@ Desktop direct-navigation correction validation: observed RED in the visible inb
 ### Short-screen switcher review repair
 
 Reproduced the important switcher finding in the visible inbuilt browser at768x320: all three applications loaded but the list viewport measured0px high. Wrapped the existing search/list/footer in a scrollable body and bounded the application list height; preserved the API paging, identifiers, permissions, selection/history and focus handling. Rebuilt the owned UI, then verified a128px application-list viewport, three choices, and successful Help & documentation navigation from the short sheet. Added a regression for current-app selection and reaching Help at the same viewport. UI production build and updated test discovery passed; this does not count as automated browser execution. This repair is committed separately. Workspace scrolling verification remains active; two minor history follow-ups remain documented.
+
+### Short-screen workspace review repair
+
+Reproduced the important workspace finding at768x320: the menu content viewport was66.6px high with overflow:hidden, while the lower Billing & Licensing link sat below the screen. The compact workspace body now scrolls all existing content, keeps its header/Close control sticky, preserves the normal-height footer position, and excludes horizontal overflow. After rebuilding the owned UI, verified a320px scrolling viewport with590px content, successful lower-link navigation to/billing, and the reachable account menu at the bottom. Close remained fully visible while scrolled. The underlying Applications heading geometry also stayed unchanged when opening the modal with the stable scrollbar rule. Production UI build passed with existing large-bundle warnings. Added a short-height destination/account-access regression; automated browser execution awaits CI. Desktop sidebar behavior, routes and account actions are retained. All four important final-review findings now have native reproductions and verified repairs; the two minor history follow-ups remain deferred as recorded.
 
 ### Additional walkthrough finding: Advanced panel layout movement
 
