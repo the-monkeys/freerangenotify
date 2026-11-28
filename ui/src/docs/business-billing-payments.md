@@ -2,6 +2,8 @@
 
 Start in **Applications → your application → Billing Setup**. This area bills your customers for your products. Buying notification credits is a separate transaction under [Pricing & Credits](/docs/pricing).
 
+On phones, open **Billing** in the bottom bar, then **Choose billing section** to find Invoices, Payments or Business settings. See [billing your customers](/docs/business-billing) for all sections and [Getting started](/docs/getting-started) for application switching and workspace navigation.
+
 ## Cash, direct UPI and bank transfer
 
 You do not need Razorpay to use invoices or record money you have received.

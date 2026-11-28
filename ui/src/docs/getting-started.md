@@ -16,6 +16,14 @@ export APP_ID="YOUR_APP_ID"
 
 Keep keys out of browser bundles, mobile apps and source control. See [Authentication](/docs/authentication) for environments and browser access.
 
+### Find your way around
+
+On phones and smaller tablets, the bottom bar opens **Home**, **Subscribers**, **Notifications**, **Billing** and **More**. **More** contains the remaining tools, including Templates, Files, Providers, Settings and Integration; search there to find a tool quickly. **Billing** is for billing your customers. **Notification credits** and workspace **Billing & Licensing** remain separate.
+
+Tap the application name at the top to search and switch applications. Names may repeat, so check the displayed application ID. Switching opens the selected application's Home page and clears the previous app's environment and invoice selections. **All applications**, **Workspace & account** and **Help & documentation** are available from the switcher. The workspace menu contains your account controls.
+
+On wider screens, use the sidebar; **Collapse sidebar** and **Expand sidebar** keep it within reach. A navigation sheet can be closed with its Close button, Escape or browser Back. Closing it keeps the current page. If you have unsaved billing settings, review the discard confirmation before leaving.
+
 ### API alternative: create an app
 
 App management uses your dashboard login JWT. Set `DASHBOARD_JWT` from your authenticated session before this optional request.
