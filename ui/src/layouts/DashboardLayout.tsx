@@ -13,7 +13,8 @@ function DashboardContent() {
         <Sidebar />
         <SidebarInset>
             <Topbar />
-            <main className={`flex-1 min-w-0 p-4 sm:p-6 lg:p-8 ${navigation.appID && navigation.compact ? 'pb-[calc(6rem+env(safe-area-inset-bottom))]' : ''}`}>
+            <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8"
+                style={navigation.appID && navigation.compact ? { paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' } : undefined}>
                 <div className="mx-auto w-full min-w-0 max-w-7xl">
                     <div hidden={navigation.more} inert={navigation.more}><Outlet /></div>
                     {navigation.more && <AppMoreNavigation key={navigation.appID} />}

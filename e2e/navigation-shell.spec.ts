@@ -68,3 +68,12 @@ test('compact navigation shortcut opens and closes the tools page', async ({ pag
   await page.keyboard.press('Control+b');
   await expect(page.getByRole('heading', { name: 'More', exact: true })).toHaveCount(0);
 });
+
+test('tablet catalog pagination remains clickable above the fixed bottom navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await billingFixture(page);
+  await page.goto('/apps/billing-a?tab=biz-billing&billing_view=catalog');
+  await expect(page.getByText('Product 1', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Next products', exact: true }).click();
+  await expect(page.getByText('Product 21', { exact: true })).toBeVisible();
+});
