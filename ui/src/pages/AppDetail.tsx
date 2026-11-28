@@ -1,5 +1,5 @@
 import { channelSettingsPatch } from "../lib/channelSettingsPatch";
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { applicationsAPI, providersAPI, workflowsAPI, tenantsAPI,channelConnectionsAPI,type ChannelConnectionView } from '../services/api';
 import type { Application, ApplicationSettings, Workflow as WorkflowType, Tenant } from '../types';
@@ -41,8 +41,9 @@ import { useApiQuery } from '../hooks/use-api-query';
 import ConfirmDeleteDialog from '../components/ConfirmDeleteDialog';
 import { VALID_TABS, type TabId } from '../config/appDetailNav';
 import { useAppNav } from '../contexts/AppNavContext';
+import { useAuth } from '../contexts/AuthContext';
 
-const AppDetail: React.FC = () => {
+const AppDetailContent: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
@@ -50,6 +51,8 @@ const AppDetail: React.FC = () => {
     const [app, setApp] = useState<Application | null>(null);
     const [loading, setLoading] = useState(true);
     const [tenants, setTenants] = useState<Tenant[]>([]);
+    const alive = useRef(true);
+    useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
     const tabParam = searchParams.get('tab') as TabId | null;
     const messagingEnvironment=searchParams.get('environment')||'default';
@@ -119,6 +122,7 @@ const AppDetail: React.FC = () => {
     }, [id, setNavAppId, setNavAppName, setNavUnreadCount]);
 
     const handleUnreadCount = useCallback((count: number) => {
+        if (!alive.current) return;
         setUnreadCountLocal(count);
         setNavUnreadCount(count);
     }, [setNavUnreadCount]);
@@ -164,10 +168,11 @@ const AppDetail: React.FC = () => {
 
 
     const fetchAppDetails = async () => {
+        if (!alive.current || !id) return;
         setLoading(true);
         try {
-            if (!id) return;
             const appData = await applicationsAPI.get(id);
+            if (!alive.current) return;
             setApp(appData);
             setAppName(appData.app_name);
             setNavAppName(appData.app_name);
@@ -192,7 +197,7 @@ const AppDetail: React.FC = () => {
         } catch (error) {
             console.error('Failed to fetch app details:', error);
         } finally {
-            setLoading(false);
+            if (alive.current) setLoading(false);
         }
     };
 
@@ -206,6 +211,7 @@ const AppDetail: React.FC = () => {
                 webhook_url: webhookUrl,
                 tenant_id: tenantId,
             });
+            if (!alive.current) return;
             setApp(updated);
             setSettings(updated.settings || {});
             setStaticHeadersText(Object.entries(updated.settings?.validation_config?.static_headers || {}).map(([key,value]) => `${key}: ${value}`).join('\n'));
@@ -1330,4 +1336,8 @@ const AppDetail: React.FC = () => {
     );
 };
 
-export default AppDetail;
+export default function AppDetail() {
+    const { id } = useParams<{ id: string }>();
+    const { user } = useAuth();
+    return <AppDetailContent key={`${user?.user_id}:${id}`} />;
+}
