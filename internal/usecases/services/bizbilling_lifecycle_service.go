@@ -641,6 +641,17 @@ func (s *BizLifecycleService) buildInvoice(
 	if inv, handled, err := s.tryFinancialDraft(ctx, appID, bizbilling.InvoiceDraft{Request: bizbilling.CreateInvoiceRequest{UserID: userID, LineItems: items, Currency: currency, PaymentTerms: paymentTerms}, SubscriptionID: subscriptionID, InvoiceType: invType}); handled || err != nil {
 		return inv, err
 	}
+	invoice, err := s.prepareLegacyInvoice(ctx, appID, userID, subscriptionID, invType, items, currency, paymentTerms)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.CreateInvoice(ctx, invoice); err != nil {
+		return nil, err
+	}
+	return invoice, nil
+}
+
+func (s *BizLifecycleService) prepareLegacyInvoice(ctx context.Context, appID, userID, subscriptionID string, invType bizbilling.InvoiceType, items []bizbilling.InvoiceLineItem, currency, paymentTerms string) (*bizbilling.BizInvoice, error) {
 
 	if len(items) == 0 {
 		return nil, errors.BadRequest("at least one line item is required")
@@ -693,9 +704,6 @@ func (s *BizLifecycleService) buildInvoice(
 		DueDate:        &dueDate,
 		CreatedAt:      now,
 		UpdatedAt:      now,
-	}
-	if err := s.repo.CreateInvoice(ctx, invoice); err != nil {
-		return nil, err
 	}
 	return invoice, nil
 }
@@ -752,6 +760,17 @@ func (s *BizLifecycleService) CreateOneTimeInvoice(ctx context.Context, appID st
 		return nil, mutationErr
 	}
 	defer releaseBizMutation(s.logger, finishMutation)
+	var legacyID, legacyHash string
+	if bizOperationKey(ctx) != "" {
+		var err error
+		legacyID, legacyHash, err = legacyInvoiceIdentity(ctx, appID, req)
+		if err != nil {
+			return nil, err
+		}
+		if invoice, found, err := s.findLegacyInvoiceCreation(ctx, appID, legacyID, legacyHash); found || err != nil {
+			return invoice, err
+		}
+	}
 	if inv, handled, err := s.tryFinancialDraft(ctx, appID, bizbilling.InvoiceDraft{Request: *req}); handled || err != nil {
 		return inv, err
 	}
@@ -760,6 +779,9 @@ func (s *BizLifecycleService) CreateOneTimeInvoice(ctx context.Context, appID st
 	}
 	if req.UserID == "" {
 		return nil, errors.BadRequest("user_id is required")
+	}
+	if legacyID != "" {
+		return s.createLegacyInvoice(ctx, appID, legacyID, legacyHash, req)
 	}
 	inv, err := s.buildInvoice(ctx, appID, req.UserID, "", bizbilling.InvoiceTypeOneTime, req.LineItems, req.Currency, req.PaymentTerms)
 	if err != nil {

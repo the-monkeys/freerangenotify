@@ -32,9 +32,17 @@ var PayableStatuses = map[InvoiceStatus]bool{
 
 // ─── Domain Models ───────────────────────────────────────────────────────
 
+// LegacyInvoiceCreation freezes the original draft response without nesting
+// another creation receipt. Later edits never change the result of a retry.
+type LegacyInvoiceCreation struct {
+	RequestHash string     `json:"request_hash"`
+	Invoice     BizInvoice `json:"invoice"`
+}
+
 // BizInvoice represents an invoice generated for a customer.
 type BizInvoice struct {
 	LegacyPayments []LegacyPaymentApplication `json:"legacy_payment_applications,omitempty"`
+	LegacyCreation *LegacyInvoiceCreation     `json:"legacy_creation,omitempty"`
 
 	PeriodID           string                 `json:"period_id,omitempty"`
 	ProviderInvoiceID  string                 `json:"provider_invoice_id,omitempty"`
