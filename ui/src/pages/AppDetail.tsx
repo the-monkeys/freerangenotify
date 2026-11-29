@@ -1,30 +1,8 @@
 import { channelSettingsPatch } from "../lib/channelSettingsPatch";
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { lazy, Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { applicationsAPI, providersAPI, workflowsAPI,channelConnectionsAPI,type ChannelConnectionView } from '../services/api';
 import type { Application, ApplicationSettings, Workflow as WorkflowType } from '../types';
-import AppUsers from '../components/AppUsers';
-import AppTemplates from '../components/AppTemplates';
-import AppNotifications from '../components/AppNotifications';
-import AppFiles from '../components/AppFiles';
-import WorkspaceBilling from './WorkspaceBilling';
-import AppTeam from '../components/apps/AppTeam';
-import AppProviders from '../components/apps/AppProviders';
-import AppEnvironments from '../components/apps/AppEnvironments';
-import AppImport from '../components/apps/AppImport';
-import AppCodeSamples from '../components/apps/AppCodeSamples';
-import DigestRulesList from './digest/DigestRulesList';
-import TopicsList from './topics/TopicsList';
-import SchedulesList from './schedules/SchedulesList';
-import WorkflowsList from './workflows/WorkflowsList';
-import TemplateLibrary from './TemplateLibrary';
-import WhatsAppConnect from '../components/whatsapp/WhatsAppConnect';
-import ChannelConnections from '../components/whatsapp/ChannelConnections';
-import WhatsAppTemplates from './whatsapp/WhatsAppTemplates';
-import WhatsAppRichTemplates from './whatsapp/WhatsAppRichTemplates';
-import WhatsAppConversations from './whatsapp/WhatsAppConversations';
-import TwilioWhatsAppTemplates from './whatsapp/TwilioWhatsAppTemplates';
-import AppBizBilling from '../components/AppBizBilling';
 
 import { Button } from '../components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card';
@@ -42,6 +20,29 @@ import ConfirmDeleteDialog from '../components/ConfirmDeleteDialog';
 import { VALID_TABS, type TabId } from '../config/appDetailNav';
 import { useAppNav } from '../contexts/AppNavContext';
 import { useAuth } from '../contexts/AuthContext';
+
+const AppUsers = lazy(() => import('../components/AppUsers'));
+const AppTemplates = lazy(() => import('../components/AppTemplates'));
+const AppNotifications = lazy(() => import('../components/AppNotifications'));
+const AppFiles = lazy(() => import('../components/AppFiles'));
+const WorkspaceBilling = lazy(() => import('./WorkspaceBilling'));
+const AppTeam = lazy(() => import('../components/apps/AppTeam'));
+const AppProviders = lazy(() => import('../components/apps/AppProviders'));
+const AppEnvironments = lazy(() => import('../components/apps/AppEnvironments'));
+const AppImport = lazy(() => import('../components/apps/AppImport'));
+const AppCodeSamples = lazy(() => import('../components/apps/AppCodeSamples'));
+const DigestRulesList = lazy(() => import('./digest/DigestRulesList'));
+const TopicsList = lazy(() => import('./topics/TopicsList'));
+const SchedulesList = lazy(() => import('./schedules/SchedulesList'));
+const WorkflowsList = lazy(() => import('./workflows/WorkflowsList'));
+const TemplateLibrary = lazy(() => import('./TemplateLibrary'));
+const WhatsAppConnect = lazy(() => import('../components/whatsapp/WhatsAppConnect'));
+const ChannelConnections = lazy(() => import('../components/whatsapp/ChannelConnections'));
+const WhatsAppTemplates = lazy(() => import('./whatsapp/WhatsAppTemplates'));
+const WhatsAppRichTemplates = lazy(() => import('./whatsapp/WhatsAppRichTemplates'));
+const WhatsAppConversations = lazy(() => import('./whatsapp/WhatsAppConversations'));
+const TwilioWhatsAppTemplates = lazy(() => import('./whatsapp/TwilioWhatsAppTemplates'));
+const AppBizBilling = lazy(() => import('../components/AppBizBilling'));
 
 const AppDetailContent: React.FC = () => {
     const { id } = useParams<{ id: string }>();
@@ -261,6 +262,7 @@ const AppDetailContent: React.FC = () => {
 
     return (
         <div className="mx-auto max-w-7xl">
+            <Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading section...</div>}>
             <div className="space-y-6">
                 {activeTab === 'overview' && (
                     <>
@@ -309,7 +311,9 @@ const AppDetailContent: React.FC = () => {
                                 </form>
                             </CardContent>
                         </Card>
-                        <AppCodeSamples appId={app.app_id} apiKey={app.api_key} />
+                        <Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading integration samples...</div>}>
+                            <AppCodeSamples appId={app.app_id} apiKey={app.api_key} />
+                        </Suspense>
                     </>
                 )}
 
@@ -1299,6 +1303,7 @@ const AppDetailContent: React.FC = () => {
                     </div>
                 )}
             </div>
+            </Suspense>
         </div>
     );
 };
