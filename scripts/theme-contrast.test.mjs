@@ -35,6 +35,18 @@ test('theme contrast calculation preserves black/white reference values', () => 
   assert.equal(contrast('#000000', '#ffffff', {}), 21);
   assert.ok(Math.abs(contrast('oklch(0 0 0)', 'oklch(1 0 0)', {}) - 21) < .00001);
 });
+test('light input boundaries remain distinguishable from form surfaces', () => {
+  for (const surface of ['background', 'card']) {
+    const ratio = contrast(light.input, light[surface], light);
+    assert.ok(ratio >= 3, `light input boundary on ${surface} is ${ratio.toFixed(2)}:1`);
+  }
+});
+test('light card and sidebar separators remain visible without changing surfaces', () => {
+  for (const [border, surface] of [['border', 'background'], ['border', 'card'], ['sidebar-border', 'sidebar']]) {
+    const ratio = contrast(light[border], light[surface], light);
+    assert.ok(ratio >= 1.6, `light ${border} on ${surface} is ${ratio.toFixed(2)}:1`);
+  }
+});
 for (const [name, theme] of Object.entries({ light, dark })) {
   for (const role of ['primary', 'accent', 'sidebar-primary']) {
     test(`${name} ${role} text has at least 4.5:1 contrast`, () => {

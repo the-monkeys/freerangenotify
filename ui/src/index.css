@@ -23,8 +23,8 @@
     --accent: var(--primary);
     --accent-foreground: var(--primary-foreground);
     --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
+    --border: #b6c4d3;
+    --input: #7c8fa6;
     --ring: #082a50;
     --chart-1: #082a50;
     --chart-2: #c97942;
@@ -38,7 +38,7 @@
     --sidebar-primary-foreground: var(--primary-foreground);
     --sidebar-accent: #e9eff5;
     --sidebar-accent-foreground: #082a50;
-    --sidebar-border: oklch(0.922 0 0);
+    --sidebar-border: var(--border);
     --sidebar-ring: var(--ring);
 }
 
