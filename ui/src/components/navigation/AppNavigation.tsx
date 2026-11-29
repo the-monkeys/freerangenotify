@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
-import { ALL_TABS, TAB_GROUPS, type TabDef, type TabId } from '../../config/appDetailNav';
+import { ALL_TABS, TAB_GROUPS, VALID_TABS, type TabDef, type TabId } from '../../config/appDetailNav';
 import { useSearchParams } from 'react-router-dom';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
@@ -13,14 +13,15 @@ export function AppBottomNavigation() {
   const navigation = useNavigation();
   const [params] = useSearchParams();
   if (!navigation.appID || !navigation.compact) return null;
-  const selected = params.get('tab') || 'overview';
-  const style = 'flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] text-muted-foreground aria-[current=page]:bg-accent/10 aria-[current=page]:text-accent';
+  const tabParam = params.get('tab') as TabId | null;
+  const selected = tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'overview';
+  const style = 'flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] text-muted-foreground aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground aria-[current=page]:font-semibold';
   return <nav aria-label="Application navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-background px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] lg:hidden">
     {primary.map(id => {
       const tab = ALL_TABS.find(item => item.id === id)!;
       return <GuardedLink key={id} to={navigation.tabHref(id)} aria-label={label(tab)} aria-current={!navigation.more && selected === id ? 'page' : undefined} className={style}>{tab.icon}<span>{id === 'biz-billing' ? 'Billing' : label(tab)}</span></GuardedLink>;
     })}
-    <GuardedLink to={navigation.moreHref} className={style} aria-current={navigation.more ? 'page' : undefined}><MoreHorizontal className="size-4" /><span>More</span></GuardedLink>
+    <GuardedLink to={navigation.moreHref} className={style} aria-current={navigation.more || !primary.includes(selected) ? 'page' : undefined}><MoreHorizontal className="size-4" /><span>More</span></GuardedLink>
   </nav>;
 }
 

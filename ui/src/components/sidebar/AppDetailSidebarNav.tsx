@@ -43,7 +43,7 @@ const AppDetailSidebarNav: React.FC<AppDetailSidebarNavProps> = ({ appId }) => {
         const active = !navigation.more && isTabActive(tabId, activeTab, location.pathname);
         return `flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm transition-colors group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 ${
             active
-                ? 'bg-sidebar-accent/50 text-foreground font-medium'
+                ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold shadow-[inset_3px_0_0_var(--sidebar-primary)]'
                 : 'text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground'
         }`;
     };
