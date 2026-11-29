@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/bizbillingrepo"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/repository"
+	"github.com/the-monkeys/freerangenotify/internal/testutil"
 	apperrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 	"go.uber.org/zap"
 )
@@ -27,24 +27,7 @@ func legacyPaymentFixture(t *testing.T, faults ...*lostBillingResponse) (*BizLif
 	credit := NewBizCreditService(ops.stores, ops.config, users, nil, zap.NewNop())
 	svc := &BizLifecycleService{repo: bizbillingrepo.NewLifecycleRepo(es, zap.NewNop()), stores: ops.stores, configSvc: ops.config, creditSvc: credit, users: users, operations: ops, logger: zap.NewNop()}
 	t.Cleanup(func() {
-		query := fmt.Sprintf(`{"query":{"term":{"app_id":%q}}}`, scope.AppID)
-		for range 4 {
-			res, err := es.DeleteByQuery([]string{"frn_biz_invoices", "frn_biz_payments", "frn_biz_subscriptions", "users", bizbillingrepo.NotificationOutboxIndex}, strings.NewReader(query), es.DeleteByQuery.WithRefresh(true), es.DeleteByQuery.WithIgnoreUnavailable(true), es.DeleteByQuery.WithConflicts("proceed"))
-			require.NoError(t, err)
-			var result struct {
-				VersionConflicts int   `json:"version_conflicts"`
-				Failures         []any `json:"failures"`
-			}
-			err = json.NewDecoder(res.Body).Decode(&result)
-			res.Body.Close()
-			require.NoError(t, err)
-			require.False(t, res.IsError())
-			require.Empty(t, result.Failures)
-			if result.VersionConflicts == 0 {
-				return
-			}
-		}
-		t.Fatal("payment fixture cleanup did not settle")
+		testutil.CleanupBizDocuments(t, es, scope.AppID, "frn_biz_invoices", "frn_biz_payments", "frn_biz_subscriptions", "frn_biz_configs", "users", bizbillingrepo.NotificationOutboxIndex)
 	})
 	return svc, ops.stores, scope
 }

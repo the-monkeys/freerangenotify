@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/the-monkeys/freerangenotify/internal/domain/bizbilling"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/bizbillingrepo"
+	"github.com/the-monkeys/freerangenotify/internal/testutil"
 	"github.com/the-monkeys/freerangenotify/internal/usecases/services"
 	"go.uber.org/zap"
 )
@@ -32,11 +32,7 @@ func TestBizLegacyPaymentIdempotencyHTTP(t *testing.T) {
 	invoice := &bizbilling.BizInvoice{ID: "http-invoice-" + f.userID, AppID: f.appID, UserID: f.userID, Currency: "INR", Status: bizbilling.InvoiceStatusOpen, TotalPaisa: 1000, AmountDuePaisa: 1000}
 	require.NoError(t, stores.Invoices.Create(ctx, invoice.ID, invoice))
 	t.Cleanup(func() {
-		query := fmt.Sprintf(`{"query":{"term":{"app_id":%q}}}`, f.appID)
-		response, err := f.es.DeleteByQuery([]string{"users", "frn_biz_configs", "frn_biz_invoices", "frn_biz_payments", bizbillingrepo.NotificationOutboxIndex, bizbillingrepo.LifecycleStateIndex, bizbillingrepo.GatewayConnectionIndex}, strings.NewReader(query), f.es.DeleteByQuery.WithRefresh(true))
-		require.NoError(t, err)
-		defer response.Body.Close()
-		require.False(t, response.IsError())
+		testutil.CleanupBizDocuments(t, f.es, f.appID, "users", "frn_biz_configs", "frn_biz_invoices", "frn_biz_payments", bizbillingrepo.NotificationOutboxIndex, bizbillingrepo.LifecycleStateIndex, bizbillingrepo.GatewayConnectionIndex)
 	})
 	h := NewBizBillingHandler(BizBillingServices{Lifecycle: f.lifecycle}, logger)
 	app := fiber.New()
