@@ -1202,9 +1202,29 @@ func (s *BizLifecycleService) RecordPayment(ctx context.Context, appID, invoiceI
 		return nil, mutationErr
 	}
 	defer releaseBizMutation(s.logger, finishMutation)
-	scope, upgraded, err := s.financialInvoiceScope(ctx, appID, invoiceID)
+	inv, err := s.getOwnedInvoice(ctx, appID, invoiceID)
 	if err != nil {
 		return nil, err
+	}
+	scope, upgraded, err := financialScopeFor(ctx, s.gate, appID, inv.UserID, inv.Currency)
+	if err != nil {
+		return nil, err
+	}
+	if upgraded {
+		scope.Mode = inv.FinancialScope().Mode
+	}
+	if bizOperationKey(ctx) != "" {
+		id, hash := legacyPaymentIdentity(ctx, appID, invoiceID, req)
+		receipt, err := legacyPaymentReceipt(inv, id, hash)
+		if err != nil {
+			return nil, err
+		}
+		if receipt != nil {
+			if upgraded {
+				return s.completedLegacyPayment(ctx, inv, receipt)
+			}
+			return s.finishLegacyPayment(ctx, inv, receipt)
+		}
 	}
 	if upgraded {
 		event, err := s.applyFinancialCommand(ctx, bizbilling.Command{Kind: bizbilling.CommandManualPayment, Scope: scope, ManualPayment: &bizbilling.ManualPayment{InvoiceID: invoiceID, AmountPaisa: req.AmountPaisa, TDSPaisa: req.TDSPaisa, Method: req.Method, Reference: req.Reference, Notes: req.Notes, GatewayPaymentID: req.GatewayTxnID}})
@@ -1213,9 +1233,8 @@ func (s *BizLifecycleService) RecordPayment(ctx context.Context, appID, invoiceI
 		}
 		return event.PaymentAfter, nil
 	}
-	inv, err := s.getOwnedInvoice(ctx, appID, invoiceID)
-	if err != nil {
-		return nil, err
+	if bizOperationKey(ctx) != "" {
+		return s.recordLegacyPayment(ctx, appID, invoiceID, req)
 	}
 	if !bizbilling.PayableStatuses[inv.Status] {
 		return nil, errors.BadRequest("invoice is not payable in its current status")

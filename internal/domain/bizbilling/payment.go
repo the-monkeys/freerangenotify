@@ -7,6 +7,16 @@ import (
 
 type PaymentStatus string
 
+// LegacyPaymentApplication is committed atomically with the invoice totals.
+// It freezes the original response and the remaining side effects so a retry
+// after an interrupted write never counts the same received money twice.
+type LegacyPaymentApplication struct {
+	RequestHash  string             `json:"request_hash"`
+	Payment      BizPayment         `json:"payment"`
+	ExcessPaisa  int64              `json:"excess_paisa"`
+	Notification NotificationIntent `json:"notification"`
+}
+
 const (
 	PaymentStatusPending  PaymentStatus = "pending"
 	PaymentStatusSuccess  PaymentStatus = "success"

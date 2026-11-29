@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/repository"
+	apperrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 	"go.uber.org/zap"
 )
 
@@ -20,6 +21,12 @@ func TestUserBillingUpdateClearsZeroBalance(t *testing.T) {
 	var body map[string]json.RawMessage
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Elastic-Product", "Elasticsearch")
+		if r.Method == http.MethodGet {
+			io.WriteString(w, `{"_seq_no":7,"_primary_term":2,"_source":{}}`)
+			return
+		}
+		require.Equal(t, "7", r.URL.Query().Get("if_seq_no"))
+		require.Equal(t, "2", r.URL.Query().Get("if_primary_term"))
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 		io.WriteString(w, `{"result":"updated"}`)
 	}))
@@ -31,6 +38,22 @@ func TestUserBillingUpdateClearsZeroBalance(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body["doc"], &doc))
 	require.Contains(t, doc, "balance_paisa", "zero must clear old stored credit, not disappear via omitempty")
 	require.JSONEq(t, `0`, string(doc["balance_paisa"]))
+}
+
+func TestUserBillingStaleCreditReceiptReturnsConflict(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Elastic-Product", "Elasticsearch")
+		require.Equal(t, http.MethodGet, r.Method, "a stale snapshot must be rejected before sending a write")
+		io.WriteString(w, `{"_seq_no":8,"_primary_term":2,"_source":{"legacy_payment_credits":["first-credit","new-credit"]}}`)
+	}))
+	defer server.Close()
+	es, err := elasticsearch.NewClient(elasticsearch.Config{Addresses: []string{server.URL}})
+	require.NoError(t, err)
+	err = repository.NewUserRepository(es, zap.NewNop()).Update(context.Background(), &user.User{UserID: "user", AppID: "app", LegacyCreditIDs: []string{"first-credit"}})
+	require.Error(t, err)
+	var conflict *apperrors.AppError
+	require.ErrorAs(t, err, &conflict)
+	require.Equal(t, string(apperrors.ErrCodeConflict), conflict.Code)
 }
 
 func TestUserBillingProfileUpdateCannotOverwriteMoney(t *testing.T) {

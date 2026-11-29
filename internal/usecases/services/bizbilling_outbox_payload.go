@@ -19,7 +19,18 @@ func (s *BizOutboxService) preparePayload(ctx context.Context, row *bizbilling.N
 		data[key] = value
 	}
 	if row.Intent.InvoiceID != "" {
-		invoice, err := s.operations.financialInvoice(ctx, row.Scope, row.Intent.InvoiceID)
+		var invoice *bizbilling.BizInvoice
+		var err error
+		if row.Sequence == 0 {
+			// Legacy receipt readiness has already checked the atomic payment
+			// application; historical invoices need not satisfy v2 invariants.
+			invoice, err = s.operations.stores.Invoices.Get(ctx, row.Intent.InvoiceID)
+			if err == nil {
+				err = financialScopeMatches(invoice.FinancialScope(), row.Scope)
+			}
+		} else {
+			invoice, err = s.operations.financialInvoice(ctx, row.Scope, row.Intent.InvoiceID)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -44,7 +55,7 @@ func (s *BizOutboxService) preparePayload(ctx context.Context, row *bizbilling.N
 		if invoice.IssuedSnapshot != nil {
 			data["company_name"] = invoice.IssuedSnapshot.Issuer.Name
 		}
-		if row.SensitivePayload == nil && s.portal != nil && s.portal.portalBaseURL != "" {
+		if row.Sequence != 0 && row.SensitivePayload == nil && s.portal != nil && s.portal.portalBaseURL != "" {
 			// Require usable encryption before minting a bearer URL. Only this
 			// encrypted envelope retains it for an admission retry.
 			if s.codec == nil {

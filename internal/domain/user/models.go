@@ -7,6 +7,7 @@ import (
 
 // User represents a user entity
 type User struct {
+	LegacyCreditIDs    []string    `json:"legacy_payment_credits,omitempty"`
 	BizBalanceSequence int64       `json:"biz_balance_sequence,omitempty"`
 	BizBalanceCurrency string      `json:"biz_balance_currency,omitempty"`
 	UserID             string      `json:"user_id" es:"user_id"`

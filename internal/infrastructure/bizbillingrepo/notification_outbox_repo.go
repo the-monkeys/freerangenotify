@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/elastic/go-elasticsearch/v8"
 	"github.com/google/uuid"
@@ -29,30 +30,43 @@ func (r *NotificationOutboxRepo) Materialize(ctx context.Context, event bizbilli
 		return nil
 	}
 	for _, intent := range event.Notifications {
-		if intent.AppID != event.Scope.AppID || intent.UserID != event.Scope.UserID || intent.EventID != event.ID || intent.TemplateID == "" || intent.Channel == "" {
+		if intent.EventID != event.ID {
 			return bizbilling.ErrReconciliationRequired
 		}
-		for key := range intent.Payload {
-			if strings.Contains(strings.ToLower(key), "token") || strings.Contains(strings.ToLower(key), "secret") || key == "payment_link" || key == "portal_link" {
-				return bizbilling.ErrReconciliationRequired
-			}
+		if err := r.Enqueue(ctx, event.Scope, event.Sequence, intent, event.CreatedAt); err != nil {
+			return err
 		}
-		id := bizbilling.NotificationIntentID(intent)
-		row := &bizbilling.NotificationDelivery{ID: id, AppID: intent.AppID, Scope: event.Scope, Sequence: event.Sequence, Intent: intent, NotificationID: uuid.NewSHA1(uuid.NameSpaceOID, []byte("biz-notification:"+id)).String(), Status: "pending", NextAttemptAt: event.CreatedAt, CreatedAt: event.CreatedAt, UpdatedAt: event.CreatedAt}
-		created, err := r.Records.CreateIfAbsent(ctx, id, row)
+	}
+	return nil
+}
+
+// Enqueue admits one immutable intent. Sequence zero is reserved for a legacy
+// payment whose invoice contains its atomic application receipt; dispatch
+// verifies that receipt rather than requiring an upgraded customer stream.
+func (r *NotificationOutboxRepo) Enqueue(ctx context.Context, scope bizbilling.Scope, sequence int64, intent bizbilling.NotificationIntent, createdAt time.Time) error {
+	if intent.AppID != scope.AppID || intent.UserID != scope.UserID || intent.EventID == "" || intent.TemplateID == "" || intent.Channel == "" {
+		return bizbilling.ErrReconciliationRequired
+	}
+	for key := range intent.Payload {
+		if strings.Contains(strings.ToLower(key), "token") || strings.Contains(strings.ToLower(key), "secret") || key == "payment_link" || key == "portal_link" {
+			return bizbilling.ErrReconciliationRequired
+		}
+	}
+	id := bizbilling.NotificationIntentID(intent)
+	row := &bizbilling.NotificationDelivery{ID: id, AppID: intent.AppID, Scope: scope, Sequence: sequence, Intent: intent, NotificationID: uuid.NewSHA1(uuid.NameSpaceOID, []byte("biz-notification:"+id)).String(), Status: "pending", NextAttemptAt: createdAt, CreatedAt: createdAt, UpdatedAt: createdAt}
+	created, err := r.Records.CreateIfAbsent(ctx, id, row)
+	if err != nil {
+		return err
+	}
+	if !created {
+		saved, err := r.Records.Get(ctx, id)
 		if err != nil {
 			return err
 		}
-		if !created {
-			saved, err := r.Records.Get(ctx, id)
-			if err != nil {
-				return err
-			}
-			a, _ := json.Marshal(saved.Intent)
-			b, _ := json.Marshal(intent)
-			if saved.Scope != row.Scope || saved.Sequence != row.Sequence || string(a) != string(b) || saved.NotificationID != row.NotificationID {
-				return bizbilling.ErrReconciliationRequired
-			}
+		a, _ := json.Marshal(saved.Intent)
+		b, _ := json.Marshal(intent)
+		if saved.Scope != row.Scope || saved.Sequence != row.Sequence || string(a) != string(b) || saved.NotificationID != row.NotificationID {
+			return bizbilling.ErrReconciliationRequired
 		}
 	}
 	return nil

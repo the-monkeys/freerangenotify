@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -237,6 +238,8 @@ func (r *UserRepository) Update(ctx context.Context, u *user.User) error {
 	if err = json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
+	// Only the payment credit CAS may append these readonly receipts.
+	delete(fields, "legacy_payment_credits")
 	// An explicit zero must clear the previous stored credit.
 	fields["balance_paisa"], err = json.Marshal(u.BalancePaisa)
 	if err != nil {
@@ -246,8 +249,60 @@ func (r *UserRepository) Update(ctx context.Context, u *user.User) error {
 		delete(fields, "balance_paisa")
 		delete(fields, "biz_balance_sequence")
 		delete(fields, "biz_balance_currency")
+		return r.BaseRepository.Update(ctx, u.UserID, fields)
 	}
-	return r.BaseRepository.Update(ctx, u.UserID, fields)
+	return r.updateLegacyProfile(ctx, u, fields)
+}
+
+// Profile edits and payment credits share a document. Checking the observed
+// receipt list and document revision prevents a stale profile from overwriting
+// newer credit. Keep Elasticsearch's original recursive partial-doc merge.
+func (r *UserRepository) updateLegacyProfile(ctx context.Context, u *user.User, fields map[string]json.RawMessage) error {
+	current, err := r.client.Get(r.indexName, u.UserID, r.client.Get.WithContext(ctx), r.client.Get.WithSourceIncludes("legacy_payment_credits"))
+	if err != nil {
+		return err
+	}
+	if current.IsError() {
+		current.Body.Close()
+		return fmt.Errorf("user credit lookup HTTP %d", current.StatusCode)
+	}
+	var version struct {
+		SeqNo       int64     `json:"_seq_no"`
+		PrimaryTerm int64     `json:"_primary_term"`
+		Source      user.User `json:"_source"`
+	}
+	err = json.NewDecoder(current.Body).Decode(&version)
+	current.Body.Close()
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(version.Source.LegacyCreditIDs, u.LegacyCreditIDs) {
+		return apperrors.Conflict("This customer's credit changed. Refresh the customer before saving.")
+	}
+	seq, term := int(version.SeqNo), int(version.PrimaryTerm)
+	if int64(seq) != version.SeqNo || int64(term) != version.PrimaryTerm || seq < 0 || term < 1 {
+		return fmt.Errorf("invalid user document revision")
+	}
+	body, err := json.Marshal(map[string]any{"doc": fields})
+	if err != nil {
+		return err
+	}
+	res, err := r.client.Update(r.indexName, u.UserID, bytes.NewReader(body), r.client.Update.WithContext(ctx), r.client.Update.WithRefresh(string(r.defaultRefresh)), r.client.Update.WithIfSeqNo(seq), r.client.Update.WithIfPrimaryTerm(term))
+	if err != nil {
+		return fmt.Errorf("user update outcome unknown: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode == 404 {
+		return apperrors.NotFound("User", u.UserID)
+	}
+	if res.StatusCode == 409 {
+		return apperrors.Conflict("This customer's credit changed. Refresh the customer before saving.")
+	}
+	if res.IsError() {
+		return fmt.Errorf("user update HTTP %d", res.StatusCode)
+	}
+	_, _ = io.Copy(io.Discard, res.Body)
+	return nil
 }
 
 // Delete deletes a user

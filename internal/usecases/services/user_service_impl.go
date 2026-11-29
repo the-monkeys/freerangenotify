@@ -165,6 +165,9 @@ func (s *UserServiceImpl) Update(ctx context.Context, u *user.User) error {
 	u.UpdatedAt = time.Now()
 
 	if err := s.repo.Update(ctx, u); err != nil {
+		if appErr, ok := errors.AsAppError(err); ok && appErr.Code == string(errors.ErrCodeConflict) {
+			return err
+		}
 		s.logger.Error("Failed to update user", zap.String("user_id", u.UserID), zap.Error(err))
 		return errors.DatabaseError("update user", err)
 	}
@@ -196,6 +199,9 @@ func (s *UserServiceImpl) UpdateByExternalID(ctx context.Context, appID, externa
 	u.UpdatedAt = time.Now()
 
 	if err := s.repo.Update(ctx, u); err != nil {
+		if appErr, ok := errors.AsAppError(err); ok && appErr.Code == string(errors.ErrCodeConflict) {
+			return nil, err
+		}
 		s.logger.Error("Failed to update user by external_id",
 			zap.String("external_id", externalID), zap.String("user_id", u.UserID), zap.Error(err))
 		return nil, errors.DatabaseError("update user", err)

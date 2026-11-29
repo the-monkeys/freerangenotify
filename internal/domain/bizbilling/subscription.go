@@ -22,6 +22,8 @@ const (
 
 // BizSubscription represents a customer's subscription to a plan.
 type BizSubscription struct {
+	LegacyRecoveryIDs []string `json:"legacy_payment_recoveries,omitempty"`
+
 	InitialPriceSnapshot    *SubscriptionPriceSnapshot `json:"initial_price_snapshot,omitempty"`
 	NativeTransitionID      string                     `json:"native_transition_id,omitempty"`
 	InitialAutomaticPeriod  bool                       `json:"initial_automatic_period,omitempty"`

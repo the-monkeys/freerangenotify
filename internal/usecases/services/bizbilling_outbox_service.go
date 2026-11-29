@@ -2,7 +2,9 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/elastic/go-elasticsearch/v8"
@@ -133,12 +135,47 @@ func (s *BizOutboxService) finish(ctx context.Context, row *bizbilling.Notificat
 	return err
 }
 
+func (s *BizOutboxService) deliveryFinanciallyReady(ctx context.Context, row *bizbilling.NotificationDelivery) bool {
+	if s.operations == nil {
+		return false
+	}
+	if row.Sequence != 0 {
+		head, err := committedFinancialSequence(ctx, s.operations.gate, s.operations, row.Scope)
+		return err == nil && head >= row.Sequence
+	}
+	if row.Intent.TemplateID != "biz_payment_received" || row.Intent.InvoiceID == "" {
+		return false
+	}
+	invoice, err := s.operations.stores.Invoices.Get(ctx, row.Intent.InvoiceID)
+	if err != nil || invoice.FinancialScope() != row.Scope {
+		return false
+	}
+	for _, receipt := range invoice.LegacyPayments {
+		if receipt.Payment.ID != row.Intent.EventID {
+			continue
+		}
+		payment, err := s.operations.stores.Payments.Get(ctx, receipt.Payment.ID)
+		if err != nil || payment.AppID != invoice.AppID || payment.UserID != invoice.UserID || payment.AmountPaisa != receipt.Payment.AmountPaisa {
+			return false
+		}
+		if receipt.ExcessPaisa > 0 {
+			profile, err := s.operations.profiles.Get(ctx, invoice.UserID)
+			if err != nil || profile.AppID != invoice.AppID || !slices.Contains(profile.LegacyCreditIDs, payment.ID) {
+				return false
+			}
+		}
+		a, _ := json.Marshal(receipt.Notification)
+		b, _ := json.Marshal(row.Intent)
+		return string(a) == string(b)
+	}
+	return false
+}
+
 func (s *BizOutboxService) dispatch(ctx context.Context, row *bizbilling.NotificationDelivery) error {
 	if row.Scope.Mode == bizbilling.GatewayTest {
 		return s.finish(ctx, row, "failed", "test_mode_suppressed", false)
 	}
-	head, err := committedFinancialSequence(ctx, s.operations.gate, s.operations, row.Scope)
-	if err != nil || head < row.Sequence {
+	if !s.deliveryFinanciallyReady(ctx, row) {
 		return s.finish(ctx, row, "pending", "financial_revision_pending", false)
 	}
 	if row.Attempts > 0 && s.sender != nil {
@@ -154,7 +191,7 @@ func (s *BizOutboxService) dispatch(ctx context.Context, row *bizbilling.Notific
 			return s.finish(ctx, row, "pending", "notification_lookup_pending", false)
 		}
 	}
-	row, err = s.records.Update(ctx, row.ID, func(r *bizbilling.NotificationDelivery) error {
+	row, err := s.records.Update(ctx, row.ID, func(r *bizbilling.NotificationDelivery) error {
 		if r.LeaseOwner != row.LeaseOwner || !r.LeaseUntil.After(time.Now()) {
 			return bizbilling.ErrConflict
 		}
