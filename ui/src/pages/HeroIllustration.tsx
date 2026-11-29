@@ -120,7 +120,7 @@ const HeroIllustration: React.FC = () => {
     return (
         <div className="relative w-full max-w-160 font-sans">
             {/* ambient backdrop glow */}
-            <div className="pointer-events-none rounded-[56px] bg-[radial-gradient(ellipse_at_70%_5%,rgba(255,85,66,0.07),transparent_55%)]" />
+            <div className="pointer-events-none rounded-[56px] bg-[radial-gradient(ellipse_at_70%_5%,rgba(var(--brand-orange-rgb),0.07),transparent_55%)]" />
 
             {/* layout: inbox card gets right padding so phone can overlap */}
             <div className="relative">
@@ -133,7 +133,7 @@ const HeroIllustration: React.FC = () => {
                     transition={{ duration: 0.48, ease: [0.16, 1, 0.3, 1] }}
                 >
                     {/* subtle corner tint */}
-                    <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(135deg,rgba(255,85,66,0.03)_0%,transparent_45%)] z-0" />
+                    <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(135deg,rgba(var(--brand-orange-rgb),0.03)_0%,transparent_45%)] z-0" />
 
                     {/* Titlebar */}
                     <div className="relative z-10 shrink-0 flex items-center justify-between px-4.5 py-3 border-b border-black/5.5 dark:border-white/5.5">
@@ -164,7 +164,7 @@ const HeroIllustration: React.FC = () => {
                                     }`}
                             >
                                 {tab}
-                                <span className="inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full text-[10.5px] font-semibold font-mono bg-[rgba(255,85,66,0.09)] text-[#ff5542]">
+                                <span className="inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full text-[10.5px] font-semibold font-mono bg-primary/10 text-primary">
                                     {TAB_COUNTS[tab]}
                                 </span>
                             </button>
@@ -194,13 +194,13 @@ const HeroIllustration: React.FC = () => {
                                     >
                                         {/* unread dot */}
                                         <div className={`mt-2 shrink-0 size-1.5 rounded-full transition-shadow duration-200 ${message.unread
-                                            ? 'bg-[#ff5542] shadow-[0_0_0_3px_rgba(255,85,66,0.09)] group-hover/row:shadow-[0_0_0_4px_rgba(255,85,66,0.20)]'
+                                            ? 'bg-brand-orange shadow-[0_0_0_3px_rgba(var(--brand-orange-rgb),0.09)] group-hover/row:shadow-[0_0_0_4px_rgba(var(--brand-orange-rgb),0.20)]'
                                             : 'bg-black/9 dark:bg-white/9'
                                             }`} />
 
                                         {/* avatar */}
                                         <div className={`shrink-0 inline-flex items-center justify-center size-9 rounded-[9px] bg-neutral-100 dark:bg-neutral-800 border text-xs font-semibold text-neutral-500 dark:text-neutral-400 transition-colors duration-150 ${message.unread
-                                            ? 'border-black/6 dark:border-white/6 group-hover/row:border-[rgba(255,85,66,0.22)]'
+                                            ? 'border-black/6 dark:border-white/6 group-hover/row:border-brand-orange/25'
                                             : 'border-black/6 dark:border-white/6'
                                             }`}>
                                             {message.title.charAt(0)}
@@ -210,7 +210,7 @@ const HeroIllustration: React.FC = () => {
                                         <div className="flex-1 min-w-0">
                                             <div className="flex items-baseline justify-between gap-2 mb-0.5">
                                                 <p className={`text-[13px] tracking-tight truncate transition-colors duration-150 ${message.unread
-                                                    ? 'font-semibold text-neutral-900 dark:text-neutral-100 group-hover/row:text-[#ff5542]'
+                                                    ? 'font-semibold text-neutral-900 dark:text-neutral-100 group-hover/row:text-primary'
                                                     : 'font-medium text-neutral-700 dark:text-neutral-300'
                                                     }`}>
                                                     {message.title}
@@ -253,7 +253,7 @@ const HeroIllustration: React.FC = () => {
                             {/* screen */}
                             <div className="relative flex flex-col bg-neutral-100 dark:bg-[#0f1013] overflow-hidden min-h-120">
                                 {/* wallpaper glow */}
-                                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_-10%,rgba(255,85,66,0.10)_0%,transparent_52%)] dark:bg-[radial-gradient(ellipse_at_50%_-10%,rgba(255,85,66,0.13)_0%,transparent_52%)] z-0" />
+                                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_-10%,rgba(var(--brand-orange-rgb),0.10)_0%,transparent_52%)] dark:bg-[radial-gradient(ellipse_at_50%_-10%,rgba(var(--brand-orange-rgb),0.13)_0%,transparent_52%)] z-0" />
 
                                 {/* dynamic island */}
                                 <div className="relative z-10 flex justify-center pt-2.5 pb-1">
@@ -300,14 +300,14 @@ const HeroIllustration: React.FC = () => {
                                                     ease: [0.22, 1, 0.36, 1],
                                                 }}
                                                 className={`rounded-[14px] px-3 py-2.5 backdrop-blur-2xl border shadow-[0_1px_8px_rgba(0,0,0,0.28)] ${item.accent
-                                                    ? 'bg-orange-100/75 border-orange-300/70 dark:bg-[rgba(255,85,66,0.17)] dark:border-[rgba(255,85,66,0.24)]'
+                                                    ? 'bg-brand-orange/10 border-brand-orange/30 dark:bg-brand-orange/15 dark:border-brand-orange/25'
                                                     : 'bg-white/80 border-black/10 dark:bg-[rgba(36,36,40,0.82)] dark:border-white/[0.07]'
                                                     }`}
                                             >
                                                 <div className="flex items-center justify-between mb-1">
                                                     <div className="flex items-center gap-1.5">
                                                         <span className={`inline-flex items-center justify-center size-4 rounded-lg ${item.accent
-                                                            ? 'bg-orange-200 text-orange-700 dark:bg-[rgba(255,85,66,0.30)] dark:text-[#ff8572]'
+                                                            ? 'bg-brand-orange/20 text-primary dark:bg-brand-orange/30 dark:text-primary'
                                                             : 'bg-black/5 text-neutral-500 dark:bg-white/10 dark:text-white/50'
                                                             }`}>
                                                             <Icon className="h-2 w-2" />

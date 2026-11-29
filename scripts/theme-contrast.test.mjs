@@ -42,10 +42,28 @@ for (const [name, theme] of Object.entries({ light, dark })) {
       assert.ok(ratio >= 4.5, `${name} ${role} foreground contrast is ${ratio.toFixed(2)}:1`);
     });
   }
-  test(`${name} primary links remain readable on page and card surfaces`, () => {
+  for (const role of ['primary', 'accent']) {
+    test(`${name} ${role} links remain readable on page and card surfaces`, () => {
+      for (const surface of ['background', 'card']) {
+        const ratio = contrast(theme[role], theme[surface], theme);
+        assert.ok(ratio >= 4.5, `${name} ${role} text on ${surface} is ${ratio.toFixed(2)}:1`);
+      }
+    });
+  }
+  test(`${name} keyboard focus remains visible on page and card surfaces`, () => {
     for (const surface of ['background', 'card']) {
-      const ratio = contrast(theme.primary, theme[surface], theme);
-      assert.ok(ratio >= 4.5, `${name} primary text on ${surface} is ${ratio.toFixed(2)}:1`);
+      const ratio = contrast(theme.ring, theme[surface], theme);
+      assert.ok(ratio >= 3, `${name} focus ring on ${surface} is ${ratio.toFixed(2)}:1`);
+    }
+  });
+  test(`${name} content remains readable on all shared surfaces`, () => {
+    for (const [surface, foreground] of [
+      ['background', 'foreground'], ['card', 'card-foreground'],
+      ['popover', 'popover-foreground'], ['sidebar', 'sidebar-foreground'],
+      ['muted', 'muted-foreground'],
+    ]) {
+      const ratio = contrast(theme[foreground], theme[surface], theme);
+      assert.ok(ratio >= 4.5, `${name} ${foreground} on ${surface} is ${ratio.toFixed(2)}:1`);
     }
   });
 }

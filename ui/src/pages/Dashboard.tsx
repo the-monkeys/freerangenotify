@@ -74,7 +74,7 @@ const Dashboard: React.FC = () => {
 
   return (
     <div className="relative mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_top_left,rgba(255,85,66,0.08),transparent_40%),radial-gradient(circle_at_bottom_right,rgba(18,18,18,0.08),transparent_35%)] dark:bg-[radial-gradient(circle_at_top_left,rgba(255,120,95,0.14),transparent_40%),radial-gradient(circle_at_bottom_right,rgba(240,240,240,0.05),transparent_35%)]" />
+      <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_top_left,rgba(var(--brand-orange-rgb),0.08),transparent_40%),radial-gradient(circle_at_bottom_right,rgba(18,18,18,0.08),transparent_35%)] dark:bg-[radial-gradient(circle_at_top_left,rgba(var(--brand-orange-rgb),0.14),transparent_40%),radial-gradient(circle_at_bottom_right,rgba(240,240,240,0.05),transparent_35%)]" />
 
       <Card className="mb-6 border-border/70 bg-white/80 shadow-sm backdrop-blur-sm dark:bg-zinc-900/60">
         <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">

@@ -102,7 +102,7 @@ const LandingPage: React.FC = () => {
     }, []);
 
     return (
-        <div className="bg-[radial-gradient(circle_at_top_left,rgba(255,85,66,0.08),transparent_45%),radial-gradient(circle_at_bottom_right,rgba(18,18,18,0.08),transparent_40%)] text-foreground">
+        <div className="bg-[radial-gradient(circle_at_top_left,rgba(var(--brand-orange-rgb),0.08),transparent_45%),radial-gradient(circle_at_bottom_right,rgba(18,18,18,0.08),transparent_40%)] text-foreground">
             <Header />
             <main>
                 {/* Hero Section */}
