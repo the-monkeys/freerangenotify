@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { billingFixture } from './fixtures';
 
-export async function financialFixture(page: Page, options: { lostPaymentReply?: boolean; spentCredit?: boolean; unresolvedCredit?: boolean; role?: string; legacy?: boolean } = {}) {
+export async function financialFixture(page: Page, options: { lostPaymentReply?: boolean; lostRefundReply?: boolean; spentCredit?: boolean; unresolvedCredit?: boolean; role?: string; legacy?: boolean } = {}) {
   const base = await billingFixture(page, options);
   base.plans.push({ id: 'inr-fixed', product_id: 'product-0', name: 'Monthly INR', amount_paisa: 1000, currency: 'INR', billing_cycle: 'monthly', pricing_model: 'flat', active: true });
   const customers = Array.from({ length: 1200 }, (_, i) => ({ user_id: `customer-${i}`, app_id: 'billing-a', full_name: `Customer ${i}`, email: `customer${i}@example.invalid` }));
@@ -19,7 +19,7 @@ export async function financialFixture(page: Page, options: { lostPaymentReply?:
   const subscriptions: Record<string, any>[] = [];
   const deliveries = [{ id: 'receipt-delivery', app_id: 'billing-a', status: 'failed', failure_code: 'admission_rejected', attempts: 6, may_have_dispatched: false, intent: { template_id: 'biz_payment_received', user_id: 'customer-1', invoice_id: 'paid', channel: 'email' }, created_at: '2026-11-10T10:00:00Z' }, { id: 'unknown-delivery', app_id: 'billing-a', status: 'unknown', failure_code: 'admission_unconfirmed', attempts: 1, may_have_dispatched: true, intent: { template_id: 'biz_invoice_issued', user_id: 'customer-1', invoice_id: 'unpaid', channel: 'email' }, created_at: '2026-11-10T10:00:00Z' }];
   const completed = new Map<string, unknown>();
-  let dropped = false;
+  let droppedPayment = false, droppedRefund = false;
   await page.route('**/v1/users**', async route => {
     const u = new URL(route.request().url()), search = u.searchParams.get('search') ?? '', pageSize = Number(u.searchParams.get('page_size') ?? 20), number = Number(u.searchParams.get('page') ?? 1);
     const id = u.pathname.replace(/^\/v1\/users\/?/, '');
@@ -59,7 +59,7 @@ export async function financialFixture(page: Page, options: { lostPaymentReply?:
         const amount = body.amount_paisa || invoice.amount_due_paisa;
         const payment = { id: `payment-${payments.length}`, app_id: 'billing-a', user_id: invoice.user_id, invoice_ids: [invoice.id], currency: invoice.currency, method: body.method, reference: body.reference, amount_paisa: amount, refunded_paisa: 0, refund_reserved_paisa: 0, status: 'success', created_at: new Date().toISOString() };
         payments.push(payment); invoice.amount_paid_paisa += amount; invoice.amount_due_paisa = Math.max(0, invoice.amount_due_paisa - amount); invoice.status = invoice.amount_due_paisa ? 'partially_paid' : 'paid'; completed.set(prefix, payment);
-        if (options.lostPaymentReply && !dropped) { dropped = true; return route.abort('failed'); }
+        if (options.lostPaymentReply && !droppedPayment) { droppedPayment = true; return route.abort('failed'); }
         return respond(payment);
       }
       if (action === 'apply-credit') { invoice.credits_applied += invoice.amount_due_paisa; invoice.amount_due_paisa = 0; invoice.status = 'paid'; completed.set(prefix, invoice); return respond(invoice); }
@@ -69,7 +69,11 @@ export async function financialFixture(page: Page, options: { lostPaymentReply?:
     if (refundMatch) {
       if (options.spentCredit) return route.fulfill({ status: 409, json: { code: 'BILLING_INVALID_AMOUNT', error: 'The overpayment credit has already been spent. This amount cannot be refunded.' } });
       const payment = payments.find(row => row.id === refundMatch[1])!;
-      payment.refunded_paisa += body.amount_paisa || payment.amount_paisa - payment.refunded_paisa; payment.status = 'refunded'; completed.set(prefix, payment); return respond(payment);
+      payment.refunded_paisa += body.amount_paisa || payment.amount_paisa - payment.refunded_paisa;
+      payment.status = payment.refunded_paisa >= payment.amount_paisa ? 'refunded' : 'success';
+      completed.set(prefix, payment);
+      if (options.lostRefundReply && !droppedRefund) { droppedRefund = true; return route.abort('failed'); }
+      return respond(payment);
     }
     if (path === '/biz/subscriptions') {
       if (method === 'GET') return respond(subscriptions, subscriptions.length);
