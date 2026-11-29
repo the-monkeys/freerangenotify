@@ -18,6 +18,7 @@ type NotificationIntent struct {
 	TemplateID string            `json:"template_id"`
 	EventID    string            `json:"event_id"`
 	InvoiceID  string            `json:"invoice_id,omitempty"`
+	PaymentID  string            `json:"payment_id,omitempty"`
 	StepID     string            `json:"step_id,omitempty"`
 	Channel    string            `json:"channel"`
 	Payload    map[string]string `json:"payload"`

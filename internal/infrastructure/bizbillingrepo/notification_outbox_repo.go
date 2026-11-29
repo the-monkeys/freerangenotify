@@ -41,8 +41,8 @@ func (r *NotificationOutboxRepo) Materialize(ctx context.Context, event bizbilli
 }
 
 // Enqueue admits one immutable intent. Sequence zero is reserved for a legacy
-// payment whose invoice contains its atomic application receipt; dispatch
-// verifies that receipt rather than requiring an upgraded customer stream.
+// financial action with an atomic application receipt on its invoice/payment;
+// dispatch verifies that receipt instead of requiring an upgraded stream.
 func (r *NotificationOutboxRepo) Enqueue(ctx context.Context, scope bizbilling.Scope, sequence int64, intent bizbilling.NotificationIntent, createdAt time.Time) error {
 	if intent.AppID != scope.AppID || intent.UserID != scope.UserID || intent.EventID == "" || intent.TemplateID == "" || intent.Channel == "" {
 		return bizbilling.ErrReconciliationRequired

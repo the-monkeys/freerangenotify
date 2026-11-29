@@ -143,6 +143,21 @@ func (s *BizOutboxService) deliveryFinanciallyReady(ctx context.Context, row *bi
 		head, err := committedFinancialSequence(ctx, s.operations.gate, s.operations, row.Scope)
 		return err == nil && head >= row.Sequence
 	}
+	if row.Intent.TemplateID == "biz_refund_processed" && row.Intent.PaymentID != "" {
+		payment, err := s.operations.stores.Payments.Get(ctx, row.Intent.PaymentID)
+		if err != nil || payment.FinancialScope() != row.Scope {
+			return false
+		}
+		for _, receipt := range payment.LegacyRefunds {
+			if receipt.ID != row.Intent.EventID {
+				continue
+			}
+			a, _ := json.Marshal(receipt.Notification)
+			b, _ := json.Marshal(row.Intent)
+			return receipt.Payment.ID == payment.ID && receipt.Payment.RefundedPaisa <= payment.RefundedPaisa && string(a) == string(b)
+		}
+		return false
+	}
 	if row.Intent.TemplateID != "biz_payment_received" || row.Intent.InvoiceID == "" {
 		return false
 	}

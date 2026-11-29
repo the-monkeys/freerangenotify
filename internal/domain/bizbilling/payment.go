@@ -17,6 +17,15 @@ type LegacyPaymentApplication struct {
 	Notification NotificationIntent `json:"notification"`
 }
 
+// LegacyRefundApplication commits the retry receipt with the refund counter.
+// Payment contains the original response without nested application receipts.
+type LegacyRefundApplication struct {
+	ID           string             `json:"id"`
+	RequestHash  string             `json:"request_hash"`
+	Payment      BizPayment         `json:"payment"`
+	Notification NotificationIntent `json:"notification"`
+}
+
 const (
 	PaymentStatusPending  PaymentStatus = "pending"
 	PaymentStatusSuccess  PaymentStatus = "success"
@@ -26,31 +35,32 @@ const (
 
 // BizPayment represents a payment record for an invoice.
 type BizPayment struct {
-	Reference                 string                 `json:"reference,omitempty"`
-	BillingMode               GatewayMode            `json:"billing_mode,omitempty"`
-	GatewayBinding            *GatewayRef            `json:"gateway_binding,omitempty"`
-	CreditProvenanceKnown     bool                   `json:"credit_provenance_known,omitempty"`
-	LastSequence              int64                  `json:"billing_sequence,omitempty"`
-	ExcessCreditPaisa         int64                  `json:"excess_credit_paisa,omitempty"`
-	RefundReservedPaisa       int64                  `json:"refund_reserved_paisa,omitempty"`
-	RefundReservedExcessPaisa int64                  `json:"refund_reserved_excess_paisa,omitempty"`
-	RefundedExcessPaisa       int64                  `json:"refunded_excess_paisa,omitempty"`
-	ID                        string                 `json:"id"`
-	AppID                     string                 `json:"app_id"`
-	UserID                    string                 `json:"user_id"`
-	InvoiceIDs                []string               `json:"invoice_ids"`
-	AmountPaisa               int64                  `json:"amount_paisa"`
-	Currency                  string                 `json:"currency"`
-	Method                    string                 `json:"method"` // "card", "bank_transfer", "cash"
-	Gateway                   string                 `json:"gateway,omitempty"`
-	GatewayPaymentID          string                 `json:"gateway_payment_id,omitempty"`
-	Status                    PaymentStatus          `json:"status"`
-	RefundedPaisa             int64                  `json:"refunded_paisa,omitempty"`
-	TDSPaisa                  int64                  `json:"tds_paisa,omitempty"`
-	Notes                     string                 `json:"notes,omitempty"`
-	Metadata                  map[string]interface{} `json:"metadata,omitempty"`
-	CreatedAt                 time.Time              `json:"created_at"`
-	UpdatedAt                 time.Time              `json:"updated_at"`
+	LegacyRefunds             []LegacyRefundApplication `json:"legacy_refund_applications,omitempty"`
+	Reference                 string                    `json:"reference,omitempty"`
+	BillingMode               GatewayMode               `json:"billing_mode,omitempty"`
+	GatewayBinding            *GatewayRef               `json:"gateway_binding,omitempty"`
+	CreditProvenanceKnown     bool                      `json:"credit_provenance_known,omitempty"`
+	LastSequence              int64                     `json:"billing_sequence,omitempty"`
+	ExcessCreditPaisa         int64                     `json:"excess_credit_paisa,omitempty"`
+	RefundReservedPaisa       int64                     `json:"refund_reserved_paisa,omitempty"`
+	RefundReservedExcessPaisa int64                     `json:"refund_reserved_excess_paisa,omitempty"`
+	RefundedExcessPaisa       int64                     `json:"refunded_excess_paisa,omitempty"`
+	ID                        string                    `json:"id"`
+	AppID                     string                    `json:"app_id"`
+	UserID                    string                    `json:"user_id"`
+	InvoiceIDs                []string                  `json:"invoice_ids"`
+	AmountPaisa               int64                     `json:"amount_paisa"`
+	Currency                  string                    `json:"currency"`
+	Method                    string                    `json:"method"` // "card", "bank_transfer", "cash"
+	Gateway                   string                    `json:"gateway,omitempty"`
+	GatewayPaymentID          string                    `json:"gateway_payment_id,omitempty"`
+	Status                    PaymentStatus             `json:"status"`
+	RefundedPaisa             int64                     `json:"refunded_paisa,omitempty"`
+	TDSPaisa                  int64                     `json:"tds_paisa,omitempty"`
+	Notes                     string                    `json:"notes,omitempty"`
+	Metadata                  map[string]interface{}    `json:"metadata,omitempty"`
+	CreatedAt                 time.Time                 `json:"created_at"`
+	UpdatedAt                 time.Time                 `json:"updated_at"`
 }
 
 func (p BizPayment) FinancialScope() Scope {

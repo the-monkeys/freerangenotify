@@ -1331,6 +1331,16 @@ func (s *BizLifecycleService) RefundPayment(ctx context.Context, appID, paymentI
 	if err != nil || payment.AppID != appID {
 		return nil, errors.NotFound("payment", paymentID)
 	}
+	if bizOperationKey(ctx) != "" {
+		id, hash := legacyRefundIdentity(ctx, appID, paymentID, req)
+		receipt, err := legacyRefundReceipt(payment, id, hash)
+		if err != nil {
+			return nil, err
+		}
+		if receipt != nil {
+			return s.finishLegacyRefund(ctx, payment, receipt)
+		}
+	}
 	if payment.GatewayBinding != nil {
 		if s.refunds == nil {
 			return nil, bizbilling.ErrMerchantUnavailable
@@ -1367,37 +1377,7 @@ func (s *BizLifecycleService) RefundPayment(ctx context.Context, appID, paymentI
 		return event.PaymentAfter, nil
 	}
 
-	if payment.Status != bizbilling.PaymentStatusSuccess {
-		return nil, errors.BadRequest("only successful payments can be refunded")
-	}
-
-	refundable := payment.AmountPaisa - payment.RefundedPaisa
-	amount := req.AmountPaisa
-	if amount == 0 {
-		amount = refundable
-	}
-	if amount <= 0 || amount > refundable {
-		return nil, errors.BadRequest("invalid refund amount")
-	}
-
-	now := time.Now().UTC()
-	payment.RefundedPaisa += amount
-	if payment.RefundedPaisa >= payment.AmountPaisa {
-		payment.Status = bizbilling.PaymentStatusRefunded
-	}
-	payment.UpdatedAt = now
-	if _, err := s.stores.Payments.Update(ctx, paymentID, func(p *bizbilling.BizPayment) error {
-		*p = *payment
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-
-	s.notifier.Send(ctx, appID, payment.UserID, "biz_refund_processed", "", map[string]interface{}{
-		"amount":       FormatPaisa(amount, payment.Currency),
-		"company_name": s.companyName(ctx, appID),
-	})
-	return payment, nil
+	return s.refundLegacyPayment(ctx, appID, paymentID, req)
 }
 
 // RecordGatewayPayment marks the invoice matching a gateway order as paid.
