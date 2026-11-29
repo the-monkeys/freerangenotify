@@ -1,8 +1,8 @@
 import { channelSettingsPatch } from "../lib/channelSettingsPatch";
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { applicationsAPI, providersAPI, workflowsAPI, tenantsAPI,channelConnectionsAPI,type ChannelConnectionView } from '../services/api';
-import type { Application, ApplicationSettings, Workflow as WorkflowType, Tenant } from '../types';
+import { applicationsAPI, providersAPI, workflowsAPI,channelConnectionsAPI,type ChannelConnectionView } from '../services/api';
+import type { Application, ApplicationSettings, Workflow as WorkflowType } from '../types';
 import AppUsers from '../components/AppUsers';
 import AppTemplates from '../components/AppTemplates';
 import AppNotifications from '../components/AppNotifications';
@@ -50,7 +50,6 @@ const AppDetailContent: React.FC = () => {
     const { setAppId: setNavAppId, setAppName: setNavAppName, setUnreadCount: setNavUnreadCount } = useAppNav();
     const [app, setApp] = useState<Application | null>(null);
     const [loading, setLoading] = useState(true);
-    const [tenants, setTenants] = useState<Tenant[]>([]);
     const alive = useRef(true);
     useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -73,7 +72,6 @@ const AppDetailContent: React.FC = () => {
     const [appName, setAppName] = useState('');
     const [description, setDescription] = useState('');
     const [webhookUrl, setWebhookUrl] = useState('');
-    const [tenantId, setTenantId] = useState('');
     const [settings, setSettings] = useState<ApplicationSettings>({});
     const [webhooks, setWebhooks] = useState<Record<string, string>>({});
 
@@ -140,7 +138,6 @@ const AppDetailContent: React.FC = () => {
                 setNavAppName(appData.app_name);
                 setDescription(appData.description || '');
                 setWebhookUrl(appData.webhook_url || '');
-                setTenantId(appData.tenant_id || '');
                 setSettings(appData.settings || {});
                 fetchWebhookEndpoints();
                 localStorage.setItem('last_api_key', appData.api_key);
@@ -152,10 +149,6 @@ const AppDetailContent: React.FC = () => {
                 setStaticHeadersText(text);
                 setEventMappingText(JSON.stringify(appData.settings?.inbound_webhook_config?.event_mapping || {}, null, 2));
 
-                const tenantData = await tenantsAPI.list();
-                if (!ignore) {
-                    setTenants(Array.isArray(tenantData) ? tenantData : []);
-                }
             } catch (error) {
                 console.error('Failed to fetch app details:', error);
             } finally {
@@ -178,7 +171,6 @@ const AppDetailContent: React.FC = () => {
             setNavAppName(appData.app_name);
             setDescription(appData.description || '');
             setWebhookUrl(appData.webhook_url || '');
-            setTenantId(appData.tenant_id || '');
             setSettings(appData.settings || {});
             // Fetch webhook endpoints from providers
             fetchWebhookEndpoints();
@@ -209,14 +201,12 @@ const AppDetailContent: React.FC = () => {
                 app_name: appName,
                 description: description,
                 webhook_url: webhookUrl,
-                tenant_id: tenantId,
             });
             if (!alive.current) return;
             setApp(updated);
             setSettings(updated.settings || {});
             setStaticHeadersText(Object.entries(updated.settings?.validation_config?.static_headers || {}).map(([key,value]) => `${key}: ${value}`).join('\n'));
             setEventMappingText(JSON.stringify(updated.settings?.inbound_webhook_config?.event_mapping || {}, null, 2));
-            setTenantId(updated.tenant_id || '');
             localStorage.setItem('last_app_name', updated.app_name);
             setNavAppName(updated.app_name);
             window.dispatchEvent(new CustomEvent('app-name-updated', { detail: updated.app_name }));
@@ -269,10 +259,6 @@ const AppDetailContent: React.FC = () => {
     if (loading || (app && app.app_id !== id)) return <div className="flex justify-center items-center min-h-screen"><Spinner /></div>;
     if (!app) return <div className="flex justify-center items-center min-h-screen">Application not found</div>;
 
-    const selectedTenantName = tenantId
-        ? tenants.find((tenant) => tenant.id === tenantId)?.name ?? 'Linked Organization'
-        : 'Personal Workspace (None)';
-
     return (
         <div className="mx-auto max-w-7xl">
             <div className="space-y-6">
@@ -315,25 +301,6 @@ const AppDetailContent: React.FC = () => {
                                             value={description}
                                             onChange={(e) => setDescription(e.target.value)}
                                         />
-                                    </div>
-
-                                    <div className="space-y-2">
-                                        <Label htmlFor="organization">Organization</Label>
-                                        <Select
-                                            value={tenantId || 'none'}
-                                            onValueChange={(val) => setTenantId(val === 'none' ? '' : val)}
-                                        >
-                                            <SelectTrigger id="organization">
-                                                <SelectValue>{selectedTenantName}</SelectValue>
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="none">Personal Workspace (None)</SelectItem>
-                                                {tenants.map((t) => (
-                                                    <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                        <p className="text-xs text-muted-foreground">Moving an app to an organization shares it with all organization members.</p>
                                     </div>
 
                                     <div className="flex justify-end">
