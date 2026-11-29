@@ -12,7 +12,17 @@
 
 **Execution:** All six phases, native implementation, one branch: `codex/business-billing-end-to-end`. Base `94acfe1`; design commit `dcff935`. This document is the authoritative local plan, decisions, feedback and handoff record. Read the current-state section first; dated execution entries below are historical evidence, not the current task status.
 
-## Current state and handoff — updated 2026-11-17
+## Current state and handoff — updated 2026-11-29
+
+- **Active delivery:** The original six billing phases remain implemented. The approved navigation follow-up (Tasks26–32) is on the same `codex/business-billing-end-to-end` branch. Tasks26–31 and the four important review repairs are implemented in focused commits. CI46203375857 for3937b74 passed unit, integration, race, documentation/public-UI and coverage jobs, but the billing gate failed its360px containment browser case (69others passed); image jobs were skipped. The narrow-tab correction below is locally verified and requires fresh full CI. Do not report this run as green.
+- **Visible behavior:** Desktop billing uses all nine directly visible, one-click destinations in the Templates-style card header, with existing Button components. Phone/tablet retain the approved compact section picker and application bottom navigation. The scrollbar-width jump and first-load Advanced-panel collapse were repaired separately; actual inbuilt-browser recordings and390/768/1280CSS-pixel checks are retained privately. These checks used no financial writes.
+- **Current local runtime:** One saved six-service FreeRangeNotify project is running and healthy, with rebuilt backend/UI images, telemetry disabled and email isolated to its own Mailpit. The user-authorized reset described below superseded the old smoke-test dataset. The fresh account has three saved applications: both original Aarav Textiles duplicates and the single Bengaluru application used for the passing idempotency check. Preserve all three and all foreign Docker projects/volumes, including IBI. Do not restore the old dataset or reset again.
+- **Remaining scope:** Original walkthrough feedback remains recorded below. Navigation-specific items2,3,9,10,12,13 have implementation and visible acceptance evidence; final suite acceptance is pending. Two minor navigation-history follow-ups remain explicitly deferred. GST/settings validation, financial-display issues, input guidance, save-model design, other creation actions and real-provider/manual-payment walkthroughs are not silently counted as fixed. Logo replacement remains optional and unimplemented.
+- **Delivery constraints:** Same branch, separate commit per fix, visible inbuilt browser for local UI testing, backward-compatible routes/APIs and preserved data. Branch publication and non-deploying CI are authorized. No PR, merge, production deployment, real charge or external notification is authorized. Use the existing private local runtime configuration; do not load production secrets or start a second cluster.
+
+## Earlier billing checkpoint — historical 2026-11-17
+
+The entries in this section describe the earlier billing milestone and saved dataset; the current state above and dated user-authorized reset below supersede their runtime/resume instructions. Their implementation and verification history is retained.
 
 - **Scope:** Business billing inside an application for the business's own customers. Gateway-free invoicing and recording received cash/direct-UPI/bank payments remain available. A business choosing online collection uses its own Razorpay account; connecting a gateway is optional for manual billing. Support invoice/payment-link and customer-authorized automatic collection, selected per subscription. Notification delivery credits and platform subscriptions remain separate financial systems.
 - **Current implementation:** All six implementation phases are complete on `codex/business-billing-end-to-end`. CI44105923469 passed all eight jobs for implementation59be7bb, including required billing, race, browser, recovery and image-build checks. Two local recovery rehearsals also passed. The saved walkthrough project has been rebuilt/restored with its three volumes, one running cluster, telemetry off, zero restarts and exactly unchanged saved billing sources. The guided user smoke test and real Razorpay test-account acceptance remain unfinished. Branch publication for CI is authorized; no PR or production deployment is authorized.
@@ -724,8 +734,8 @@ Count:18 distinct feedback items, grouped as7 observed failures,1 code-inspectio
 
 Observed failures:
 1. Duplicate applications from one Create Application double-click (initial local counts:1auth user,2applications). Fixed in9dcb365 with test-fixture follow-up9347107; visible rebuilt-UI retest and final CI passed. Both original records preserved. Other write flows remain separate verification work.
-2. Sidebar collapse control has no visible effect in mobile drawer and contextual application/tablet states.
-3. Collapsed global sidebar has no visible expand control on tablet/desktop.
+2. Sidebar collapse control has no visible effect in mobile drawer and contextual application/tablet states. Navigation repairsf962958/4886776 implement working compact Close and persistent desktop collapse; rebuilt inbuilt-browser acceptance passed, final CI pending.
+3. Collapsed global sidebar has no visible expand control on tablet/desktop. Navigation repair64f7eae restores a labeled Expand control; compact tablets now use the reachable drawer instead of an unusable rail. Rebuilt inbuilt-browser acceptance passed, final CI pending.
 4. Subscription cards show See plan currency instead of their currency, including active INR plan.
 5. Invoice customer-credit panel fails and still fails after Retry.
 6. Creating a plan reports Product updated instead of the correct action/entity.
@@ -735,11 +745,11 @@ Code-inspection gap:
 8. Settings service lacks GSTIN/state-consistency checks and strict validation for several non-tax config groups; establish backward-compatible validation requirements before implementation.
 
 UX/feature improvements:
-9. Mobile menu opener needs appropriate icon, accessible name and comfortable touch target.
-10. Expanded tablet sidebar/content/card allocation is cramped and wastes available space.
+9. Mobile menu opener needs appropriate icon, accessible name and comfortable touch target. Implementedf962958 with labeled44px controls; compact application navigation also exposes workspace/account access. Rebuilt visible acceptance passed, final CI pending.
+10. Expanded tablet sidebar/content/card allocation is cramped and wastes available space. Implemented60b578a with the compact shell below1024px and tablet spacing repair8bcb5ff; short-screen scroll repairs2c68a37/727a22f retain access to lower destinations. Rebuilt768px acceptance passed, final CI pending.
 11. Integration code-language tabs extend past the visible row; investigate clipping and horizontal access.
-12. Billing section controls should match the established tab styling elsewhere.
-13. Mobile billing navigation is crowded and hard to reach after scrolling; improve section discovery and access.
+12. Billing section controls should match the established tab styling elsewhere. Final desktop correction5794d0c reuses Templates Card/Header/Content and existing small Buttons, all nine destinations directly available with one click and no desktop menu/sheet. Rebuilt desktop acceptance passed, final CI pending.
+13. Mobile billing navigation is crowded and hard to reach after scrolling; improve section discovery and access. Implemented8a87fa9 with the compact section selector, shared sheet and app bottom navigation; phone/tablet selection, history, dirty guards and touch reachability verified visibly. Advanced-shake corrections4d90749/3937b74 retain stable width and existing content during first code load. Final CI pending.
 14. Simplify settings save model: one save on one page, or distinct section pages; design deferred.
 15. Add input explanations/examples and consolidate a complete dashboard/API billing user guide.
 16. Long business/address/footer values are hard to review in narrow single-line fields.
@@ -880,6 +890,8 @@ Files: existing master plan and UI documentation affected by changed navigation;
 
 
 ### Navigation execution status and visual correction — 2026-11-29
+
+360px compatibility correction: CI46203375857 exposed the Sales tablist overflowing the newly padded billing card. Visible inbuilt-browser reproduction measured327.6px of tabs inside a279px fieldset; Retainers was clipped. Sales and Operations now reuse their existing TabsList with a two-column phone layout and the original single row at640px and wider. No new component/dependency, state, endpoint, or financial behavior. Added a360px regression checking all three Advanced panels' tablist bounds, keyboard End selection and zero write actions; the original read-only360px regression remains unchanged. Local production build and saved-project UI-image rebuild passed; visible360px acceptance measured tablist/fieldset both279px, no page overflow, all four labels visible, and keyboard selection reached Retainers/Connectors/Customer. At768px the original32px-high flex row remains. Full browser execution remains CI-only per user instruction; fresh CI is pending, not inferred from test discovery.
 
 Advanced first-load follow-up: reviewing the actual phone recording exposed a second, separate cause of the reported shake: the broad Suspense fallback briefly replaced the already visible Advanced panel when Operations or Insights code first loaded. Advanced selection now uses a React transition to retain the current panel until the next module is ready; stale panel actions are disabled while pending and an accessible loading status is announced. No financial requests, routes or saved data formats changed. A delayed-module regression holds the Operations chunk and checks that all three navigation controls and the existing panel remain visible at unchanged bounds, then checks successful completion after release. Local production and owned UI-image builds passed. Inbuilt-browser capture at390x844 showed no fallback flash in48frames, stable card width/heading position;768x1024 and1280x844 also retained heading/card width with no horizontal overflow. All six saved-project services are healthy, all three applications and foreign projects/volumes preserved. Full CI for this additional fix is still pending; earlier CI unit/integration/race/docs/coverage jobs passed on11d9ff1, with the billing job still running at the time of this entry. Actual final clip is private local evidence, assembled from timed screenshots of the inbuilt tab rather than a browser video recorder.
 

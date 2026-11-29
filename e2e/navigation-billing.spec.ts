@@ -146,3 +146,25 @@ test('advanced billing keeps the current panel visible while the next panel code
   await expect(page.getByRole('button', { name: 'Operations', exact: true })).toHaveAttribute('data-variant', 'default');
   await expect(page.getByRole('tab', { name: 'Contracts', exact: true })).toBeVisible();
 });
+
+test('advanced billing tabs stay inside their panel and remain keyboard reachable on a small phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 844 });
+  const fixture = await billingFixture(page);
+  await page.goto('/apps/billing-a?tab=biz-billing&billing_view=advanced');
+  const region = page.getByRole('region', { name: 'Business billing', exact: true });
+  for (const [section, first, last] of [['Sales', 'Estimates', 'Retainers'], ['Operations', 'Contracts', 'Connectors'], ['Insights', 'Analytics', 'Customer']]) {
+    await page.getByRole('button', { name: section, exact: true }).click();
+    const firstTab = region.getByRole('tab', { name: first, exact: true });
+    await expect(firstTab).toBeVisible();
+    const panel = await region.locator('fieldset').boundingBox();
+    const tabs = await region.getByRole('tablist').boundingBox();
+    expect(tabs!.x).toBeGreaterThanOrEqual(panel!.x - 1);
+    expect(tabs!.x + tabs!.width).toBeLessThanOrEqual(panel!.x + panel!.width + 1);
+    await firstTab.click();
+    await firstTab.press('End');
+    await expect(region.getByRole('tab', { name: last, exact: true })).toBeFocused();
+    await expect(region.getByRole('tab', { name: last, exact: true })).toHaveAttribute('aria-selected', 'true');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  expect(fixture.writes.filter(write => write.path !== '/admin/sse/token')).toHaveLength(0);
+});
