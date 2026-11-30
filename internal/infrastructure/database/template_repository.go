@@ -301,6 +301,15 @@ func (r *TemplateRepository) List(ctx context.Context, filter template.Filter) (
 			},
 		})
 	}
+	search := strings.TrimSpace(filter.Search)
+	if search != "" {
+		literal := strings.NewReplacer("\\", "\\\\", "*", "\\*", "?", "\\?").Replace(search)
+		must = append(must, map[string]interface{}{
+			"wildcard": map[string]interface{}{
+				"name": map[string]interface{}{"value": "*" + literal + "*", "case_insensitive": true},
+			},
+		})
+	}
 
 	if filter.Status != "" {
 		must = append(must, map[string]interface{}{
@@ -364,6 +373,9 @@ func (r *TemplateRepository) List(ctx context.Context, filter template.Filter) (
 
 	if filter.Limit == 0 {
 		query["size"] = 50 // default limit
+	}
+	if search != "" || filter.Channel != "" {
+		query["track_total_hits"] = true
 	}
 
 	queryData, err := json.Marshal(query)

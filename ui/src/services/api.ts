@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { createBizBillingAPI } from './bizBilling';
+import { templateListPath, type TemplateCollectionFilters } from '../lib/templateCollection';
 import type {
   Application,
   User,
@@ -579,9 +580,9 @@ interface TemplateListResponse {
 }
 
 export const templatesAPI = {
-  list: async (apiKey: string, limit = 20, offset = 0) => {
+  list: async (apiKey: string, limit = 20, offset = 0, filters: TemplateCollectionFilters = {}) => {
     // Note: This endpoint is currently NOT wrapped in success/data envelope in backend
-    const { data } = await api.get<TemplateListResponse>(`/templates/?limit=${limit}&offset=${offset}`, {
+    const { data } = await api.get<TemplateListResponse>(templateListPath(limit, offset, filters), {
       headers: getAuthHeaders(apiKey)
     });
     return data;

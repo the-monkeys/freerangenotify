@@ -21,7 +21,9 @@ import SkeletonTable from './SkeletonTable';
 import ConfirmDeleteDialog from './ConfirmDeleteDialog';
 import { toast } from 'sonner';
 import { extractErrorMessage } from '../lib/utils';
-import { ChevronsUpDown, Copy, Eye, FlaskConical, GitCompareArrows, Pencil, Plus, Save, Settings2, Trash2 } from 'lucide-react';
+import { useDebounce } from '../hooks/use-debounce';
+import { templateMatchesCollection } from '../lib/templateCollection';
+import { ChevronDown, ChevronsUpDown, Copy, Eye, FlaskConical, GitCompareArrows, Pencil, Plus, Save, Settings2, Trash2 } from 'lucide-react';
 
 interface AppTemplatesProps {
     appId: string;
@@ -35,16 +37,22 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
     const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
     const [page, setPage] = useState(1);
     const [pageSize] = useState(20);
+    const [search, setSearch] = useState('');
+    const [channel, setChannel] = useState('all');
+    const [expandedTemplates, setExpandedTemplates] = useState<Record<string, boolean>>({});
+    const searchTerm = useDebounce(search.trim());
+    const filterActive = !!searchTerm || channel !== 'all';
 
     const offset = (page - 1) * pageSize;
-    const templatesCacheKey = `templates-${appId}-${offset}`;
+    const templatesCacheKey = `templates-${appId}-${offset}-${JSON.stringify([searchTerm, channel])}`;
     const {
         data: templatesData,
         loading,
+        error,
         refetch: fetchTemplates
     } = useApiQuery(
-        () => templatesAPI.list(apiKey, pageSize, offset),
-        [apiKey, pageSize, offset],
+        () => templatesAPI.list(apiKey, pageSize, offset, { search: searchTerm, channel: channel === 'all' ? '' : channel }),
+        [apiKey, pageSize, offset, searchTerm, channel],
         {
             cacheKey: templatesCacheKey,
             staleTime: 60000, // 1 minute
@@ -135,6 +143,8 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
     const formatChannelLabel = (channel: string): string => {
         if (channel === 'in_app') return 'In-App';
         if (channel === 'sse') return 'SSE';
+        if (channel === 'sms') return 'SMS';
+        if (channel === 'whatsapp') return 'WhatsApp';
         return channel.charAt(0).toUpperCase() + channel.slice(1);
     };
 
@@ -188,7 +198,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                 const created = await templatesAPI.create(apiKey, { ...formData, app_id: appId }) as Template;
                 mutateApiQueryCache<{ templates: Template[]; total: number }>(templatesCacheKey, (current) => {
                     if (!current) return current;
-
+                    if (!templateMatchesCollection(created, { search: searchTerm, channel: channel === 'all' ? '' : channel })) return current;
                     const nextTemplates = page === 1
                         ? [created, ...current.templates].slice(0, pageSize)
                         : current.templates;
@@ -252,6 +262,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                 };
             });
             setDeleteTarget(null);
+            if (page > 1 && templates.length === 1) setPage(page - 1);
             toast.success('Template deleted successfully');
         } catch (error) {
             console.error('Failed to delete template:', error);
@@ -559,21 +570,16 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
         setDiffTemplate(tmpl);
     };
 
-    if (loading) return <SkeletonTable rows={4} columns={5} />;
-
     return (
         <Card className="bg-card/60 shadow-sm">
-            <CardHeader className="pb-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <CardHeader className="pb-2 sm:pb-4">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div className="space-y-1">
                         <CardTitle className="text-xl">Notification Templates</CardTitle>
-                        <p className="text-sm text-muted-foreground">
-                            Manage templates, run previews and tests, and keep versions clean.
-                        </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="outline" className="rounded-sm py-1.5 px-4">
-                            {totalCount} Total
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="outline" className="rounded-sm py-1.5 px-2">
+                            {totalCount} {filterActive ? (totalCount === 1 ? 'Result' : 'Results') : 'Total'}
                         </Badge>
                         <Button variant="outline" size="sm" onClick={() => navigate(`/apps/${appId}?tab=browse-library`)}>
                             Browse Library
@@ -596,11 +602,25 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                 </div>
             </CardHeader>
             <CardContent className="space-y-5">
-                <div className="rounded-lg border border-border/70 bg-muted/35 p-3 text-xs text-muted-foreground">
-                    <span className="font-semibold text-foreground">Template actions:</span>{' '}
-                    Preview renders with sample data, Compare checks version diffs, Test sends sample delivery,
-                    Controls updates safe business fields, Save Version snapshots current content,
-                    Edit updates source, and Delete permanently removes a template.
+                <div role="search" aria-label="Find templates" className="grid min-w-0 grid-cols-[minmax(0,1fr)_8.75rem] items-end gap-3 sm:flex">
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <Label htmlFor="template-search">Search templates</Label>
+                        <Input id="template-search" type="search" maxLength={128} value={search}
+                            onChange={event => { setSearch(event.target.value); setPage(1); }}
+                            placeholder="Search by name" className="min-h-11" />
+                    </div>
+                    <div className="space-y-2 sm:w-44">
+                        <Label htmlFor="template-channel">Channel</Label>
+                        <Select value={channel} onValueChange={value => { setChannel(value); setPage(1); }}>
+                            <SelectTrigger id="template-channel" aria-label="Filter by channel" className="min-h-11 w-full"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">All channels</SelectItem>
+                                {['email', 'sms', 'push', 'webhook', 'in_app', 'sse', 'slack', 'discord', 'whatsapp'].map(value =>
+                                    <SelectItem key={value} value={value}>{formatChannelLabel(value)}</SelectItem>)}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    {(search || channel !== 'all') && <Button variant="outline" className="col-span-2 min-h-11" onClick={() => { setSearch(''); setChannel('all'); setPage(1); }}>Clear filters</Button>}
                 </div>
 
                 {showAddForm && (
@@ -798,21 +818,30 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                     </form>
                 )}
 
-                {!templates || templates.length === 0 ? (
-                    <p className="text-muted-foreground text-center py-8">No templates found.</p>
+                {loading ? <div role="status" aria-label="Loading templates"><SkeletonTable rows={4} columns={3} /></div> : error ? (
+                    <div role="alert" className="space-y-3 py-5">
+                        <p>Could not load templates. Your saved templates have not been changed.</p>
+                        <Button variant="outline" onClick={fetchTemplates}>Retry templates</Button>
+                    </div>
+                ) : !templates || templates.length === 0 ? (
+                    <p role="status" className="text-muted-foreground text-center py-8">{filterActive ? 'No templates match these filters.' : 'No templates found.'}</p>
                 ) : (
-                    <div className="space-y-4">
+                    <div role="region" aria-label="Template collection" aria-busy={loading}>
                         {templates.map((tmpl) => {
                             const templateName = tmpl.name.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
                             return (
-                                <Card key={tmpl.id} className="bg-card border-border/80 shadow-sm">
-                                    <CardContent className="space-y-4 pt-5">
+                                <article key={tmpl.id} aria-label={tmpl.name} className="border-b border-input py-3 last:border-b-0 dark:border-muted-foreground/40" data-testid="template-row">
+                                    <div className="space-y-4">
                                         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                                             <div className="min-w-0 space-y-1">
-                                                <h4 className="truncate text-base font-semibold text-foreground">{templateName}</h4>
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <h4 title={tmpl.name} className="min-w-0 break-words text-base font-semibold text-foreground">{templateName}</h4>
+                                                    <Badge variant="outline" className="uppercase">{formatChannelLabel(tmpl.channel)}</Badge>
+                                                    <span className="text-sm text-muted-foreground">v{tmpl.version}</span>
+                                                </div>
                                                 <p className="text-sm text-muted-foreground line-clamp-1 max-w-lg">{tmpl.description || 'No description provided.'}</p>
-                                                <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
-                                                    <span className="font-mono">{tmpl.id}</span>
+                                                {expandedTemplates[tmpl.id] && <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
+                                                    <span className="break-all font-mono">{tmpl.id}</span>
                                                     <Button
                                                         type="button"
                                                         variant="ghost"
@@ -827,23 +856,20 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                                         <Copy className="h-3.5 w-3.5" />
                                                         Copy ID
                                                     </Button>
-                                                </div>
+                                                </div>}
                                             </div>
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <Badge variant="outline" className="px-2 py-1 uppercase">
-                                                    {formatChannelLabel(tmpl.channel)}
-                                                </Badge>
-                                                <Button
-                                                    variant="outline"
-                                                    size="sm"
-                                                    className="h-7"
-                                                    onClick={() => fetchVersionHistory(tmpl)}
-                                                >
-                                                    v{tmpl.version} History
+                                            <div className="flex shrink-0 flex-wrap items-center gap-2 sm:max-w-[55%] sm:justify-end">
+                                                <Button variant="outline" size="sm" className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => openPreviewDialog(tmpl)}><Eye className="size-3.5" />Preview</Button>
+                                                <Button variant="outline" size="sm" className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => handleEditTemplate(tmpl)}><Pencil className="size-3.5" />Edit</Button>
+                                                <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" aria-expanded={!!expandedTemplates[tmpl.id]} aria-controls={`template-details-${tmpl.id}`}
+                                                    onClick={() => setExpandedTemplates(previous => ({ ...previous, [tmpl.id]: !previous[tmpl.id] }))}>
+                                                    <ChevronDown className={`size-3.5 ${expandedTemplates[tmpl.id] ? 'rotate-180' : ''}`} />{expandedTemplates[tmpl.id] ? 'Hide details' : 'Details'}
                                                 </Button>
                                             </div>
                                         </div>
 
+                                        {expandedTemplates[tmpl.id] && <div id={`template-details-${tmpl.id}`} className="space-y-4 pt-1">
+                                        <Button variant="outline" size="sm" onClick={() => fetchVersionHistory(tmpl)}>v{tmpl.version} History</Button>
                                         {tmpl.channel === 'webhook' && (
                                             <div className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
                                                 Target: <span className="font-medium text-foreground">{tmpl.webhook_target || 'Default application webhook'}</span>
@@ -918,15 +944,6 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
 
                                         <div className="flex flex-wrap gap-2">
                                             <Button
-                                                onClick={() => openPreviewDialog(tmpl)}
-                                                variant="outline"
-                                                size="sm"
-                                                title={activePreviews[tmpl.id] ? 'Close preview panel for this template' : 'Render and preview this template with sample data'}
-                                            >
-                                                <Eye className="h-3.5 w-3.5" />
-                                                Preview
-                                            </Button>
-                                            <Button
                                                 onClick={() => openDiffViewer(tmpl)}
                                                 variant="outline"
                                                 size="sm"
@@ -964,15 +981,6 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                                 {savingVersion ? 'Saving...' : 'Save Version'}
                                             </Button>
                                             <Button
-                                                onClick={() => handleEditTemplate(tmpl)}
-                                                variant="outline"
-                                                size="sm"
-                                                title="Edit template content, variables, and metadata"
-                                            >
-                                                <Pencil className="h-3.5 w-3.5" />
-                                                Edit
-                                            </Button>
-                                            <Button
                                                 onClick={() => handleDeleteTemplate(tmpl.id)}
                                                 variant="destructive"
                                                 size="sm"
@@ -983,19 +991,29 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                                 Delete
                                             </Button>
                                         </div>
-                                    </CardContent>
-                                </Card>
+                                        </div>}
+                                    </div>
+                                </article>
                             )
                         })}
                     </div>
                 )}
 
-                <Pagination
+                {!loading && !error && <div className="[&>div]:flex-wrap [&>div]:gap-3"><Pagination
                     currentPage={page}
                     totalItems={totalCount}
                     pageSize={pageSize}
                     onPageChange={setPage}
-                />
+                /></div>}
+
+                <details className="text-xs text-muted-foreground">
+                    <summary className="w-fit cursor-pointer py-1 text-sm">About template actions</summary>
+                    <p className="max-w-3xl py-2 leading-relaxed">
+                        Preview renders with sample data, Compare checks version diffs, Test sends sample delivery,
+                        Controls updates safe business fields, Save Version snapshots current content,
+                        Edit updates source, and Delete permanently removes a template.
+                    </p>
+                </details>
 
                 <EditablePreviewPanel
                     slidePreview={slidePreview}

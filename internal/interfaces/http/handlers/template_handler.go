@@ -167,6 +167,7 @@ func (h *TemplateHandler) GetTemplate(c *fiber.Ctx) error {
 // @Failure 500 {object} map[string]interface{}
 // @Security ApiKeyAuth
 // @Security BearerAuth
+// @Param search query string false "Literal case-insensitive substring of a template name (max 128 characters)"
 // @Router /v1/templates [get]
 func (h *TemplateHandler) ListTemplates(c *fiber.Ctx) error {
 	var req dto.ListTemplatesRequest
@@ -177,6 +178,7 @@ func (h *TemplateHandler) ListTemplates(c *fiber.Ctx) error {
 		})
 	}
 
+	req.Search = strings.TrimSpace(req.Search)
 	if err := validateTemplate.Validate(req); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error":   "Validation failed",
@@ -188,6 +190,7 @@ func (h *TemplateHandler) ListTemplates(c *fiber.Ctx) error {
 	filter := template.Filter{
 		AppID:   appID,
 		Name:    req.Name,
+		Search:  req.Search,
 		Channel: req.Channel,
 		Status:  req.Status,
 		Locale:  req.Locale,

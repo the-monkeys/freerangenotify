@@ -62,6 +62,7 @@ type Filter struct {
 	EnvironmentID string     `json:"environment_id,omitempty"`
 	Channel       string     `json:"channel,omitempty"`
 	Name          string     `json:"name,omitempty"`
+	Search        string     `json:"search,omitempty"`
 	Status        string     `json:"status,omitempty"`
 	Locale        string     `json:"locale,omitempty"`
 	FromDate      *time.Time `json:"from_date,omitempty"`
