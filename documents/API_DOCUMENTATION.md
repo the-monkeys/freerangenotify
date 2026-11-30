@@ -77,7 +77,7 @@ curl -X POST http://localhost:8080/v1/users \
   -H "Authorization: Bearer ${FRN_API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{
-    "external_user_id": "user-123",
+    "external_id": "user-123",
     "email": "user@example.com"
   }'
 ```
@@ -89,7 +89,7 @@ $headers = @{
     "Content-Type" = "application/json"
 }
 $body = @{
-    external_user_id = "user-123"
+    external_id = "user-123"
     email = "user@example.com"
 } | ConvertTo-Json
 
@@ -172,6 +172,19 @@ GET /v1/apps?page=1&page_size=10
 PUT /v1/apps/{app_id}
 ```
 
+Requires an account access token and application owner/admin permissions. Read the existing app first, then send only the intended changes:
+
+```json
+{
+  "app_name": "Customer Notifications",
+  "description": "Notifications for our customers"
+}
+```
+
+An explicitly empty `description` clears it. Omitting `description`, or sending `null`, preserves the saved description for existing clients. Description is limited to 500 characters; a supplied nonempty application name must contain 3–100 characters. Name/description edits do not require organization reassignment or API-key regeneration. Omitted organization, webhook and settings fields retain their existing update semantics.
+
+Success returns `{"success":true,"data":{...}}`. Check the returned `data.description` and reload `GET /v1/apps/{app_id}` to verify persistence. Missing/invalid account credentials are denied; editor/viewer roles and nonmembers cannot update the application. Validation failures must not partly change the saved record.
+
 #### Delete Application
 ```http
 DELETE /v1/apps/{app_id}
@@ -194,6 +207,8 @@ PUT /v1/apps/{app_id}/settings
 
 All user endpoints require Bearer authentication.
 
+These are application subscribers (your customers), not account administrators. Use the selected application's SDK key, or the signed-in dashboard's scoped reference plus its account token. Store the returned `user_id` for notification delivery. `external_id` is your system's identifier; it is not the account owner's ID.
+
 #### Create User
 ```http
 POST /v1/users
@@ -203,13 +218,18 @@ Authorization: Bearer ${FRN_API_KEY}
 **Request Body:**
 ```json
 {
-  "external_user_id": "user-123",
+  "external_id": "user-123",
+  "full_name": "Example Customer",
   "email": "user@example.com",
-  "phone_number": "+1234567890",
+  "phone": "+15550100123",
+  "timezone": "America/New_York",
+  "language": "en",
   "preferences": {
-    "channels": ["email", "push"],
-    "timezone": "America/New_York",
-    "language": "en",
+    "email_enabled": true,
+    "push_enabled": false,
+    "sms_enabled": false,
+    "dnd": false,
+    "daily_limit": 0,
     "quiet_hours": {
       "enabled": true,
       "start": "22:00",
@@ -218,6 +238,12 @@ Authorization: Bearer ${FRN_API_KEY}
   }
 }
 ```
+
+Prefer the server-generated `user_id` and use `external_id` for your application's customer identifier. Internal user IDs are shared across applications; never reuse another application's ID. Phone is optional: omit it when no number is available. A country dial code alone is not a deliverable phone number. Send timezone and language at the top level, not inside preferences. Unknown legacy example names such as `external_user_id` or `phone_number` are not the request fields implemented by this API.
+
+Creation returns HTTP 201 with `{"success":true,"data":{...}}`; read the created ID from `data.user_id`. Do not assume an arbitrary retry header makes subscriber creation idempotent. After an uncertain outcome, look up the known ID or external ID before creating another intended subscriber.
+
+Creating an existing internal ID returns a conflict instead of replacing the saved subscriber, including when the attempted creation belongs to another application. Bulk creation reports duplicate-ID items as failures while retaining the original records. Use `PUT` to edit an existing subscriber.
 
 #### Get User
 ```http
@@ -231,11 +257,24 @@ GET /v1/users?page=1&page_size=10
 Authorization: Bearer ${FRN_API_KEY}
 ```
 
+Use `search` for the dashboard's text filter and retain the application's credential on every page. The list envelope includes `data.users` and `data.total_count`; keep pagination tied to the current filter. Existing default/page-size bounds are enforced by the server.
+
+External-ID lookup and update are application-scoped:
+
+```http
+GET /v1/users/by-external-id/{external_id}
+PUT /v1/users/by-external-id/{external_id}
+```
+
 #### Update User
 ```http
 PUT /v1/users/{user_id}
 Authorization: Bearer ${FRN_API_KEY}
 ```
+
+For a basic name edit, send only the intended fields, for example `{"full_name":"Updated Customer Name"}`. If sending `preferences`, first read and preserve settings outside your editor, including category subscriptions, optional channel preferences and throttles. Do not replace the preference object with a small subset reconstructed from visible switches. Read back the user after saving to confirm the persisted result.
+
+Subscriber IDs, application ownership, external lookup keys, billing metadata and existing notification references are preserved by the dashboard fixes in this testing campaign. API permission and validation checks still apply; a hidden or disabled button is not an authorization boundary.
 
 #### Delete User
 ```http
@@ -294,9 +333,11 @@ Authorization: Bearer ${FRN_API_KEY}
 **Request Body:**
 ```json
 {
-  "channels": ["email", "push", "sms"],
-  "timezone": "America/Los_Angeles",
-  "language": "es",
+  "email_enabled": true,
+  "push_enabled": false,
+  "sms_enabled": false,
+  "dnd": false,
+  "daily_limit": 12,
   "quiet_hours": {
     "enabled": true,
     "start": "23:00",
@@ -304,6 +345,49 @@ Authorization: Bearer ${FRN_API_KEY}
   }
 }
 ```
+
+This endpoint accepts preference fields, not a `channels` array. Update timezone and language through `PUT /v1/users/{user_id}`. Read the current preferences before changing them and preserve fields your editor does not expose.
+
+### Subscriber to email workflow
+
+Use the same application's credential throughout. First create or look up the subscriber using the user endpoints above and retain `data.user_id`. Use `external_id` to associate that subscriber with your customer record.
+
+Create an email template with its declared variables:
+
+```http
+POST /v1/templates
+Authorization: Bearer ${FRN_API_KEY}
+Content-Type: application/json
+
+{
+  "app_id": "YOUR_APP_ID",
+  "name": "customer_update",
+  "channel": "email",
+  "subject": "Update for {{.customer_name}}",
+  "body": "<html><body><p>Hello {{.customer_name}}</p></body></html>",
+  "variables": ["customer_name"]
+}
+```
+
+Template creation returns HTTP 201 with the template object directly; retain its `id` (not `data.id`). Existing templates can be reused; do not recreate one for every recipient.
+
+Send using the saved subscriber and template IDs:
+
+```http
+POST /v1/notifications
+Authorization: Bearer ${FRN_API_KEY}
+Content-Type: application/json
+
+{
+  "user_id": "YOUR_USER_ID",
+  "channel": "email",
+  "template_id": "YOUR_TEMPLATE_ID",
+  "priority": "normal",
+  "data": {"customer_name": "Example Customer"}
+}
+```
+
+HTTP 202 means the request was accepted, not that delivery finished. Retain the returned `notification_id` and read `GET /v1/notifications/{notification_id}` with the same application credential, or check its delivery status in Notifications. Delivery also depends on the configured email provider, the subscriber's preferences, quiet hours and rate limits. Use a local mail capture service for smoke tests; an accepted request alone does not verify an email arrived.
 
 ---
 
@@ -356,9 +440,9 @@ rules, and SDK examples.
 {
   "user_id": "uuid",
   "app_id": "uuid",
-  "external_user_id": "string",
+  "external_id": "string",
   "email": "string (email format)",
-  "phone_number": "string (E.164 format)",
+  "phone": "string (E.164 format; optional)",
   "preferences": {
     "email_enabled": "boolean",
     "push_enabled": "boolean",
@@ -429,10 +513,10 @@ X-RateLimit-Reset: 1638360000
 
 ## Pagination
 
-List endpoints support pagination with query parameters:
+The user list supports pagination with query parameters:
 
 - `page` - Page number (starts at 1, default: 1)
-- `page_size` - Items per page (default: 10, max: 100)
+- `page_size` - Items per page (default: 20, max: 100)
 
 **Example:**
 ```http
@@ -444,8 +528,8 @@ GET /v1/users?page=2&page_size=20
 {
   "success": true,
   "data": {
-    "users": [...],
-    "total_count": 150,
+    "users": [{"user_id":"2c614d4b-8752-41a2-87c8-f987873ca005","email":"customer@example.test"}],
+    "total_count": 21,
     "page": 2,
     "page_size": 20
   }
@@ -462,12 +546,14 @@ Some endpoints support filtering:
 - `app_name` - Filter by application name
 
 **Users:**
-- `external_user_id` - Filter by external user ID
-- `email` - Filter by email address
+- `external_id` and `email` - Filter by an exact external ID or email address.
+- `timezone` and `language` - Filter by saved delivery preferences.
+- `search` - Search by name, email, internal ID, external ID or phone.
+- `page` and `page_size` - Select a page of matching subscribers.
 
 **Example:**
 ```http
-GET /v1/users?email=john@example.com
+GET /v1/users?search=john%40example.com&page=1&page_size=20
 ```
 
 ---
@@ -546,7 +632,7 @@ const api = axios.create({
 
 // Create user
 const response = await api.post('/v1/users', {
-  external_user_id: 'user-123',
+  external_id: 'user-123',
   email: 'user@example.com'
 });
 ```
@@ -564,7 +650,7 @@ response = requests.post(
     'http://localhost:8080/v1/users',
     headers=headers,
     json={
-        'external_user_id': 'user-123',
+        'external_id': 'user-123',
         'email': 'user@example.com'
     }
 )
@@ -573,7 +659,7 @@ response = requests.post(
 ### Go
 ```go
 client := &http.Client{}
-body := strings.NewReader(`{"external_user_id":"user-123","email":"user@example.com"}`)
+body := strings.NewReader(`{"external_id":"user-123","email":"user@example.com"}`)
 
 req, _ := http.NewRequest("POST", "http://localhost:8080/v1/users", body)
 req.Header.Set("Authorization", "Bearer frn_YOUR_API_KEY")
