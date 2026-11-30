@@ -11,6 +11,8 @@ interface TemplateEditorProps {
     placeholder?: string;
     /** Variable names for the block builder's variable inserter. Only used when channel is email. */
     variables?: string[];
+    /** Existing templates open in source mode to preserve arbitrary stored HTML. */
+    initialMode?: 'builder' | 'visual' | 'html';
 }
 
 /**
@@ -18,8 +20,8 @@ interface TemplateEditorProps {
  * formatting toolbar, and live preview. Falls back to plain textarea
  * for non-email channels (SMS, push, webhook, SSE).
  */
-const TemplateEditor: React.FC<TemplateEditorProps> = ({ content, onChange, channel, placeholder, variables = [] }) => {
-    const [mode, setMode] = useState<'builder' | 'visual' | 'html'>('builder');
+const TemplateEditor: React.FC<TemplateEditorProps> = ({ content, onChange, channel, placeholder, variables = [], initialMode = 'builder' }) => {
+    const [mode, setMode] = useState<'builder' | 'visual' | 'html'>(initialMode);
     const editorRef = useRef<HTMLDivElement>(null);
     // Track whether we're actively typing in the contentEditable div
     // to prevent dangerouslySetInnerHTML from resetting cursor position.
@@ -81,6 +83,7 @@ const TemplateEditor: React.FC<TemplateEditorProps> = ({ content, onChange, chan
                     Plain text editor for this channel.
                 </div>
                 <Textarea
+                    aria-label="Template text source"
                     className="min-h-55 font-mono text-sm"
                     value={content}
                     onChange={(e) => onChange(e.target.value)}
@@ -185,6 +188,7 @@ const TemplateEditor: React.FC<TemplateEditorProps> = ({ content, onChange, chan
                     />
                 ) : (
                     <Textarea
+                        aria-label="Template HTML source"
                         className="w-full min-h-75 rounded-none border-0 font-mono text-sm p-4 resize-y focus-visible:ring-0"
                         value={content}
                         onChange={handleHtmlChange}

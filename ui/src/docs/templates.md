@@ -52,6 +52,8 @@ HTTP 200; relevant response fields:
 
 **Update in place.** This leaves version 1 as version 1. It does not automatically preserve an earlier snapshot. Create a snapshot before editing when you need the old content retained.
 
+Existing email templates open in the HTML source editor, preserving custom markup and placeholders. New email templates still open in the block builder. Editing source retains declared variables and adds newly detected placeholders. While a save is pending, the form is locked against repeated submission; a failed save keeps your edits for retry. Updating source and saving a version remain separate actions.
+
 <!-- api-example:update-template:request -->
 ```json
 {

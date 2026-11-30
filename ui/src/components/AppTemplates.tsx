@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
 import { templatesAPI } from '../services/api';
@@ -35,6 +35,8 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
     const navigate = useNavigate();
     const [showAddForm, setShowAddForm] = useState(false);
     const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
+    const templateSaveInFlight = useRef(false);
+    const [savingTemplate, setSavingTemplate] = useState(false);
     const [page, setPage] = useState(1);
     const [pageSize] = useState(20);
     const [search, setSearch] = useState('');
@@ -166,6 +168,9 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
 
     const handleCreateTemplate = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (templateSaveInFlight.current) return;
+        templateSaveInFlight.current = true;
+        setSavingTemplate(true);
         try {
             if (editingTemplate) {
                 await templatesAPI.update(apiKey, editingTemplate.id, {
@@ -216,10 +221,14 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
         } catch (error) {
             console.error('Failed to save template:', error);
             toast.error(extractErrorMessage(error, editingTemplate ? 'Failed to update template' : 'Failed to create template'));
+        } finally {
+            templateSaveInFlight.current = false;
+            setSavingTemplate(false);
         }
     };
 
     const handleEditTemplate = (tmpl: Template) => {
+        if (templateSaveInFlight.current) return;
         setEditingTemplate(tmpl);
         setFormData({
             app_id: appId,
@@ -586,6 +595,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                         </Button>
                         <Button
                             size="sm"
+                            disabled={savingTemplate}
                             onClick={() => {
                                 if (showAddForm) {
                                     setShowAddForm(false);
@@ -625,6 +635,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
 
                 {showAddForm && (
                     <form onSubmit={handleCreateTemplate} className="rounded-xl border border-border bg-background p-4 sm:p-5 space-y-4">
+                        <fieldset disabled={savingTemplate} className="min-w-0 space-y-4">
                         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                             <h4 className="text-base font-semibold">{editingTemplate ? 'Edit Template' : 'Create Template'}</h4>
                             {editingTemplate && (
@@ -730,6 +741,8 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                         <div className="space-y-2">
                             <Label htmlFor="body">Body / Content</Label>
                             <TemplateEditor
+                                key={editingTemplate?.id || 'new-template'}
+                                initialMode={editingTemplate ? 'html' : 'builder'}
                                 content={formData.body}
                                 variables={formData.variables || []}
                                 onChange={(newBody) => {
@@ -752,7 +765,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                 placeholder="Hello {{.name}}, welcome!"
                             />
                             <p className="text-xs text-muted-foreground">
-                                Use <code>{'{{.variable_name}}'}</code> syntax. Detected variables will enter the list below automatically.
+                                Use <code>{'{{.variable_name}}'}</code> syntax. Existing <code>{'{{variable_name}}'}</code> placeholders remain supported. Detected variables are added without removing your declared variables.
                             </p>
                         </div>
                         <div className="space-y-2">
@@ -785,6 +798,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                             {v}
                                             <button
                                                 type="button"
+                                                aria-label={`Remove variable ${v}`}
                                                 onClick={() => setFormData({ ...formData, variables: formData.variables?.filter(x => x !== v) || [] })}
                                                 className="ml-2 text-red-600 hover:text-red-700 font-bold"
                                             >
@@ -813,8 +827,9 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                             </p>
                         </div>
                         <div className="flex justify-end mt-6">
-                            <Button type="submit" size="sm">{editingTemplate ? 'Update Template' : 'Create Template'}</Button>
+                            <Button type="submit" size="sm" disabled={savingTemplate}>{savingTemplate ? 'Saving template...' : editingTemplate ? 'Update Template' : 'Create Template'}</Button>
                         </div>
+                        </fieldset>
                     </form>
                 )}
 
@@ -860,7 +875,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                             </div>
                                             <div className="flex shrink-0 flex-wrap items-center gap-2 sm:max-w-[55%] sm:justify-end">
                                                 <Button variant="outline" size="sm" className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => openPreviewDialog(tmpl)}><Eye className="size-3.5" />Preview</Button>
-                                                <Button variant="outline" size="sm" className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => handleEditTemplate(tmpl)}><Pencil className="size-3.5" />Edit</Button>
+                                                <Button variant="outline" size="sm" disabled={savingTemplate} className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => handleEditTemplate(tmpl)}><Pencil className="size-3.5" />Edit</Button>
                                                 <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" aria-expanded={!!expandedTemplates[tmpl.id]} aria-controls={`template-details-${tmpl.id}`}
                                                     onClick={() => setExpandedTemplates(previous => ({ ...previous, [tmpl.id]: !previous[tmpl.id] }))}>
                                                     <ChevronDown className={`size-3.5 ${expandedTemplates[tmpl.id] ? 'rotate-180' : ''}`} />{expandedTemplates[tmpl.id] ? 'Hide details' : 'Details'}

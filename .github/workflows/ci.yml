@@ -146,7 +146,7 @@ jobs:
             sdk/react/package-lock.json
       - run: go version && node --version && npm --version
       - run: npm ci && npm --prefix ui ci && npm --prefix sdk/js ci && npm --prefix sdk/react ci
-      - run: node --test scripts/verify-docs.test.mjs scripts/theme-contrast.test.mjs scripts/application-entry.test.mjs scripts/account-billing-navigation.test.mjs scripts/template-collection.test.mjs
+      - run: node --test scripts/verify-docs.test.mjs scripts/theme-contrast.test.mjs scripts/application-entry.test.mjs scripts/account-billing-navigation.test.mjs scripts/template-collection.test.mjs scripts/template-editor-compatibility.test.mjs
       - run: node scripts/verify-docs.mjs
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test -c e2e/docs.config.ts
