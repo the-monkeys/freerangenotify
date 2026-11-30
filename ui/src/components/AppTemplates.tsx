@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
+import { expireApiQueryCache, mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
 import { templatesAPI } from '../services/api';
 import type { Template, CreateTemplateRequest, TemplateVersion } from '../types';
 import { Button } from './ui/button';
@@ -22,7 +22,7 @@ import ConfirmDeleteDialog from './ConfirmDeleteDialog';
 import { toast } from 'sonner';
 import { extractErrorMessage } from '../lib/utils';
 import { useDebounce } from '../hooks/use-debounce';
-import { templateMatchesCollection } from '../lib/templateCollection';
+import { replaceTemplateSnapshot, templateMatchesCollection } from '../lib/templateCollection';
 import { ChevronDown, ChevronsUpDown, Copy, Eye, FlaskConical, GitCompareArrows, Pencil, Plus, Save, Settings2, Trash2 } from 'lucide-react';
 
 interface AppTemplatesProps {
@@ -89,6 +89,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
     const [versions, setVersions] = useState<TemplateVersion[]>([]);
     const [versionsLoading, setVersionsLoading] = useState(false);
     const [savingVersion, setSavingVersion] = useState(false);
+    const versionSaveInFlight = useRef(false);
 
     // Phase 3: Template advanced feature state
     const [diffTemplate, setDiffTemplate] = useState<Template | null>(null);
@@ -180,6 +181,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                     body: formData.body,
                     variables: formData.variables,
                 });
+                expireApiQueryCache(`templates-${appId}-`);
                 mutateApiQueryCache<{ templates: Template[]; total: number }>(templatesCacheKey, (current) => {
                     if (!current) return current;
                     return {
@@ -201,6 +203,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                 toast.success('Template updated successfully!');
             } else {
                 const created = await templatesAPI.create(apiKey, { ...formData, app_id: appId }) as Template;
+                expireApiQueryCache(`templates-${appId}-`);
                 mutateApiQueryCache<{ templates: Template[]; total: number }>(templatesCacheKey, (current) => {
                     if (!current) return current;
                     if (!templateMatchesCollection(created, { search: searchTerm, channel: channel === 'all' ? '' : channel })) return current;
@@ -261,6 +264,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
         setDeleteLoading(true);
         try {
             await templatesAPI.delete(apiKey, deleteTarget.id);
+            expireApiQueryCache(`templates-${appId}-`);
             mutateApiQueryCache<{ templates: Template[]; total: number }>(templatesCacheKey, (current) => {
                 if (!current) return current;
                 const nextTemplates = current.templates.filter((tmpl) => tmpl.id !== deleteTarget.id);
@@ -512,39 +516,32 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
     };
 
     const handleSaveVersion = async (tmpl: Template) => {
+        if (versionSaveInFlight.current) return;
+        versionSaveInFlight.current = true;
         setSavingVersion(true);
         try {
-            await templatesAPI.createVersion(apiKey, appId, tmpl.name, {
+            const snapshot = await templatesAPI.createVersion(apiKey, appId, tmpl.name, {
                 body: tmpl.body,
                 subject: tmpl.subject,
                 description: tmpl.description,
                 variables: tmpl.variables,
             });
             toast.success(`Version saved for "${tmpl.name}"`);
+            expireApiQueryCache(`templates-${appId}-`);
             mutateApiQueryCache<{ templates: Template[]; total: number }>(templatesCacheKey, (current) => {
                 if (!current) return current;
                 return {
                     ...current,
-                    templates: current.templates.map((item) => {
-                        if (item.id !== tmpl.id) return item;
-                        const nextVersion = typeof (item as any).version === 'number'
-                            ? (item as any).version + 1
-                            : typeof (item as any).current_version === 'number'
-                                ? (item as any).current_version + 1
-                                : undefined;
-                        if (typeof nextVersion !== 'number') return item;
-                        return {
-                            ...item,
-                            ...(typeof (item as any).version === 'number' ? { version: nextVersion } : {}),
-                            ...(typeof (item as any).current_version === 'number' ? { current_version: nextVersion } : {}),
-                        };
-                    }),
+                    templates: snapshot?.id ? replaceTemplateSnapshot(current.templates, tmpl.id, snapshot as Template) : current.templates,
                 };
             });
+            if (snapshot?.id) setExpandedTemplates(previous => previous[tmpl.id] ? { ...previous, [snapshot.id]: true } : previous);
+            else await fetchTemplates();
         } catch (error: any) {
             const msg = error?.response?.data?.error || 'Failed to save version';
             toast.error(msg);
         } finally {
+            versionSaveInFlight.current = false;
             setSavingVersion(false);
         }
     };

@@ -33,3 +33,17 @@ test('new templates only enter the current filtered collection when they match',
   assert.equal(collection.templateMatchesCollection(email, { search: 'INVOICE', channel: 'email' }), true);
   assert.equal(collection.templateMatchesCollection(email, {}), true);
 });
+
+test('a saved snapshot adopts its server ID instead of changing the archived record locally', () => {
+  const original = { id: 'archived-v7', name: 'invoice', version: 7, body: '<p>{{.name}}</p>', variables: ['name'], metadata: { legacy: true } };
+  const active = { ...original, id: 'active-v8', version: 8 };
+  const other = { ...original, id: 'unrelated' };
+  const result = collection.replaceTemplateSnapshot([original, other], original.id, active);
+  assert.equal(result[0].id, 'active-v8');
+  assert.equal(result[0].version, 8);
+  assert.equal(result[1], other);
+  assert.equal(original.id, 'archived-v7');
+  assert.equal(original.version, 7);
+  assert.equal(result[0].body, original.body);
+  assert.equal(result[0].metadata, original.metadata);
+});

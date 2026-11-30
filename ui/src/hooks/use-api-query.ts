@@ -9,6 +9,14 @@ interface UseApiQueryResult<T> {
 
 const apiCache: Record<string, { data: any; timestamp: number }> = {};
 
+/** Expire related reads after a write while retaining the mounted view until revalidation. */
+export function expireApiQueryCache(prefix: string): void {
+    if (!prefix) return;
+    for (const key of Object.keys(apiCache)) {
+        if (key.startsWith(prefix)) apiCache[key].timestamp = Number.NEGATIVE_INFINITY;
+    }
+}
+
 interface UseApiQueryOptions {
     enabled?: boolean;
     cacheKey?: string;
