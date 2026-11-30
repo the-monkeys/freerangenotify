@@ -399,7 +399,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     value={formData.language || 'en'}
                                     onValueChange={(v) => setFormData({ ...formData, language: v })}
                                 >
-                                    <SelectTrigger>
+                                    <SelectTrigger id="language">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -415,7 +415,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     value={formData.timezone || getBrowserTimezone()}
                                     onValueChange={(v) => setFormData({ ...formData, timezone: v })}
                                 >
-                                    <SelectTrigger>
+                                    <SelectTrigger id="timezone">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -590,12 +590,16 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                         <TableCell>
                                             <button
                                                 onClick={() => handleEditClick(user)}
+                                                aria-label={`Edit subscriber ${user.full_name || user.email || user.user_id}`}
+                                                title="Edit subscriber"
                                                 className="text-foreground hover:underline font-semibold mr-4"
                                             >
                                                 <Edit className="h-4 w-4 inline" />
                                             </button>
                                             <button
                                                 onClick={() => handleDeleteUser(user)}
+                                                aria-label={`Delete subscriber ${user.full_name || user.email || user.user_id}`}
+                                                title="Delete subscriber"
                                                 className="text-red-600 hover:underline font-semibold"
                                             >
                                                 <Trash2 className="h-4 w-4 inline" />
