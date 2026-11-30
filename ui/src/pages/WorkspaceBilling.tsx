@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { Badge } from '../components/ui/badge';
-import { billingAPI } from '../services/api';
+import { applicationsAPI, billingAPI } from '../services/api';
+import type { ApplicationSummary } from '../services/api';
+import { loadBillingApplications } from '../services/billingApplications';
 import {
     Loader2, CreditCard, Activity, CalendarDays, CheckCircle2,
     Zap, BarChart3, Info
@@ -112,25 +114,41 @@ interface WorkspaceBillingProps {
 }
 
 export default function WorkspaceBilling({ appId }: WorkspaceBillingProps = {}) {
+    const [searchParams, setSearchParams] = useSearchParams();
+    const [apps, setApps] = useState<ApplicationSummary[]>([]);
+    const [appsError, setAppsError] = useState(false);
+    const [appsRevision, setAppsRevision] = useState(0);
+    const scopeAppId = appId || searchParams.get('app_id') || undefined;
     const [usage, setUsage]             = useState<BillingUsage | null>(null);
     const [subscription, setSubscription] = useState<BillingSubscription | null>(null);
     const [breakdown, setBreakdown]     = useState<BreakdownResponse | null>(null);
     const [rates, setRates]             = useState<BillingRates | null>(null);
     const [plansInfo, setPlansInfo]     = useState<{ active_version: string, plans: BillingPlanBundle[] } | null>(null);
     const [loading, setLoading]         = useState(true);
+    const [breakdownLoading, setBreakdownLoading] = useState(true);
+    const [breakdownError, setBreakdownError] = useState('');
+    const [breakdownRevision, setBreakdownRevision] = useState(0);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        setAppsError(false);
+        loadBillingApplications(page => applicationsAPI.listPage(page, controller.signal))
+            .then(result => { if (!controller.signal.aborted) setApps(result); })
+            .catch(() => { if (!controller.signal.aborted) setAppsError(true); });
+        return () => controller.abort();
+    }, [appsRevision]);
 
     const refreshData = async () => {
         try {
-            const [usageData, subData, breakdownData, ratesData, plansData] = await Promise.all([
+            const [usageData, subData, ratesData, plansData] = await Promise.all([
                 billingAPI.getUsage().catch(() => null),
                 billingAPI.getSubscription().catch(() => null),
-                billingAPI.getUsageBreakdown(appId).catch(() => null),
                 billingAPI.getRates().catch(() => null),
                 billingAPI.getPlans().catch(() => null),
             ]);
             setUsage(usageData);
             setSubscription(subData);
-            setBreakdown(breakdownData);
+            setBreakdownRevision(revision => revision + 1);
             setRates(ratesData);
             if (plansData) {
                 setPlansInfo(plansData);
@@ -148,17 +166,15 @@ export default function WorkspaceBilling({ appId }: WorkspaceBillingProps = {}) 
         let mounted = true;
         const fetchData = async () => {
             try {
-                const [usageData, subData, breakdownData, ratesData, plansData] = await Promise.all([
+                const [usageData, subData, ratesData, plansData] = await Promise.all([
                     billingAPI.getUsage().catch(() => null),
                     billingAPI.getSubscription().catch(() => null),
-                    billingAPI.getUsageBreakdown(appId).catch(() => null),
                     billingAPI.getRates().catch(() => null),
                     billingAPI.getPlans().catch(() => null),
                 ]);
                 if (mounted) {
                     setUsage(usageData);
                     setSubscription(subData);
-                    setBreakdown(breakdownData);
                     setRates(ratesData);
                     if (plansData) {
                         setPlansInfo(plansData);
@@ -173,6 +189,18 @@ export default function WorkspaceBilling({ appId }: WorkspaceBillingProps = {}) 
         fetchData();
         return () => { mounted = false; };
     }, [appId]);
+
+    useEffect(() => {
+        let current = true;
+        setBreakdown(null);
+        setBreakdownError('');
+        setBreakdownLoading(true);
+        billingAPI.getUsageBreakdown(scopeAppId)
+            .then(data => { if (current) setBreakdown(data); })
+            .catch(() => { if (current) setBreakdownError('Could not load usage for this selection. Please retry or choose another application.'); })
+            .finally(() => { if (current) setBreakdownLoading(false); });
+        return () => { current = false; };
+    }, [scopeAppId, breakdownRevision]);
 
     const daysRemaining = usage?.days_remaining !== undefined 
         ? usage.days_remaining
@@ -213,7 +241,7 @@ export default function WorkspaceBilling({ appId }: WorkspaceBillingProps = {}) 
                             </>
                         ) : (
                             <>
-                                Manage your workspace subscription, credits, and channel-level usage.{' '}
+                                Manage your account subscription and shared credits across your applications.{' '}
                                 <Link to="/docs/pricing" className="text-accent hover:underline">
                                     Understand credit burn and overage
                                 </Link>
@@ -482,9 +510,9 @@ export default function WorkspaceBilling({ appId }: WorkspaceBillingProps = {}) 
                                 Channel Usage Breakdown
                             </CardTitle>
                             <CardDescription className="mt-1">
-                                {appId
-                                    ? "Per-channel message volume, credit burn, and overage for this app."
-                                    : "Per-channel message volume, credit burn, and overage from billing APIs."}
+                                {scopeAppId
+                                    ? "Usage for the selected application. Your account plan and wallet remain shared."
+                                    : "Per-channel message volume, credit burn, and overage across all your applications."}
                             </CardDescription>
                         </div>
                         {billingEnabled && (
@@ -506,7 +534,35 @@ export default function WorkspaceBilling({ appId }: WorkspaceBillingProps = {}) 
                     </div>
                 </CardHeader>
                 <CardContent>
-                    {!billingEnabled ? (
+                    <label className="mb-4 flex min-w-0 flex-col gap-2 text-sm sm:flex-row sm:items-center sm:gap-3">
+                        <span className="shrink-0 font-medium">Usage for application</span>
+                        <select
+                            aria-label="Usage for application"
+                            className="h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-foreground sm:max-w-sm"
+                            value={scopeAppId || ''}
+                            disabled={!!appId}
+                            onChange={event => setSearchParams(previous => {
+                                const next = new URLSearchParams(previous);
+                                if (event.target.value) next.set('app_id', event.target.value);
+                                else next.delete('app_id');
+                                return next;
+                            })}
+                        >
+                            <option value="">All applications</option>
+                            {scopeAppId && !apps.some(app => app.app_id === scopeAppId) && <option value={scopeAppId}>Selected application ({scopeAppId})</option>}
+                            {apps.map(app => <option key={app.app_id} value={app.app_id}>{app.app_name} ({app.app_id.slice(0, 8)})</option>)}
+                        </select>
+                    </label>
+                    {appsError && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+                        <p>Could not load all applications.</p>
+                        <Button variant="outline" onClick={() => setAppsRevision(revision => revision + 1)}>Retry applications</Button>
+                    </div>}
+                    {breakdownLoading ? <p role="status" className="py-6 text-sm text-muted-foreground">Loading usage...</p> : breakdownError ? (
+                        <div role="alert" className="space-y-3 rounded-lg border p-4 text-sm">
+                            <p>{breakdownError}</p>
+                            <Button variant="outline" onClick={() => setBreakdownRevision(revision => revision + 1)}>Retry usage</Button>
+                        </div>
+                    ) : !billingEnabled ? (
                         <div className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/5 p-4 text-sm text-amber-700">
                             <Info className="h-4 w-4 mt-0.5 shrink-0" />
                             <div>

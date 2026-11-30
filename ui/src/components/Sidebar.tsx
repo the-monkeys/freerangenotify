@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { Sun, Moon, SidebarOpen, SidebarClose, X } from 'lucide-react';
+import { Sun, Moon, SidebarOpen, SidebarClose, X, CreditCard } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import UserMenu from './UserMenu';
 import ChangePasswordDialog from './ChangePasswordDialog';
@@ -104,6 +104,14 @@ const SidebarNav: React.FC = () => {
 
             <SidebarFooter className={navigation.compact ? 'mt-auto' : ''}>
                 <SidebarMenu>
+                    <SidebarMenuItem>
+                        <SidebarMenuButton asChild isActive={pathname === '/billing'} className="h-9 gap-3 px-3" tooltip="Billing & Licensing">
+                            <Link to="/billing" aria-label="Billing & Licensing" aria-current={pathname === '/billing' ? 'page' : undefined}>
+                                <CreditCard className="h-4 w-4" />
+                                <span className="group-data-[collapsible=icon]:hidden">Billing &amp; Licensing</span>
+                            </Link>
+                        </SidebarMenuButton>
+                    </SidebarMenuItem>
                     <SidebarMenuItem>
                         <SidebarMenuButton onClick={toggleTheme} className="flex h-9 w-full items-center gap-3 rounded-lg px-3 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent/50 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
                             {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}

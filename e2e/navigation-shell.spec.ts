@@ -10,9 +10,11 @@ for (const width of [390, 768]) test(`compact application navigation keeps every
   await navigation.getByRole('link', { name: 'More', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible();
   const tools = page.getByRole('navigation', { name: 'All application tools' });
-  for (const name of ['Templates', 'Files', 'WhatsApp', 'Workflows', 'Schedules', 'Topics', 'Digest Rules', 'Team', 'Providers', 'Import', 'Environments', 'Settings', 'Integration', 'Notification credits']) {
+  for (const name of ['Templates', 'Files', 'WhatsApp', 'Workflows', 'Schedules', 'Topics', 'Digest Rules', 'Team', 'Providers', 'Import', 'Environments', 'Settings', 'Integration']) {
     await expect(tools.getByRole('link', { name, exact: true })).toBeVisible();
   }
+  await expect(tools.getByRole('link', { name: 'Notification credits', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Billing & Licensing', exact: true })).toHaveAttribute('href', '/billing');
   await page.getByPlaceholder('Find a tool').fill('template');
   await expect(tools.getByRole('link', { name: 'Templates', exact: true })).toBeVisible();
   await expect(tools.getByRole('link', { name: 'Files', exact: true })).toHaveCount(0);

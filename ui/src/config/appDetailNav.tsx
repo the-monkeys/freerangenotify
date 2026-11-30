@@ -82,7 +82,6 @@ export const TAB_GROUPS: TabGroup[] = [
             { id: 'templates', label: 'Templates', icon: <FileText className="h-4 w-4" /> },
             { id: 'notifications', label: 'Notifications', icon: <Bell className="h-4 w-4" /> },
             { id: 'files', label: 'Files', icon: <Paperclip className="h-4 w-4" /> },
-            { id: 'billing', label: 'Billing', icon: <CreditCard className="h-4 w-4" /> },
         ],
     },
     {
@@ -115,6 +114,10 @@ export const TAB_GROUPS: TabGroup[] = [
 ];
 
 export const ALL_TABS: TabDef[] = TAB_GROUPS.flatMap((g) => g.tabs);
+
+export function accountBillingHref(appId?: string): string {
+    return appId ? `/billing?${new URLSearchParams({ app_id: appId })}` : '/billing';
+}
 
 export function isTabActive(
     tabId: TabId,

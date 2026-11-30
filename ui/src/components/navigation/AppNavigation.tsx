@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MoreHorizontal } from 'lucide-react';
+import { CreditCard, MoreHorizontal } from 'lucide-react';
 import { ALL_TABS, TAB_GROUPS, VALID_TABS, type TabDef, type TabId } from '../../config/appDetailNav';
 import { useSearchParams } from 'react-router-dom';
 import { Input } from '../ui/input';
@@ -7,7 +7,7 @@ import { Button } from '../ui/button';
 import { GuardedLink, useNavigation } from './NavigationProvider';
 
 const primary: TabId[] = ['overview', 'users', 'notifications', 'biz-billing'];
-const label = (tab: TabDef) => tab.id === 'overview' ? 'Home' : tab.id === 'billing' ? 'Notification credits' : tab.id === 'biz-billing' ? 'Business billing' : tab.label;
+const label = (tab: TabDef) => tab.id === 'overview' ? 'Home' : tab.id === 'biz-billing' ? 'Business billing' : tab.label;
 
 export function AppBottomNavigation() {
   const navigation = useNavigation();
@@ -41,6 +41,10 @@ export function AppMoreNavigation() {
       })}
       {!ALL_TABS.some(tab => !primary.includes(tab.id) && label(tab).toLocaleLowerCase().includes(query)) && <p role="status" className="text-sm text-muted-foreground">No tools match your search.</p>}
     </nav>
-    <div className="space-y-2 border-t pt-4"><Button variant="outline" className="min-h-11 w-full" onClick={navigation.openWorkspace}>Workspace &amp; account</Button><GuardedLink to="/docs/getting-started" className="flex min-h-11 items-center justify-center text-sm">Help &amp; documentation</GuardedLink></div>
+    <div className="space-y-2 border-t pt-4">
+      <GuardedLink to="/billing" className="flex min-h-11 items-center justify-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-muted"><CreditCard className="size-4" />Billing &amp; Licensing</GuardedLink>
+      <Button variant="outline" className="min-h-11 w-full" onClick={navigation.openWorkspace}>Workspace &amp; account</Button>
+      <GuardedLink to="/docs/getting-started" className="flex min-h-11 items-center justify-center text-sm">Help &amp; documentation</GuardedLink>
+    </div>
   </section>;
 }

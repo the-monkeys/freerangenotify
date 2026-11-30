@@ -1,6 +1,6 @@
 import { channelSettingsPatch } from "../lib/channelSettingsPatch";
 import React, { lazy, Suspense, useEffect, useState, useCallback, useRef } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { applicationsAPI, providersAPI, workflowsAPI,channelConnectionsAPI,type ChannelConnectionView } from '../services/api';
 import type { Application, ApplicationSettings, Workflow as WorkflowType } from '../types';
 
@@ -17,7 +17,7 @@ import { toast } from 'sonner';
 import { Copy, Check, Zap, Mail, Route, Timer } from 'lucide-react';
 import { useApiQuery } from '../hooks/use-api-query';
 import ConfirmDeleteDialog from '../components/ConfirmDeleteDialog';
-import { VALID_TABS, type TabId } from '../config/appDetailNav';
+import { accountBillingHref, VALID_TABS, type TabId } from '../config/appDetailNav';
 import { useAppNav } from '../contexts/AppNavContext';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -25,7 +25,6 @@ const AppUsers = lazy(() => import('../components/AppUsers'));
 const AppTemplates = lazy(() => import('../components/AppTemplates'));
 const AppNotifications = lazy(() => import('../components/AppNotifications'));
 const AppFiles = lazy(() => import('../components/AppFiles'));
-const WorkspaceBilling = lazy(() => import('./WorkspaceBilling'));
 const AppTeam = lazy(() => import('../components/apps/AppTeam'));
 const AppProviders = lazy(() => import('../components/apps/AppProviders'));
 const AppEnvironments = lazy(() => import('../components/apps/AppEnvironments'));
@@ -332,10 +331,6 @@ const AppDetailContent: React.FC = () => {
 
                 {activeTab === 'files' && (
                     <AppFiles apiKey={app.api_key} />
-                )}
-
-                {app && activeTab === 'billing' && (
-                    <WorkspaceBilling appId={app.app_id} />
                 )}
 
                 {app && activeTab === 'whatsapp' && (
@@ -1311,5 +1306,7 @@ const AppDetailContent: React.FC = () => {
 export default function AppDetail() {
     const { id } = useParams<{ id: string }>();
     const { user } = useAuth();
+    const [params] = useSearchParams();
+    if (params.get('tab') === 'billing') return <Navigate to={accountBillingHref(id)} replace />;
     return <AppDetailContent key={`${user?.user_id}:${id}`} />;
 }
