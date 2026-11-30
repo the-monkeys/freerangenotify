@@ -109,26 +109,23 @@ func (r *UserRepository) Create(ctx context.Context, u *user.User) error {
 	}
 	u.CreatedAt = time.Now()
 	u.UpdatedAt = time.Now()
-	if upgraded {
-		data, err := json.Marshal(u)
-		if err != nil {
-			return err
-		}
-		res, err := r.client.Index("users", bytes.NewReader(data), r.client.Index.WithDocumentID(u.UserID), r.client.Index.WithOpType("create"), r.client.Index.WithRefresh(string(r.defaultRefresh)), r.client.Index.WithContext(ctx))
-		if err != nil {
-			return err
-		}
-		defer res.Body.Close()
-		_, _ = io.Copy(io.Discard, res.Body)
-		if res.StatusCode == 409 {
-			return apperrors.Conflict("User already exists")
-		}
-		if res.IsError() {
-			return fmt.Errorf("customer creation HTTP %d", res.StatusCode)
-		}
-		return nil
+	data, err := json.Marshal(u)
+	if err != nil {
+		return err
 	}
-	return r.BaseRepository.Create(ctx, u.UserID, u)
+	res, err := r.client.Index("users", bytes.NewReader(data), r.client.Index.WithDocumentID(u.UserID), r.client.Index.WithOpType("create"), r.client.Index.WithRefresh(string(r.defaultRefresh)), r.client.Index.WithContext(ctx))
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	_, _ = io.Copy(io.Discard, res.Body)
+	if res.StatusCode == 409 {
+		return apperrors.Conflict("User already exists")
+	}
+	if res.IsError() {
+		return fmt.Errorf("customer creation HTTP %d", res.StatusCode)
+	}
+	return nil
 }
 
 // GetByID retrieves a user by ID
@@ -390,7 +387,7 @@ func (r *UserRepository) BulkCreateResults(ctx context.Context, users []*user.Us
 				continue
 			}
 		}
-		docs = append(docs, BulkDocument{ID: u.UserID, Document: u, CreateOnly: admission.upgraded})
+		docs = append(docs, BulkDocument{ID: u.UserID, Document: u, CreateOnly: true})
 		positions = append(positions, i)
 	}
 	if len(docs) == 0 {

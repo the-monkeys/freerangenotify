@@ -70,6 +70,9 @@ func (s *UserServiceImpl) Create(ctx context.Context, u *user.User) error {
 	}
 
 	if err := s.repo.Create(ctx, u); err != nil {
+		if appErr, ok := errors.AsAppError(err); ok && appErr.Code == string(errors.ErrCodeConflict) {
+			return err
+		}
 		s.logger.Error("Failed to create user", zap.Error(err))
 		return errors.DatabaseError("create user", err)
 	}
