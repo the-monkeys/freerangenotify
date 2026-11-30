@@ -93,8 +93,10 @@ const AppCodeSamples: React.FC<AppCodeSamplesProps> = ({ appId }) => {
                     </div>
                     <div className="flex items-center gap-4">
                         <div className="flex items-center gap-2">
-                            <label className="text-xs text-muted-foreground">Channel:</label>
+                            <label htmlFor="code-sample-channel" className="text-xs text-muted-foreground">Channel:</label>
                             <select
+                                id="code-sample-channel"
+                                aria-label="Code sample channel"
                                 value={selectedChannel}
                                 onChange={(e) => setSelectedChannel(e.target.value)}
                                 className="bg-background border border-border rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
