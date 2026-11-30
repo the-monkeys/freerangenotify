@@ -115,12 +115,12 @@ const AppCodeSamples: React.FC<AppCodeSamplesProps> = ({ appId }) => {
             <CardContent className="p-0">
                 <Tabs defaultValue="go" className="w-full">
                     <div className="px-4 bg-muted/20 border-b border-border/50">
-                        <TabsList className="bg-transparent h-12 w-full justify-start gap-4">
+                        <TabsList className="bg-transparent group-data-horizontal/tabs:h-auto min-h-12 w-full flex-wrap justify-start gap-1 py-1">
                             {languages.map((lang) => (
                                 <TabsTrigger
                                     key={lang.id}
                                     value={lang.id}
-                                    className="data-[state=active]:bg-background data-[state=active]:shadow-sm px-4"
+                                    className="h-11 flex-auto data-[state=active]:bg-background data-[state=active]:shadow-sm px-4"
                                 >
                                     {lang.name}
                                 </TabsTrigger>
