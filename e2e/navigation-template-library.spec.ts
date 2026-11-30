@@ -6,7 +6,7 @@ async function libraryFixture(page: Page) {
   await billingFixture(page);
   let renders = 0, imports = 0;
   let failImport = true, failLibrary = false;
-  const templates = Array.from({ length: 30 }, (_, i) => ({ name: `library_${i}`, channel: i === 29 ? 'sms' : 'email', description: i === 28 ? 'Historical renewal notice' : 'Ready-to-use fixture', body: source, variables: ['customer_name', 'legacy_unused'], metadata: { category: 'transactional', sample_data: { customer_name: 'Aarav' } } }));
+  const templates = Array.from({ length: 30 }, (_, i) => ({ name: `library_${i}`, channel: i === 29 ? 'sms' : 'email', subject: 'Welcome {{.customer_name}}', description: i === 28 ? 'Historical renewal notice' : 'Ready-to-use fixture', body: source, variables: ['customer_name', 'legacy_unused'], metadata: { category: 'transactional', sample_data: { customer_name: 'Aarav' } } }));
   await page.route('**/v1/templates/**', async route => {
     const path = new URL(route.request().url()).pathname.replace(/\/$/, '');
     if (path === '/v1/templates/library') return route.fulfill(failLibrary ? { status: 503, json: { message: 'Library unavailable' } } : { json: { templates } });
@@ -51,6 +51,7 @@ for (const width of [390, 768, 1280]) {
     await row.getByRole('button', { name: 'Preview', exact: true }).click();
     const iframe = page.locator('iframe[title="Fullscreen Preview: library_28"]');
     await expect(iframe).toBeVisible();
+    await expect(page.getByText('Subject: Welcome Aarav', { exact: true })).toBeVisible();
     await expect(iframe).toHaveAttribute('srcdoc', source.replace('{{.customer_name}}', 'Aarav'));
     await expect(iframe).toHaveAttribute('sandbox', '');
     for (const [name, width] of [['Desktop', 1024], ['Tablet', 768], ['Mobile', 390]] as const) {

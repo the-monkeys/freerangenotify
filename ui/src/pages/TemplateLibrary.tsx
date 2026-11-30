@@ -447,7 +447,7 @@ export default function TemplateLibrary() {
                             </Badge>
                             {fullscreenTemplate.channel === 'email' && fullscreenTemplate.subject && (
                                 <Badge variant="outline" className="max-w-full text-[10px]">
-                                    Subject: {fullscreenTemplate.subject}
+                                    Subject: {applyDefaultsToTemplateBody(fullscreenTemplate.subject, fullscreenDefaultRenderData)}
                                 </Badge>
                             )}
                         </div>
