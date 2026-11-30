@@ -64,10 +64,6 @@ const AppDetailContent: React.FC = () => {
     const setMessagingEnvironment=(environment:string)=>{const next=new URLSearchParams(searchParams);next.set('environment',environment);setSearchParams(next,{replace:true});};
     const activeTab: TabId = tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'overview';
 
-    const setActiveTab = useCallback((tab: TabId) => {
-        setSearchParams(previous=>{const next=new URLSearchParams(previous);next.set('tab',tab);return next;}, { replace: true });
-    }, [setSearchParams]);
-
     // Local state for editing
     const [appName, setAppName] = useState('');
     const [description, setDescription] = useState('');
@@ -335,6 +331,10 @@ const AppDetailContent: React.FC = () => {
 
                 {app && activeTab === 'whatsapp' && (
                     <div className="space-y-8">
+                        <Card>
+                            <CardHeader><CardTitle role="heading" aria-level={2}>WhatsApp — Upcoming</CardTitle></CardHeader>
+                            <CardContent><p className="text-sm text-muted-foreground">The WhatsApp experience is planned for a future release. Existing connections and messaging continue to work.</p></CardContent>
+                        </Card>
                         <ChannelConnections appId={app.app_id} environmentId={messagingEnvironment} onEnvironmentChange={setMessagingEnvironment} onChanged={refreshMessaging} onWhatsAppLoaded={captureMessagingBinding}/>
                         {messagingEnvironment==='default'&&<WhatsAppConnect appId={app.app_id} onChanged={refreshMessaging}/>}
                         {messagingBindingKey!==null&&<React.Fragment key={messagingBindingKey}>
@@ -890,7 +890,7 @@ const AppDetailContent: React.FC = () => {
                                         <AccordionContent className="pt-4 pb-4">
                                             <div className="mb-4 p-3 rounded-lg bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800">
                                                 <p className="text-sm text-blue-800 dark:text-blue-200">
-                                                    For Meta WhatsApp Business (Embedded Signup, templates, inbox), use the <button type="button" className="underline font-medium" onClick={() => setActiveTab('whatsapp')}>WhatsApp tab</button> instead.
+                                                    Meta WhatsApp Business setup is an upcoming feature: <button type="button" disabled aria-disabled="true" className="cursor-not-allowed font-medium">WhatsApp tab (Upcoming)</button>.
                                                     The settings below are for Twilio WhatsApp only.
                                                 </p>
                                             </div>

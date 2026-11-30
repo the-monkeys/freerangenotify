@@ -13,6 +13,7 @@ import {
 import { useSidebar } from '../ui/sidebar';
 import { TAB_GROUPS, VALID_TABS, isTabActive, type TabId } from '../../config/appDetailNav';
 import { useAppNavOptional } from '../../contexts/AppNavContext';
+import { UpcomingNavItem } from '../navigation/UpcomingNavItem';
 
 interface AppDetailSidebarNavProps {
     appId: string;
@@ -73,7 +74,8 @@ const AppDetailSidebarNav: React.FC<AppDetailSidebarNavProps> = ({ appId }) => {
                             <SidebarMenu className="gap-0.5">
                                 {group.tabs.map((tab) => (
                                     <SidebarMenuItem key={tab.id}>
-                                        <NavLink
+                                        {tab.upcoming ? <UpcomingNavItem label={tab.label} icon={tab.icon} collapsible
+                                            className="flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0" /> : <NavLink
                                             to={navigation.tabHref(tab.id)}
                                             className={tabLinkClass(tab.id)}
                                             aria-label={tab.id === 'billing' ? 'Notification credits' : tab.label}
@@ -91,7 +93,7 @@ const AppDetailSidebarNav: React.FC<AppDetailSidebarNavProps> = ({ appId }) => {
                                                     {unreadCount > 99 ? '99+' : unreadCount}
                                                 </Badge>
                                             )}
-                                        </NavLink>
+                                        </NavLink>}
                                     </SidebarMenuItem>
                                 ))}
                             </SidebarMenu>

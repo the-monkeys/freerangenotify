@@ -66,6 +66,7 @@ export interface TabDef {
     id: TabId;
     label: string;
     icon: React.ReactNode;
+    upcoming?: boolean;
 }
 
 export interface TabGroup {
@@ -91,7 +92,7 @@ export const TAB_GROUPS: TabGroup[] = [
             { id: 'workflows', label: 'Workflows', icon: <Workflow className="h-4 w-4" /> },
             { id: 'schedules', label: 'Schedules', icon: <Timer className="h-4 w-4" /> },
             { id: 'topics', label: 'Topics', icon: <MessageSquare className="h-4 w-4" /> },
-            { id: 'whatsapp', label: 'WhatsApp', icon: <MessageCircle className="h-4 w-4" /> },
+            { id: 'whatsapp', label: 'WhatsApp', icon: <MessageCircle className="h-4 w-4" />, upcoming: true },
             { id: 'team', label: 'Team', icon: <UsersRound className="h-4 w-4" /> },
             { id: 'providers', label: 'Providers', icon: <Plug className="h-4 w-4" /> },
             { id: 'import', label: 'Import', icon: <Link2 className="h-4 w-4" /> },

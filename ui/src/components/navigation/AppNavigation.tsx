@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { GuardedLink, useNavigation } from './NavigationProvider';
+import { UpcomingNavItem } from './UpcomingNavItem';
 
 const primary: TabId[] = ['overview', 'users', 'notifications', 'biz-billing'];
 const label = (tab: TabDef) => tab.id === 'overview' ? 'Home' : tab.id === 'biz-billing' ? 'Business billing' : tab.label;
@@ -29,17 +30,20 @@ export function AppMoreNavigation() {
   const navigation = useNavigation();
   const [search, setSearch] = useState('');
   const query = search.trim().toLocaleLowerCase();
+  const matches = (tab: TabDef) => `${label(tab)}${tab.upcoming ? ' Upcoming' : ''}`.toLocaleLowerCase().includes(query);
   return <section className="mx-auto max-w-3xl space-y-5" aria-label="More application tools">
     <h1 className="text-2xl font-semibold">More</h1>
     <Input aria-label="Find a tool" placeholder="Find a tool" value={search} onChange={event => setSearch(event.target.value)} className="h-11" />
     <nav aria-label="All application tools" className="space-y-5">
       {TAB_GROUPS.map(group => {
-        const tabs = group.tabs.filter(tab => !primary.includes(tab.id) && label(tab).toLocaleLowerCase().includes(query));
+        const tabs = group.tabs.filter(tab => !primary.includes(tab.id) && matches(tab));
         return tabs.length ? <section key={group.label}><h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</h2><div className="divide-y rounded-xl border">
-          {tabs.map(tab => <GuardedLink key={tab.id} to={navigation.tabHref(tab.id)} className="flex min-h-12 items-center gap-3 px-4 py-2 hover:bg-muted">{tab.icon}<span>{label(tab)}</span></GuardedLink>)}
+          {tabs.map(tab => tab.upcoming
+            ? <UpcomingNavItem key={tab.id} label={tab.label} icon={tab.icon} className="flex min-h-12 items-center gap-3 px-4 py-2 text-left text-sm" />
+            : <GuardedLink key={tab.id} to={navigation.tabHref(tab.id)} className="flex min-h-12 items-center gap-3 px-4 py-2 hover:bg-muted">{tab.icon}<span>{label(tab)}</span></GuardedLink>)}
         </div></section> : null;
       })}
-      {!ALL_TABS.some(tab => !primary.includes(tab.id) && label(tab).toLocaleLowerCase().includes(query)) && <p role="status" className="text-sm text-muted-foreground">No tools match your search.</p>}
+      {!ALL_TABS.some(tab => !primary.includes(tab.id) && matches(tab)) && <p role="status" className="text-sm text-muted-foreground">No tools match your search.</p>}
     </nav>
     <div className="space-y-2 border-t pt-4">
       <GuardedLink to="/billing" className="flex min-h-11 items-center justify-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-muted"><CreditCard className="size-4" />Billing &amp; Licensing</GuardedLink>
