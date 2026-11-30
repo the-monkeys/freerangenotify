@@ -32,9 +32,40 @@ The raw OpenAPI specification is available in multiple formats:
 http://localhost:8080
 ```
 
-### Authentication
+### Authentication: account sessions and application keys
 
-Protected endpoints require Bearer token authentication using your application's API key:
+Choose the credential for the operation. An application API key is not an account sign-in token.
+
+- **Manage applications and your account:** use the account access token returned by `POST /v1/auth/login` in `Authorization: Bearer <access_token>`. This includes `/v1/apps`, `/v1/admin/me`, `/v1/admin/logout` and account `/v1/billing` endpoints. Application ownership and team permissions still apply.
+- **Integrate notification delivery:** use the application/environment API key for endpoints such as `/v1/users` and `/v1/notifications`. Keep it on your server. Use the matching environment key for environment-specific operations.
+- **Dashboard references** beginning with `dashboard:` are not SDK keys. They require the signed-in dashboard user's access token and retain that user's permissions. Application owners can obtain their integration key in the application's Integration section; do not regenerate an existing key merely to start using the API.
+
+Account session example (Bash with `curl` and `jq`; `FRN_EMAIL` and `FRN_PASSWORD` must already be set securely):
+
+```bash
+# BASE_URL includes /v1. Replace the host with your own deployment.
+BASE_URL="http://localhost:8080/v1"
+SESSION=$(jq -n '{email: env.FRN_EMAIL, password: env.FRN_PASSWORD}' |
+  curl --fail-with-body --silent --show-error "$BASE_URL/auth/login" \
+    -H 'Content-Type: application/json' --data-binary @-)
+ACCESS_TOKEN=$(printf '%s' "$SESSION" | jq -er '.access_token')
+REFRESH_TOKEN=$(printf '%s' "$SESSION" | jq -er '.refresh_token')
+
+curl --fail-with-body --silent --show-error "$BASE_URL/apps?page=1&page_size=10" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+
+curl --fail-with-body --silent --show-error --request POST "$BASE_URL/admin/logout" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+unset SESSION ACCESS_TOKEN REFRESH_TOKEN
+```
+
+First-time accounts use `/v1/auth/register` followed by `/v1/auth/verify-otp`; registration alone does not issue a signed-in session. Login returns `user`, `access_token` and `refresh_token` at the top level. To refresh, send `{"refresh_token":"<refresh_token>"}` to `POST /v1/auth/refresh`, then replace both stored tokens with the returned pair.
+
+`POST /v1/admin/logout` requires the access token and returns `200` with `{"message":"Logged out successfully"}`. It revokes the account's stored refresh tokens, including other sessions. Reusing a revoked refresh token returns `401`. Already-issued access tokens are validated separately and can remain usable until expiry; logout does not promise immediate access-token invalidation. Clients should always clear their own tokens, even when the logout request fails, and must not treat a failed request as confirmed server-side revocation.
+
+Locally verified on 2026-11-30: unauthenticated logout `401`, signed-in logout `200`, and refresh after logout `401`. No production verification is implied. This section corrects the credential and logout guidance; the remaining endpoint examples are being reviewed with their respective end-to-end flows.
+
+For application integration endpoints, the following header supplies the SDK key:
 
 ```http
 Authorization: Bearer ${FRN_API_KEY}
@@ -87,13 +118,15 @@ Returns service health status and database connectivity.
 
 ---
 
-### Application Management (Public)
+### Application Management (Account access token required)
 
 #### Create Application
 ```http
 POST /v1/apps
 ```
 Create a new application and receive an API key.
+
+Include `Authorization: Bearer <access_token>` from account login for every application-management request in this section. An application's SDK key does not authorize creating or managing account applications.
 
 Optional header: `Idempotency-Key` (1–256 letters, digits, `.`, `_`, `:` or `-`). Reuse the same key and request details to recover the same application after a timeout; a changed request with that key returns HTTP 409. Keys are scoped to the authenticated creator. Requests without the header retain their existing behavior. Use a new key for every intended new application, including after deleting an earlier application. The dashboard sends this header automatically.
 
