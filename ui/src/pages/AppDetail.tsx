@@ -269,7 +269,7 @@ const AppDetailContent: React.FC = () => {
                                     <code className="rounded-md border border-border/80 bg-background/80 px-2 py-0.5 font-mono text-[11px] font-semibold sm:text-xs break-all">
                                         {app.app_id}
                                     </code>
-                                    <Button variant="outline" size="sm" onClick={() => {
+                                    <Button variant="outline" size="sm" aria-label="Copy application ID" title="Copy application ID" onClick={() => {
                                         navigator.clipboard.writeText(app.app_id);
                                         setCopied(true);
                                         setTimeout(() => setCopied(false), 2000);
