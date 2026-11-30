@@ -275,8 +275,8 @@ func (h *ApplicationHandler) Update(c *fiber.Ctx) error {
 	if req.AppName != "" {
 		app.AppName = req.AppName
 	}
-	if req.Description != "" {
-		app.Description = req.Description
+	if req.Description != nil {
+		app.Description = *req.Description
 	}
 	if req.TenantID != nil {
 		app.TenantID = *req.TenantID
