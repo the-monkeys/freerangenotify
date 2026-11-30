@@ -5,7 +5,7 @@
  * - Auto-detects user's country from browser timezone on mount.
  * - Searchable country dropdown with flag emojis and dial codes.
  * - Emits full E.164-compatible phone strings (dialCode + localNumber).
- * - Syncs initial value back to parent on mount (no "empty submit" bug).
+ * - Leaves optional phone numbers empty until a local number is entered.
  *
  * @example
  *   <PhoneInput
@@ -16,7 +16,7 @@
  *   />
  */
 
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useMemo, useCallback } from "react";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
@@ -62,7 +62,6 @@ export function PhoneInput({
   disabled,
 }: PhoneInputProps) {
   const [open, setOpen] = useState(false);
-  const hasInitialized = useRef(false);
 
   // Compute initial state from value (if present) or timezone detection.
   const initialState = useMemo(() => {
@@ -79,21 +78,6 @@ export function PhoneInput({
   const [selectedCountry, setSelectedCountry] = useState(initialState.country);
   const [localNumber, setLocalNumber] = useState(initialState.local);
 
-  // On mount: if value was empty, push the detected dial code back to parent.
-  // This prevents the "empty submit" bug where the UI shows "+91" but the
-  // form state is still "".
-  useEffect(() => {
-    if (hasInitialized.current) return;
-    hasInitialized.current = true;
-
-    if (!value && onChange) {
-      const defaultCountry = findCountryByCode(selectedCountry);
-      if (defaultCountry) {
-        onChange(defaultCountry.dialCode);
-      }
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Derive the current country object (with fallback).
   const country = useMemo(
     () => findCountryByCode(selectedCountry) ?? COUNTRIES[0],
@@ -106,7 +90,7 @@ export function PhoneInput({
       setOpen(false);
       const newCountry = findCountryByCode(code);
       if (onChange && newCountry) {
-        onChange(newCountry.dialCode + localNumber);
+        onChange(/\d/.test(localNumber) ? newCountry.dialCode + localNumber : "");
       }
     },
     [localNumber, onChange],
@@ -117,7 +101,7 @@ export function PhoneInput({
       const cleaned = e.target.value.replace(/[^\d\s\-()]/g, "");
       setLocalNumber(cleaned);
       if (onChange) {
-        onChange(country.dialCode + cleaned);
+        onChange(/\d/.test(cleaned) ? country.dialCode + cleaned : "");
       }
     },
     [country.dialCode, onChange],
