@@ -134,7 +134,7 @@ const AppCodeSamples: React.FC<AppCodeSamplesProps> = ({ appId }) => {
 
                         return (
                             <TabsContent key={lang.id} value={lang.id} className="m-0">
-                                <Tabs defaultValue={channelData.auth ? "auth" : "sender"} className="w-full">
+                                <Tabs key={selectedChannel} defaultValue={channelData.auth ? "auth" : "sender"} className="w-full">
                                     <div className="px-4 py-2 bg-muted/5 flex items-center justify-between border-b border-border/30">
                                         <TabsList className="bg-muted/20 h-8 gap-1">
                                             {channelData.auth && <TabsTrigger value="auth" className="text-[10px] h-8 px-3">1. Auth</TabsTrigger>}
