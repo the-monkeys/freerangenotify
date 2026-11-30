@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { bizBillingAPI } from '../../services/api';
 import type { BillingMode, BillingUpgradeReport } from '../../types/bizBilling';
 import { Button } from '../ui/button';
@@ -27,7 +28,14 @@ export default function BizBillingSetup({ apiKey, appId, canManage, currency, mo
       <BillingCard title="3. Collect payments">
         <p className={manualReady ? "font-medium text-emerald-700 dark:text-emerald-400" : "text-sm text-muted-foreground"}>{manualReady ? "Manual payments available" : lifecycle.loading ? "Checking billing readiness…" : "Confirm billing readiness before recording payments."}</p>
         <p className="text-sm">Record staff-confirmed cash, direct UPI or bank payments. Connect your own Razorpay account when you want online checkout or customer-authorized automatic payments.</p>
-        <label className="block text-sm">Payment account environment<select aria-label="Payment account environment" value={mode} onChange={e => onMode(e.target.value as BillingMode)} className={`${billingSelectClass} mt-2`}><option value="test">Test</option><option value="live">Live</option></select></label>
+        <label className="block text-sm">Payment account environment
+          <span className="relative mt-2 block">
+            <select aria-label="Payment account environment" value={mode} onChange={e => onMode(e.target.value as BillingMode)} className={`${billingSelectClass} appearance-none pr-10`}>
+              <option value="test">Test</option><option value="live">Live</option>
+            </select>
+            <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          </span>
+        </label>
         {merchant.loading && <p role="status" className="text-sm">Loading payment account…</p>}
         {merchant.error ? <BillingLoadError label="payment account" retry={merchant.retry} /> : merchant.data && <div className="space-y-1 text-sm">
           <p>{mode === 'test' ? 'Test' : 'Live'} account: {merchant.data.configured ? merchant.data.account_id || 'connected' : 'not connected'}</p>
