@@ -33,10 +33,12 @@ async function collectionFixture(page: Page) {
 for (const theme of ['light', 'dark']) for (const width of [390, 768, 1280]) {
   test(`compact existing template collection at ${width}px in ${theme} theme`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.addInitScript(value => localStorage.setItem('theme', value), theme);
+    await page.addInitScript(value => localStorage.setItem('frn-theme', value), theme);
     const fixture = await collectionFixture(page);
     await page.goto('/apps/billing-a?tab=templates');
     await expect(page.getByText('85 Total', { exact: true })).toBeVisible();
+    if (theme === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    else await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
     await expect(page.getByRole('article')).toHaveCount(20);
     const first = page.getByRole('article', { name: 'customer_update_000', exact: true });
     await expect(first.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
