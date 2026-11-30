@@ -67,6 +67,8 @@ const AppDetailContent: React.FC = () => {
     // Local state for editing
     const [appName, setAppName] = useState('');
     const [description, setDescription] = useState('');
+    const [overviewSaving, setOverviewSaving] = useState(false);
+    const overviewSaveInFlight = useRef(false);
     const [webhookUrl, setWebhookUrl] = useState('');
     const [settings, setSettings] = useState<ApplicationSettings>({});
     const [webhooks, setWebhooks] = useState<Record<string, string>>({});
@@ -191,7 +193,9 @@ const AppDetailContent: React.FC = () => {
 
     const handleUpdateOverview = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!id) return;
+        if (!id || overviewSaveInFlight.current) return;
+        overviewSaveInFlight.current = true;
+        setOverviewSaving(true);
         try {
             const updated = await applicationsAPI.update(id, {
                 app_name: appName,
@@ -210,6 +214,9 @@ const AppDetailContent: React.FC = () => {
         } catch (error) {
             console.error('Failed to update application:', error);
             toast.error('Failed to update application');
+        } finally {
+            overviewSaveInFlight.current = false;
+            if (alive.current) setOverviewSaving(false);
         }
     };
 
@@ -279,13 +286,14 @@ const AppDetailContent: React.FC = () => {
                                 </div>
                             </CardHeader>
                             <CardContent>
-                                <form onSubmit={handleUpdateOverview} className="space-y-4">
+                                <form onSubmit={handleUpdateOverview} aria-busy={overviewSaving} className="space-y-4">
                                     <div className="space-y-2">
                                         <Label htmlFor="appName">Application Name</Label>
                                         <Input
                                             id="appName"
                                             type="text"
                                             value={appName}
+                                            disabled={overviewSaving}
                                             onChange={(e) => setAppName(e.target.value)}
                                             required
                                         />
@@ -296,12 +304,13 @@ const AppDetailContent: React.FC = () => {
                                             id="description"
                                             className="min-h-25"
                                             value={description}
+                                            disabled={overviewSaving}
                                             onChange={(e) => setDescription(e.target.value)}
                                         />
                                     </div>
 
                                     <div className="flex justify-end">
-                                        <Button type="submit" className='w-24'>Save</Button>
+                                        <Button type="submit" disabled={overviewSaving} className='w-24'>{overviewSaving ? 'Saving...' : 'Save'}</Button>
                                     </div>
                                 </form>
                             </CardContent>
