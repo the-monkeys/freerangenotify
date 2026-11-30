@@ -12,7 +12,7 @@ export const { renderToStaticMarkup } = require('react-dom/server');
 export const { MemoryRouter } = require('react-router-dom');
 
 // Render real local components; callers may replace only unavailable context boundaries.
-export function loadUI(relativeFile, overrides = {}) {
+export function loadUI(relativeFile, overrides = {}, globals = {}) {
   const cache = new Map();
   function load(file) {
     if (cache.has(file)) return cache.get(file).exports;
@@ -32,7 +32,7 @@ export function loadUI(relativeFile, overrides = {}) {
       module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
       target: ts.ScriptTarget.ES2022, esModuleInterop: true,
     } }).outputText;
-    runInNewContext(compiled, { module, exports: module.exports, require: localRequire, setTimeout, clearTimeout });
+    runInNewContext(compiled, { module, exports: module.exports, require: localRequire, setTimeout, clearTimeout, ...globals });
     return module.exports;
   }
   return load(resolve(root, relativeFile));

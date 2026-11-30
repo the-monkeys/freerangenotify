@@ -90,7 +90,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const logout = async () => {
     try {
-      await api.post('/auth/logout');
+      await api.post('/admin/logout');
     } catch (error) {
       console.error('Logout error:', error);
     } finally {
