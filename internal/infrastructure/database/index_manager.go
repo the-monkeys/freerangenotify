@@ -164,6 +164,20 @@ func (im *IndexManager) createIndex(ctx context.Context, indexName string, templ
 	}
 
 	if exists {
+		if indexName == "frn_biz_subscriptions" {
+			// Opaque recovery snapshots must not dynamically index arbitrary
+			// customer metadata. This adds a mapping, never rewrites records.
+			body := `{"properties":{"legacy_creation":{"type":"object","enabled":false}}}`
+			res, err := im.client.GetClient().Indices.PutMapping([]string{indexName}, strings.NewReader(body), im.client.GetClient().Indices.PutMapping.WithContext(ctx))
+			if err != nil {
+				return false, "subscription receipt mapping update unavailable"
+			}
+			defer res.Body.Close()
+			if res.IsError() {
+				return false, "subscription receipt mapping update rejected"
+			}
+			return true, "subscription receipt mapping added"
+		}
 		// These new metadata indices evolve additively. Never recreate an index
 		// or change historical customer documents to add lookup fields.
 		switch indexName {

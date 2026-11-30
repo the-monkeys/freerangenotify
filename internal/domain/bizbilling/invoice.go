@@ -41,8 +41,9 @@ type LegacyInvoiceCreation struct {
 
 // BizInvoice represents an invoice generated for a customer.
 type BizInvoice struct {
-	LegacyPayments []LegacyPaymentApplication `json:"legacy_payment_applications,omitempty"`
-	LegacyCreation *LegacyInvoiceCreation     `json:"legacy_creation,omitempty"`
+	LegacySubscriptionCreationID string                     `json:"legacy_subscription_creation_id,omitempty"`
+	LegacyPayments               []LegacyPaymentApplication `json:"legacy_payment_applications,omitempty"`
+	LegacyCreation               *LegacyInvoiceCreation     `json:"legacy_creation,omitempty"`
 
 	PeriodID           string                 `json:"period_id,omitempty"`
 	ProviderInvoiceID  string                 `json:"provider_invoice_id,omitempty"`

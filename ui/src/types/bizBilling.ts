@@ -61,7 +61,7 @@ export interface BizSubscription {
     user_id: string;
     plan_id: string;
     addon_ids?: string[];
-    status: 'active' | 'paused' | 'canceled' | 'trialing' | 'past_due' | 'unpaid' | 'awaiting_authorization';
+    status: 'creating' | 'active' | 'paused' | 'canceled' | 'trialing' | 'past_due' | 'unpaid' | 'awaiting_authorization';
     currency?: string;
     gateway_mode?: BillingMode;
     collection_mode?: 'invoice' | 'automatic';

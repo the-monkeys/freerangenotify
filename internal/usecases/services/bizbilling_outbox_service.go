@@ -143,6 +143,20 @@ func (s *BizOutboxService) deliveryFinanciallyReady(ctx context.Context, row *bi
 		head, err := committedFinancialSequence(ctx, s.operations.gate, s.operations, row.Scope)
 		return err == nil && head >= row.Sequence
 	}
+	if row.Intent.TemplateID == "biz_subscription_activated" || row.Intent.TemplateID == "biz_invoice_issued" {
+		sub, err := s.operations.stores.Subscriptions.Get(ctx, row.Intent.EventID)
+		if err != nil || sub.LegacyCreation == nil || !sub.LegacyCreation.Completed || sub.LegacyCreation.Scope != row.Scope {
+			return false
+		}
+		for _, intent := range sub.LegacyCreation.Notifications {
+			a, _ := json.Marshal(intent)
+			b, _ := json.Marshal(row.Intent)
+			if string(a) == string(b) {
+				return true
+			}
+		}
+		return false
+	}
 	if row.Intent.TemplateID == "biz_refund_processed" && row.Intent.PaymentID != "" {
 		payment, err := s.operations.stores.Payments.Get(ctx, row.Intent.PaymentID)
 		if err != nil || payment.FinancialScope() != row.Scope {

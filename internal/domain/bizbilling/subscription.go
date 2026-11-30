@@ -9,6 +9,7 @@ import (
 type SubscriptionStatus string
 
 const (
+	SubscriptionStatusCreating              SubscriptionStatus = "creating"
 	SubscriptionStatusAwaitingAuthorization SubscriptionStatus = "awaiting_authorization"
 	SubscriptionStatusActive                SubscriptionStatus = "active"
 	SubscriptionStatusPaused                SubscriptionStatus = "paused"
@@ -22,7 +23,8 @@ const (
 
 // BizSubscription represents a customer's subscription to a plan.
 type BizSubscription struct {
-	LegacyRecoveryIDs []string `json:"legacy_payment_recoveries,omitempty"`
+	LegacyCreation    *LegacySubscriptionCreation `json:"legacy_creation,omitempty"`
+	LegacyRecoveryIDs []string                    `json:"legacy_payment_recoveries,omitempty"`
 
 	InitialPriceSnapshot    *SubscriptionPriceSnapshot `json:"initial_price_snapshot,omitempty"`
 	NativeTransitionID      string                     `json:"native_transition_id,omitempty"`

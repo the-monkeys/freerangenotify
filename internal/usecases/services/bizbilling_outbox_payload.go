@@ -55,6 +55,10 @@ func (s *BizOutboxService) preparePayload(ctx context.Context, row *bizbilling.N
 		if invoice.IssuedSnapshot != nil {
 			data["company_name"] = invoice.IssuedSnapshot.Issuer.Name
 		}
+		if row.Sequence == 0 && row.Intent.TemplateID == "biz_invoice_issued" {
+			// The keyed legacy creation already persisted its single link.
+			data["payment_link"] = invoice.PaymentLink
+		}
 		if row.Sequence != 0 && row.SensitivePayload == nil && s.portal != nil && s.portal.portalBaseURL != "" {
 			// Require usable encryption before minting a bearer URL. Only this
 			// encrypted envelope retains it for an admission retry.

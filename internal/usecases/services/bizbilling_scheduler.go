@@ -234,6 +234,9 @@ func (s *BizBillingScheduler) processOverdueInvoices(ctx context.Context) {
 				return
 			}
 			after = inv.ID
+			if err := s.lifecycleSvc.requireLegacyInvoiceCreation(ctx, inv); err != nil {
+				continue
+			}
 			// 1. Mark overdue.
 			if inv.Status != bizbilling.InvoiceStatusOverdue {
 				updated, err := s.lifecycleSvc.MarkOverdue(ctx, inv)

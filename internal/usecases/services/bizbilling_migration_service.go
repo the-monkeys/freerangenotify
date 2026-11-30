@@ -228,6 +228,9 @@ func (s *BizMigrationService) inventory(ctx context.Context, appID, currency str
 			if err = json.Unmarshal(source.Source, &sub); err != nil {
 				return nil, nil, err
 			}
+			if sub.CreationPending() {
+				issue(source, "subscription_creation_pending")
+			}
 			if sub.EffectiveCollectionMode() != bizbilling.CollectionInvoice || sub.GatewaySubscriptionID != "" || sub.AuthorizationEffectID != "" || sub.Quantity < 1 {
 				issue(source, "subscription_collection_needs_review")
 			}

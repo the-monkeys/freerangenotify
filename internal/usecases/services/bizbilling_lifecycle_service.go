@@ -78,6 +78,9 @@ func (s *BizLifecycleService) getOwnedSubscription(ctx context.Context, appID, i
 	if err := guardFinancialRead(ctx, s.gate, s.operations, sub.FinancialScope(), sub.LastSequence); err != nil {
 		return nil, err
 	}
+	if sub.CreationPending() {
+		return nil, bizbilling.ErrReconciliationRequired
+	}
 	return sub, nil
 }
 
@@ -87,6 +90,9 @@ func (s *BizLifecycleService) getOwnedInvoice(ctx context.Context, appID, id str
 		return nil, errors.NotFound("invoice", id)
 	}
 	if err := guardFinancialRead(ctx, s.gate, s.operations, inv.FinancialScope(), inv.LastSequence); err != nil {
+		return nil, err
+	}
+	if err := s.requireLegacyInvoiceCreation(ctx, inv); err != nil {
 		return nil, err
 	}
 	if s.operations != nil {
@@ -103,6 +109,9 @@ func (s *BizLifecycleService) updateOwnedInvoice(ctx context.Context, appID, id 
 	err := s.repo.UpdateInvoice(ctx, id, func(inv *bizbilling.BizInvoice) error {
 		if inv.AppID != appID {
 			return errors.NotFound("invoice", id)
+		}
+		if err := s.requireLegacyInvoiceCreation(ctx, inv); err != nil {
+			return err
 		}
 		if err := updateFn(inv); err != nil {
 			return err
@@ -122,6 +131,9 @@ func (s *BizLifecycleService) updateOwnedSubscription(ctx context.Context, appID
 	err := s.repo.UpdateSubscription(ctx, id, func(sub *bizbilling.BizSubscription) error {
 		if sub.AppID != appID {
 			return errors.NotFound("subscription", id)
+		}
+		if sub.CreationPending() {
+			return bizbilling.ErrReconciliationRequired
 		}
 		if err := updateFn(sub); err != nil {
 			return err
@@ -149,6 +161,28 @@ func (s *BizLifecycleService) customerState(ctx context.Context, userID string) 
 // CreateSubscription creates a subscription and, unless trialing, generates
 // and issues its first invoice (plan charge + setup fee + addons).
 func (s *BizLifecycleService) CreateSubscription(ctx context.Context, appID string, req *bizbilling.CreateSubscriptionRequest) (*bizbilling.BizSubscription, error) {
+	if req == nil {
+		return nil, errors.BadRequest("subscription request is required")
+	}
+	// Do not normalize the caller's payload: the same object may be retried.
+	copy := *req
+	req = &copy
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
+	var legacyID, legacyHash string
+	if bizOperationKey(ctx) != "" {
+		var err error
+		legacyID, legacyHash, err = legacySubscriptionIdentity(ctx, appID, req)
+		if err != nil {
+			return nil, err
+		}
+		if sub, found, err := s.findLegacySubscriptionCreation(ctx, appID, legacyID, legacyHash); found || err != nil {
+			return sub, err
+		}
+	}
 	if sub, handled, err := s.trySubscriptionCreate(ctx, appID, req); handled || err != nil {
 		return sub, err
 	}
@@ -158,11 +192,6 @@ func (s *BizLifecycleService) CreateSubscription(ctx context.Context, appID stri
 	if req.CollectionMode != "" && req.CollectionMode != bizbilling.CollectionInvoice || req.AutomaticCycles != 0 || req.GatewayMode != "" {
 		return nil, errors.Conflict("Automatic collection requires the reviewed billing lifecycle; existing invoice subscriptions remain available")
 	}
-	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
-	if mutationErr != nil {
-		return nil, mutationErr
-	}
-	defer releaseBizMutation(s.logger, finishMutation)
 	if req.UserID == "" || req.PlanID == "" {
 		return nil, errors.BadRequest("user_id and plan_id are required")
 	}
@@ -211,6 +240,9 @@ func (s *BizLifecycleService) CreateSubscription(ctx context.Context, appID stri
 		sub.CurrentPeriodEnd = bizbilling.NextPeriodEnd(trialEnd, plan.BillingCycle, plan.CycleDays)
 	}
 
+	if legacyID != "" {
+		return s.createLegacySubscription(ctx, legacyID, legacyHash, sub, plan)
+	}
 	if err := s.repo.CreateSubscription(ctx, sub); err != nil {
 		return nil, err
 	}
@@ -711,6 +743,15 @@ func (s *BizLifecycleService) prepareLegacyInvoice(ctx context.Context, appID, u
 // generateSubscriptionInvoice builds and (optionally) issues the invoice for
 // a subscription period: plan charge, setup fee on first invoice, and addons.
 func (s *BizLifecycleService) generateSubscriptionInvoice(ctx context.Context, sub *bizbilling.BizSubscription, plan *bizbilling.Plan, first bool) (*bizbilling.BizInvoice, error) {
+	items := s.subscriptionInvoiceItems(ctx, sub, plan, first)
+	inv, err := s.buildInvoice(ctx, sub.AppID, sub.UserID, sub.ID, bizbilling.InvoiceTypeRecurring, items, plan.Currency, "")
+	if err != nil {
+		return nil, err
+	}
+	return s.IssueInvoice(ctx, sub.AppID, inv.ID)
+}
+
+func (s *BizLifecycleService) subscriptionInvoiceItems(ctx context.Context, sub *bizbilling.BizSubscription, plan *bizbilling.Plan, first bool) []bizbilling.InvoiceLineItem {
 	qty := sub.Quantity
 	if qty <= 0 {
 		qty = 1
@@ -746,11 +787,7 @@ func (s *BizLifecycleService) generateSubscriptionInvoice(ctx context.Context, s
 		})
 	}
 
-	inv, err := s.buildInvoice(ctx, sub.AppID, sub.UserID, sub.ID, bizbilling.InvoiceTypeRecurring, items, plan.Currency, "")
-	if err != nil {
-		return nil, err
-	}
-	return s.IssueInvoice(ctx, sub.AppID, inv.ID)
+	return items
 }
 
 // CreateOneTimeInvoice creates an ad-hoc draft invoice.
