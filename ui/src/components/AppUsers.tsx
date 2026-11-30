@@ -66,6 +66,8 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
     const [deleteLoading, setDeleteLoading] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [uploadingCSV, setUploadingCSV] = useState(false);
+    const [savingUser, setSavingUser] = useState(false);
+    const subscriberSaveInFlight = useRef(false);
     const [importProgress, setImportProgress] = useState('');
 
     const {
@@ -108,6 +110,9 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
 
     const handleUpdateUser = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (subscriberSaveInFlight.current) return;
+        subscriberSaveInFlight.current = true;
+        setSavingUser(true);
         try {
             if (editingUser) {
                 // Update
@@ -152,6 +157,9 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
         } catch (error) {
             console.error('Failed to save user:', error);
             toast.error(extractErrorMessage(error, 'Failed to save user'));
+        } finally {
+            subscriberSaveInFlight.current = false;
+            setSavingUser(false);
         }
     };
 
@@ -285,13 +293,14 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                             variant="outline"
                             size="sm"
                             onClick={() => fileInputRef.current?.click()}
-                            disabled={uploadingCSV}
+                            disabled={uploadingCSV || savingUser}
                         >
                             <Upload className="h-4 w-4 mr-1" />
                             {uploadingCSV ? 'Importing...' : 'Import CSV'}
                         </Button>
                         <Button
                             size="sm"
+                            disabled={savingUser}
                             onClick={() => {
                                 setShowAddForm(!showAddForm);
                                 if (!showAddForm) {
@@ -331,7 +340,8 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                     showSearchIcon
                 />
                 {showAddForm && (
-                    <form onSubmit={handleUpdateUser} className="mb-8 bg-muted p-6 rounded border border-border space-y-4">
+                    <form onSubmit={handleUpdateUser} aria-busy={savingUser} className="mb-8 bg-muted p-6 rounded border border-border">
+                        <fieldset disabled={savingUser} className="space-y-4">
                         <h4 className="text-lg font-semibold mb-4">{editingUser ? 'Edit User' : 'Add New User'}</h4>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div className="space-y-2">
@@ -543,8 +553,9 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                             </div>
                         </div>
                         <div className="flex justify-end mt-6">
-                            <Button type="submit">{editingUser ? 'Update User' : 'Create User'}</Button>
+                            <Button type="submit">{savingUser ? 'Saving...' : editingUser ? 'Update User' : 'Create User'}</Button>
                         </div>
+                        </fieldset>
                     </form>
                 )}
 
@@ -590,6 +601,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                         <TableCell>
                                             <button
                                                 onClick={() => handleEditClick(user)}
+                                                disabled={savingUser}
                                                 aria-label={`Edit subscriber ${user.full_name || user.email || user.user_id}`}
                                                 title="Edit subscriber"
                                                 className="text-foreground hover:underline font-semibold mr-4"
@@ -598,6 +610,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                             </button>
                                             <button
                                                 onClick={() => handleDeleteUser(user)}
+                                                disabled={savingUser}
                                                 aria-label={`Delete subscriber ${user.full_name || user.email || user.user_id}`}
                                                 title="Delete subscriber"
                                                 className="text-red-600 hover:underline font-semibold"
