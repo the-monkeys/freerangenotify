@@ -7,7 +7,7 @@ import type { ApplicationSummary } from '../services/api';
 import { loadBillingApplications } from '../services/billingApplications';
 import {
     Loader2, CreditCard, Activity, CalendarDays, CheckCircle2,
-    Zap, BarChart3, Info
+    Zap, BarChart3, Info, ChevronDown
 } from 'lucide-react';
 import { useRazorpayCheckout } from '../hooks/useRazorpayCheckout';
 import { Button } from '../components/ui/button';
@@ -536,22 +536,25 @@ export default function WorkspaceBilling({ appId }: WorkspaceBillingProps = {}) 
                 <CardContent>
                     <label className="mb-4 flex min-w-0 flex-col gap-2 text-sm sm:flex-row sm:items-center sm:gap-3">
                         <span className="shrink-0 font-medium">Usage for application</span>
-                        <select
-                            aria-label="Usage for application"
-                            className="h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-foreground sm:max-w-sm"
-                            value={scopeAppId || ''}
-                            disabled={!!appId}
-                            onChange={event => setSearchParams(previous => {
-                                const next = new URLSearchParams(previous);
-                                if (event.target.value) next.set('app_id', event.target.value);
-                                else next.delete('app_id');
-                                return next;
-                            })}
-                        >
-                            <option value="">All applications</option>
-                            {scopeAppId && !apps.some(app => app.app_id === scopeAppId) && <option value={scopeAppId}>Selected application ({scopeAppId})</option>}
-                            {apps.map(app => <option key={app.app_id} value={app.app_id}>{app.app_name} ({app.app_id.slice(0, 8)})</option>)}
-                        </select>
+                        <span className="relative block w-full min-w-0 sm:max-w-sm">
+                            <select
+                                aria-label="Usage for application"
+                                className="h-11 w-full min-w-0 appearance-none rounded-lg border border-input bg-background pl-3 pr-10 text-foreground"
+                                value={scopeAppId || ''}
+                                disabled={!!appId}
+                                onChange={event => setSearchParams(previous => {
+                                    const next = new URLSearchParams(previous);
+                                    if (event.target.value) next.set('app_id', event.target.value);
+                                    else next.delete('app_id');
+                                    return next;
+                                })}
+                            >
+                                <option value="">All applications</option>
+                                {scopeAppId && !apps.some(app => app.app_id === scopeAppId) && <option value={scopeAppId}>Selected application ({scopeAppId})</option>}
+                                {apps.map(app => <option key={app.app_id} value={app.app_id}>{app.app_name} ({app.app_id.slice(0, 8)})</option>)}
+                            </select>
+                            <ChevronDown aria-hidden="true" data-testid="billing-usage-chevron" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                        </span>
                     </label>
                     {appsError && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
                         <p>Could not load all applications.</p>

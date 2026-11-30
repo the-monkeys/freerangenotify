@@ -52,6 +52,16 @@ for (const width of [390, 768, 1280]) {
     await account.click();
     await expect(page).toHaveURL(/\/billing$/);
     await expect(page.getByRole('heading', { name: 'Billing & Licensing', exact: true })).toBeVisible();
+    const filter = page.getByLabel('Usage for application', { exact: true });
+    const chevron = page.getByTestId('billing-usage-chevron');
+    const filterBounds = await filter.boundingBox();
+    const arrowBounds = await chevron.boundingBox();
+    expect(filterBounds).not.toBeNull();
+    expect(arrowBounds).not.toBeNull();
+    const inset = filterBounds!.x + filterBounds!.width - arrowBounds!.x - arrowBounds!.width;
+    expect(inset).toBeGreaterThanOrEqual(10);
+    expect(inset).toBeLessThanOrEqual(16);
+    await expect(chevron).toHaveCSS('pointer-events', 'none');
     expect(fixture.writes.filter(write => write.path !== '/admin/sse/token')).toHaveLength(0);
   });
 }

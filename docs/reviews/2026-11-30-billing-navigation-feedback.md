@@ -18,3 +18,7 @@ The original queued entry above is retained as history. This feedback is now imp
 - Local metering remains disabled by the existing runtime setting. No payment, checkout, deletion, account recreation or migration was performed. A temporary local HTTP stall was diagnosed separately; the UI then responded with HTTP 200 and the browser flows completed. No claim of production performance or charged usage is made.
 - Follow-up annotation: inset the application-filter chevron; keep that visual correction in a separate commit. Template refinement and WhatsApp Upcoming feedback remain queued, not implemented here. Prior audit inventory is not closed by this fix.
 - Growth record unchanged: production registrations, active users, paying customers and revenue remain unverified; local demo accounts are excluded. No outreach or production deployment occurred in this work.
+
+### Separate arrow-spacing follow-up
+
+The filter now uses a decorative, non-interactive chevron inset 12px from the right edge, with reserved text padding. The native select and its accessible name are retained. Confirmed absent before the change; measured approximately 11.998px after the change on desktop, 390px mobile and 768px tablet in the visible inbuilt browser. Changing the selected application and returning to All applications still updates the URL correctly. The production build passed. The three responsive CI cases now assert chevron geometry and non-interference with clicks. Screenshot: `output/account-billing-navigation/mobile-filter-arrow.jpg`.
