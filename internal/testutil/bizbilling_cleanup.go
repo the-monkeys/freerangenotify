@@ -24,7 +24,11 @@ func CleanupBizDocuments(t testing.TB, es *elasticsearch.Client, appID string, i
 		}
 	}
 	query, _ := json.Marshal(map[string]any{"query": map[string]any{"term": map[string]string{"app_id": appID}}})
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	deadline, err := bizFixtureCleanupTimeout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	defer cancel()
 	for attempt := 0; attempt < 8; attempt++ {
 		// Projection writes may use refresh=false. Make their latest versions
