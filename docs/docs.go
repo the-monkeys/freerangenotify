@@ -20573,6 +20573,12 @@ const docTemplate = `{
                         "in": "query",
                         "name": "to_date",
                         "type": "string"
+                    },
+                    {
+                        "description": "Literal case-insensitive substring of a template name (max 128 characters)",
+                        "in": "query",
+                        "name": "search",
+                        "type": "string"
                     }
                 ],
                 "produces": [

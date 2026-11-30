@@ -59,3 +59,7 @@ User requested Desktop, Tablet and Mobile preview options, then refined the requ
 Two sizing regressions failed before implementation; all three now pass. Four CI browser cases cover the three outer viewport sizes and non-email compatibility, including responsive CSS, frame containment, unchanged source/sandbox, retained inline/sidebar edits, no extra render/write calls and stable background heading bounds. These are pending CI execution until the pushed run completes.
 
 Actual inbuilt browser: applied synthetic values Aarav Sharma / INV-2026-0085, rendered once, then switched all three icons. Each iframe width matched its requested viewport, rendered source remained identical and the customer variable was retained. Desktop mode captures and phone containment are in `output/template-refinement/email-*.jpg`. These are viewport simulations, not certification of every email-client rendering engine. No email was sent or default saved.
+
+## CI reference correction — 2026-11-30
+
+The first pushed template run (`46337795785`, head `f0bf2a6`) passed all 40 focused Node checks but failed `TestGeneratedSpecifications` and the documentation gate: the additive search annotation had not been regenerated into public API references. Regenerated the existing reference outputs; the semantic diff adds only the optional `search` parameter to template listing. This correction is a separate commit, and a new CI run is required before claiming browser automation passed. No API behavior or backend data changes are part of the reference correction.

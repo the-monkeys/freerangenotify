@@ -15036,6 +15036,11 @@ paths:
                   name: to_date
                   schema:
                     type: string
+                - description: Literal case-insensitive substring of a template name (max 128 characters)
+                  in: query
+                  name: search
+                  schema:
+                    type: string
             responses:
                 "200":
                     content:
