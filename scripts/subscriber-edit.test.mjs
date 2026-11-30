@@ -22,6 +22,13 @@ test('editing a subscriber preserves notification preferences outside the basic 
 test('legacy subscribers retain form defaults and inferred quiet hours',()=>{
   const result=edit({user_id:'legacy-user',email:'local@example.test',preferences:{quiet_hours:{start:'21:00',end:'06:00'}}});
   assert.equal(result.data.preferences.quiet_hours.enabled,true);
-  assert.equal(result.data.preferences.email_enabled,true);
+  assert.equal(result.data.preferences.email_enabled,undefined);
   assert.equal(result.data.timezone,'UTC');assert.equal(result.data.language,'en');
+});
+
+test('basic edits preserve nullable and omitted channel overrides',()=>{
+  const result=edit({user_id:'inherited-user',email:'local@example.test',preferences:{email_enabled:null,push_enabled:false}});
+  assert.equal(result.data.preferences.email_enabled,null);
+  assert.equal(result.data.preferences.push_enabled,false);
+  assert.equal(Object.hasOwn(result.data.preferences,'sms_enabled'),false);
 });

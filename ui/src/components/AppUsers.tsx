@@ -176,9 +176,6 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
             language: user.language || 'en',
             preferences: {
                 ...user.preferences,
-                email_enabled: user.preferences?.email_enabled ?? true,
-                push_enabled: user.preferences?.push_enabled ?? true,
-                sms_enabled: user.preferences?.sms_enabled ?? true,
                 dnd: user.preferences?.dnd ?? false,
                 daily_limit: user.preferences?.daily_limit ?? 0,
                 quiet_hours: {
@@ -442,7 +439,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     <div className="flex items-center space-x-2">
                                         <Checkbox
                                             id="email_enabled"
-                                            checked={formData.preferences?.email_enabled ?? true}
+                                            checked={formData.preferences?.email_enabled ?? 'indeterminate'}
                                             onCheckedChange={(checked) => setFormData({
                                                 ...formData,
                                                 preferences: { ...formData.preferences, email_enabled: !!checked }
@@ -453,7 +450,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     <div className="flex items-center space-x-2">
                                         <Checkbox
                                             id="push_enabled"
-                                            checked={formData.preferences?.push_enabled ?? true}
+                                            checked={formData.preferences?.push_enabled ?? 'indeterminate'}
                                             onCheckedChange={(checked) => setFormData({
                                                 ...formData,
                                                 preferences: { ...formData.preferences, push_enabled: !!checked }
@@ -464,7 +461,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     <div className="flex items-center space-x-2">
                                         <Checkbox
                                             id="sms_enabled"
-                                            checked={formData.preferences?.sms_enabled ?? true}
+                                            checked={formData.preferences?.sms_enabled ?? 'indeterminate'}
                                             onCheckedChange={(checked) => setFormData({
                                                 ...formData,
                                                 preferences: { ...formData.preferences, sms_enabled: !!checked }
@@ -485,6 +482,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     </div>
                                 </div>
 
+                                <p className="text-xs text-muted-foreground">A dash uses your application's default for that channel. Click to set a preference for this subscriber.</p>
                                 <div className="mt-4 border-t border-border pt-4">
                                     <div className="flex items-center space-x-2 mb-2">
                                         <Checkbox
