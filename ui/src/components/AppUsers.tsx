@@ -167,12 +167,14 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
             timezone: user.timezone || getBrowserTimezone(),
             language: user.language || 'en',
             preferences: {
+                ...user.preferences,
                 email_enabled: user.preferences?.email_enabled ?? true,
                 push_enabled: user.preferences?.push_enabled ?? true,
                 sms_enabled: user.preferences?.sms_enabled ?? true,
                 dnd: user.preferences?.dnd ?? false,
                 daily_limit: user.preferences?.daily_limit ?? 0,
                 quiet_hours: {
+                    ...qh,
                     enabled: qh?.enabled ?? !!(qh?.start || qh?.end),
                     start: qh?.start || '',
                     end: qh?.end || '',

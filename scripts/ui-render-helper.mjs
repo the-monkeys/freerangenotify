@@ -37,3 +37,19 @@ export function loadUI(relativeFile, overrides = {}, globals = {}) {
   }
   return load(resolve(root, relativeFile));
 }
+
+// Isolate actual event-handler code while keeping API/state boundaries explicit.
+export function loadUIHandler(relativeFile, handlerName, globals) {
+  const source = ts.createSourceFile(relativeFile, readFileSync(resolve(root, relativeFile), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let handler;
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(source) === handlerName) handler = node.initializer;
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  if (!handler) throw new Error(`Missing UI handler: ${handlerName}`);
+  const module = {exports:{}};
+  const code = ts.transpileModule('module.exports = '+handler.getText(source), {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+  runInNewContext(code, {module, ...globals});
+  return module.exports;
+}
