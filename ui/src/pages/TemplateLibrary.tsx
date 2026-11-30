@@ -5,12 +5,15 @@ import type { Template } from '../types';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Badge } from '../components/ui/badge';
+import { Input } from '../components/ui/input';
 import { Skeleton } from '../components/ui/skeleton';
 import { SlidePanel } from '../components/ui/slide-panel';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { useAppNav } from '../contexts/AppNavContext';
+import { expireApiQueryCache } from '../hooks/use-api-query';
+import { EmailPreviewViewport } from '../components/templates/EmailPreviewViewport';
 import { toast } from 'sonner';
-import { ArrowLeft, Camera, Download, Expand, Loader2, Mail, Mic, MoreVertical, Paperclip, Phone, Smile, Video, Bell, MessageSquare, Globe, Radio, Webhook } from 'lucide-react';
+import { ArrowLeft, Camera, Loader2, Mail, Mic, MoreVertical, Paperclip, Phone, Smile, Video, Bell, MessageSquare, Globe, Radio, Webhook } from 'lucide-react';
 
 const channelMeta: Record<string, { icon: React.ReactNode; label: string }> = {
     email: { icon: <Mail className="h-4 w-4" />, label: 'Email' },
@@ -19,12 +22,6 @@ const channelMeta: Record<string, { icon: React.ReactNode; label: string }> = {
     webhook: { icon: <Webhook className="h-4 w-4" />, label: 'Webhook' },
     in_app: { icon: <Globe className="h-4 w-4" />, label: 'In-App' },
     sse: { icon: <Radio className="h-4 w-4" />, label: 'SSE' },
-};
-
-const categoryColors: Record<string, string> = {
-    transactional: 'bg-sky-500/10 text-sky-700 border-sky-500/20',
-    newsletter: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20',
-    notification: 'bg-amber-500/10 text-amber-700 border-amber-500/20',
 };
 
 const formatCategory = (category: string) =>
@@ -170,138 +167,30 @@ interface TemplateLibraryCardProps {
     template: Template;
     category: string;
     cloning: string | null;
-    defaultRenderData: Record<string, string>;
-    renderedPreview?: string;
-    previewLoading?: boolean;
     onOpenFullscreen: (template: Template) => void;
     onImport: (name: string) => void;
 }
 
-function TemplateLibraryCard({
-    template,
-    category,
-    cloning,
-    defaultRenderData,
-    renderedPreview,
-    previewLoading,
-    onOpenFullscreen,
-    onImport,
-}: TemplateLibraryCardProps) {
-    const channel = channelMeta[template.channel] || { icon: null, label: template.channel };
-    const whatsappMediaUrl = getWhatsAppMediaUrlFromDefaults(defaultRenderData) || getWhatsAppMediaUrl(template);
-    const previewContent = renderedPreview || applyDefaultsToTemplateBody(template.body, defaultRenderData);
-
-    // remove underscores from name, and capitalize first letter of each word for display
+function TemplateLibraryCard({ template, category, cloning, onOpenFullscreen, onImport }: TemplateLibraryCardProps) {
     const templateName = template.name.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
-
-    const containerRef = useRef<HTMLDivElement>(null);
-    const [scale, setScale] = useState(1);
-
-    useEffect(() => {
-        if (!containerRef.current) return;
-        const observer = new ResizeObserver((entries) => {
-            for (let entry of entries) {
-                setScale(Math.min(1, entry.contentRect.width / 600));
-            }
-        });
-        observer.observe(containerRef.current);
-        return () => observer.disconnect();
-    }, []);
-
-    return (
-        <Card className="group flex h-full flex-col overflow-hidden border-border/80 bg-card/70 shadow-sm transition-shadow hover:shadow-md">
-            <CardContent className="flex flex-1 flex-col p-0">
-                <div className="space-y-4 p-4">
-                    <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1 space-y-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <h3 className="truncate text-sm font-semibold tracking-tight">{templateName}</h3>
-                                <Badge variant="outline" className={`text-[10px] leading-none ${categoryColors[category] || ''}`}>
-                                    {formatCategory(category)}
-                                </Badge>
-                            </div>
-                            <p className="line-clamp-2 pr-2 text-xs leading-5 text-muted-foreground">
-                                {template.description || 'Ready-to-use template you can import and adapt.'}
-                            </p>
-                            {template.metadata?.usecase && (
-                                <p className="mt-1.5 line-clamp-2 text-[11px] font-medium leading-relaxed text-blue-600/80 dark:text-blue-400/90">
-                                    <strong className="font-semibold text-blue-700/80 dark:text-blue-300">Best for:</strong> {template.metadata.usecase as string}
-                                </p>
-                            )}
-                        </div>
-                        <div className="flex shrink-0 flex-col items-end gap-1.5">
-                            <div className="flex items-center gap-2">
-                                <Badge variant="outline" className="h-6 gap-1.5 px-2">
-                                    <span className="text-muted-foreground">{channel.icon}</span>
-                                    <span className="text-[11px]">{channel.label}</span>
-                                </Badge>
-                                <Button
-                                    size="icon"
-                                    variant="outline"
-                                    className="h-6 w-6 border-primary/20 bg-primary/5 hover:bg-primary/20 transition-colors"
-                                    title="Import Template"
-                                    disabled={cloning === template.name}
-                                    onClick={() => onImport(template.name)}
-                                >
-                                    {cloning === template.name ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
-                                </Button>
-                            </div>
-                            <Badge variant="outline" className="h-6 px-2 text-[11px]">
-                                {template.variables && template.variables.length > 0
-                                    ? `${template.variables.length} field${template.variables.length === 1 ? '' : 's'}`
-                                    : '0 fields'}
-                            </Badge>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="border-y border-border/70 bg-muted/20 px-4 py-3">
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Preview</p>
-                        <div className="flex items-center gap-1">
-                            <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-6 px-2 text-xs opacity-90 transition-opacity group-hover:opacity-100"
-                                onClick={() => onOpenFullscreen(template)}
-                            >
-                                <Expand className="h-3.5 w-3.5" />
-                                Fullscreen
-                            </Button>
-                        </div>
-                    </div>
-                    {previewLoading ? (
-                        <div className="flex h-56 items-center justify-center rounded-md border border-border bg-background text-muted-foreground">
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                        </div>
-                    ) : template.channel === 'email' ? (
-                        <div ref={containerRef} className="relative w-full overflow-hidden rounded-md border border-border bg-white" style={{ height: `${900 * scale}px` }}>
-                            <div className="absolute top-0 left-0 w-[600px] h-[900px] origin-top-left" style={{ transform: `scale(${scale})` }}>
-                                <iframe
-                                    srcDoc={previewContent}
-                                    className="h-full w-full border-0 pointer-events-none"
-                                    title={`Preview: ${template.name}`}
-                                    sandbox=""
-                                    scrolling="no"
-                                />
-                            </div>
-                        </div>
-                    ) : template.channel === 'whatsapp' ? (
-                        <div className="h-56 overflow-hidden rounded-md border border-border bg-background">
-                            <WhatsAppMobilePreview rendered={previewContent} mediaUrl={whatsappMediaUrl} compact />
-                        </div>
-                    ) : (
-                        <div className="max-h-56 h-56 overflow-auto rounded-md border border-border bg-background p-3">
-                            <pre className="text-xs font-mono whitespace-pre-wrap wrap-break-word text-foreground">{previewContent}</pre>
-                        </div>
-                    )}
-                    <p className="mt-2 text-[11px] text-muted-foreground">
-                        Preview uses default sample values.
-                    </p>
-                </div>
-            </CardContent>
-        </Card>
-    );
+    return <article aria-label={template.name} className="flex flex-col gap-3 border-b border-border py-4 last:border-0 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+                <h3 className="break-words text-sm font-semibold">{templateName}</h3>
+                <Badge variant="outline">{channelMeta[template.channel]?.label || template.channel}</Badge>
+                <Badge variant="outline" className="text-muted-foreground">{formatCategory(category)}</Badge>
+                <span className="text-xs text-muted-foreground">{template.variables?.length || 0} fields</span>
+            </div>
+            <p className="line-clamp-2 text-sm text-muted-foreground">{template.description || 'Ready to import and adapt.'}</p>
+            {typeof template.metadata?.usecase === 'string' && <p className="line-clamp-1 text-xs text-muted-foreground">{template.metadata.usecase}</p>}
+        </div>
+        <div className="flex shrink-0 gap-2">
+            <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => onOpenFullscreen(template)}>Preview</Button>
+            <Button size="sm" className="min-h-11 sm:min-h-8" disabled={cloning !== null} onClick={() => onImport(template.name)}>
+                {cloning === template.name ? <><Loader2 className="size-4 animate-spin" />Importing…</> : 'Import'}
+            </Button>
+        </div>
+    </article>;
 }
 
 const CHANNELS = [
@@ -321,6 +210,10 @@ export default function TemplateLibrary() {
     const [apiKey, setApiKey] = useState('');
     const [templates, setTemplates] = useState<Template[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
+    const [loadAttempt, setLoadAttempt] = useState(0);
+    const [search, setSearch] = useState('');
+    const importInFlight = useRef(false);
     const [cloning, setCloning] = useState<string | null>(null);
     const [fullscreenTemplate, setFullscreenTemplate] = useState<Template | null>(null);
     const [renderedPreviews, setRenderedPreviews] = useState<Record<string, string>>({});
@@ -405,55 +298,52 @@ export default function TemplateLibrary() {
 
     useEffect(() => {
         if (!appId) return;
+        let cancelled = false;
+        setLoading(true);
+        setLoadError(false);
+        setTemplates([]);
         (async () => {
             try {
                 const app = await applicationsAPI.get(appId);
+                if (cancelled) return;
                 setNavAppId(appId);
                 setNavAppName(app.app_name);
                 localStorage.setItem('last_app_name', app.app_name);
                 window.dispatchEvent(new CustomEvent('app-name-updated', { detail: app.app_name }));
                 const key = app.api_key || '';
                 setApiKey(key);
-                if (key) {
-                    const res = await templatesAPI.getLibrary(key);
-                    setTemplates(res.templates || []);
-                }
+                if (!key) throw new Error('Application access unavailable');
+                const res = await templatesAPI.getLibrary(key);
+                if (!cancelled) setTemplates(res.templates || []);
             } catch {
-                toast.error('Failed to load template library');
+                if (!cancelled) setLoadError(true);
             } finally {
-                setLoading(false);
+                if (!cancelled) setLoading(false);
             }
         })();
-    }, [appId]);
+        return () => { cancelled = true; };
+    }, [appId, loadAttempt]);
 
-    useEffect(() => {
-        if (!apiKey || templates.length === 0) return;
-
-        let cancelled = false;
-        const run = async () => {
-            for (const t of templates) {
-                if (cancelled) return;
-                await renderTemplatePreview(t);
-            }
-        };
-
-        run();
-        return () => {
-            cancelled = true;
-        };
-    }, [apiKey, templates]);
+    // Render only the selected template; browsing never renders the entire catalog.
+    const openPreview = (template: Template) => {
+        setFullscreenTemplate(template);
+        void renderTemplatePreview(template);
+    };
 
     const handleImport = async (name: string) => {
-        if (!apiKey) return;
+        if (!apiKey || importInFlight.current) return;
+        importInFlight.current = true;
         setCloning(name);
         try {
             await templatesAPI.cloneFromLibrary(apiKey, name);
+            expireApiQueryCache(`templates-${appId}-`);
             toast.success(`Template "${name}" imported successfully!`);
             navigate(`/apps/${appId}?tab=templates`);
         } catch (error: any) {
             const msg = error?.response?.data?.message || error?.message || 'Import failed';
             toast.error(msg);
         } finally {
+            importInFlight.current = false;
             setCloning(null);
         }
     };
@@ -461,13 +351,13 @@ export default function TemplateLibrary() {
     const getCategory = (t: Template) =>
         (t.metadata?.category as string) || 'notification';
 
-    const [activeChannel, setActiveChannel] = useState<string>('email');
+    const [activeChannel, setActiveChannel] = useState<string>('all');
 
     const channelsWithCounts = useMemo(
         () =>
-            CHANNELS.map((ch) => ({
+            [{ id: 'all', label: 'All', icon: null }, ...CHANNELS].map((ch) => ({
                 ...ch,
-                count: templates.filter((t) => t.channel === ch.id).length,
+                count: ch.id === 'all' ? templates.length : templates.filter((t) => t.channel === ch.id).length,
             })).filter((ch) => ch.count > 0),
         [templates],
     );
@@ -488,13 +378,14 @@ export default function TemplateLibrary() {
             'booking_confirmation': 100,
             'maintenance_notice': 100,
         };
-        const list = templates.filter((t) => t.channel === activeChannel);
+        const query = search.trim().toLowerCase().replace(/_/g, ' ');
+        const list = templates.filter((t) => (activeChannel === 'all' || t.channel === activeChannel) && [t.name, t.description, t.metadata?.usecase, t.metadata?.category].filter(value => typeof value === 'string').some(value => String(value).toLowerCase().replace(/_/g, ' ').includes(query)));
         return list.sort((a, b) => {
             const weightA = orderWeight[a.name] || 0;
             const weightB = orderWeight[b.name] || 0;
             return weightA - weightB;
         });
-    }, [templates, activeChannel]);
+    }, [templates, activeChannel, search]);
 
     const defaultRenderDataByTemplate = useMemo(() => {
         const result: Record<string, Record<string, string>> = {};
@@ -513,85 +404,33 @@ export default function TemplateLibrary() {
 
     return (
         <>
-            <div className="space-y-6">
-                <Card size="sm" className="bg-card/60 shadow-sm">
-                    <CardHeader className="py-4">
-                        <div className="flex items-center gap-3">
-                            <Button variant="outline" size="sm" className='items-center font-medium shadow-sm' onClick={() => navigate(`/apps/${appId}?tab=templates`)}>
-                                <ArrowLeft className="mr-2 h-4 w-4" />
-                                Back to Templates
-                            </Button>
-                            <div>
-                                <CardTitle className="text-xl">Template Library</CardTitle>
-                                <p className="text-sm text-muted-foreground hidden sm:block">
-                                    Browse by channel, preview with data, and import directly to your app.
-                                </p>
-                            </div>
-                        </div>
-                    </CardHeader>
-                </Card>
-
-                {channelsWithCounts.length > 0 && (
-                    <Card className="border-border/70 bg-card/60 shadow-sm">
-                        <CardContent className="p-2">
-                            <Tabs value={activeChannel} onValueChange={setActiveChannel}>
-                                <div className="overflow-x-auto scrollbar-hide">
-                                    <TabsList variant="line" className="h-auto min-w-max gap-1 px-1">
-                                        {channelsWithCounts.map((ch) => (
-                                            <TabsTrigger key={ch.id} value={ch.id} className="gap-2 px-3 py-1.5 text-sm">
-                                                {ch.icon}
-                                                {ch.label}
-                                                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 min-w-4">
-                                                    {ch.count}
-                                                </Badge>
-                                            </TabsTrigger>
-                                        ))}
-                                    </TabsList>
-                                </div>
-                            </Tabs>
-                        </CardContent>
-                    </Card>
-                )}
-
-                <div className="min-w-0">
-
-                        {loading ? (
-                            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                                {Array.from({ length: 4 }).map((_, i) => (
-                                    <Card key={i} className="overflow-hidden border-border/80">
-                                        <CardContent className="space-y-3 p-4">
-                                            <Skeleton className="h-4 w-3/4" />
-                                            <Skeleton className="h-3 w-full" />
-                                            <Skeleton className="h-56 w-full rounded-md" />
-                                        </CardContent>
-                                    </Card>
-                                ))}
-                            </div>
-                        ) : filteredTemplates.length === 0 ? (
-                            <Card className="border-border/80">
-                                <CardContent className="py-14 text-center text-sm text-muted-foreground">
-                                    No {activeChannel} templates available in the library yet.
-                                </CardContent>
-                            </Card>
-                        ) : (
-                            <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-                                {filteredTemplates.map((t) => (
-                                    <TemplateLibraryCard
-                                        key={t.name}
-                                        template={t}
-                                        category={getCategory(t)}
-                                        cloning={cloning}
-                                        defaultRenderData={defaultRenderDataByTemplate[getTemplatePreviewKey(t)] || {}}
-                                        renderedPreview={renderedPreviews[getTemplatePreviewKey(t)]}
-                                        previewLoading={previewLoading[getTemplatePreviewKey(t)]}
-                                        onOpenFullscreen={(template) => setFullscreenTemplate(template)}
-                                        onImport={handleImport}
-                                    />
-                                ))}
-                            </div>
-                        )}
-                </div>
-            </div>
+            <Card>
+                <CardHeader>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div><CardTitle>Template Library</CardTitle><p className="mt-1 text-sm text-muted-foreground">Choose a template to preview or import.</p></div>
+                        <Button variant="outline" size="sm" onClick={() => navigate(`/apps/${appId}?tab=templates`)}><ArrowLeft className="size-4" />Back to Templates</Button>
+                    </div>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                    <label className="block space-y-1 text-sm">
+                        <span>Search library</span>
+                        <Input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search names, descriptions or categories" />
+                    </label>
+                    <Tabs value={activeChannel} onValueChange={setActiveChannel}>
+                        <TabsList aria-label="Library channels" variant="line" className="group-data-horizontal/tabs:h-auto grid w-full grid-cols-3 gap-1 sm:flex sm:flex-wrap sm:justify-start">
+                            {channelsWithCounts.map(ch => <TabsTrigger key={ch.id} value={ch.id} className="min-h-11 gap-1.5 px-2 sm:min-h-8">
+                                {ch.icon}{ch.label}<Badge variant="outline" className="px-1 text-xs">{ch.count}</Badge>
+                            </TabsTrigger>)}
+                        </TabsList>
+                    </Tabs>
+                    {loading ? <div aria-label="Loading library" className="space-y-3">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-16 w-full" />)}</div>
+                        : loadError ? <div role="alert" className="flex flex-wrap items-center gap-3 py-6">Could not load the template library.<Button variant="outline" size="sm" onClick={() => setLoadAttempt(value => value + 1)}>Retry</Button></div>
+                        : <section aria-label="Library templates">
+                            <p className="text-xs text-muted-foreground" aria-live="polite">{filteredTemplates.length} {filteredTemplates.length === 1 ? 'template' : 'templates'}</p>
+                            {filteredTemplates.length === 0 ? <p className="py-8 text-sm text-muted-foreground">No templates match your search and channel.</p> : filteredTemplates.map(t => <TemplateLibraryCard key={t.name} template={t} category={getCategory(t)} cloning={cloning} onOpenFullscreen={openPreview} onImport={handleImport} />)}
+                        </section>}
+                </CardContent>
+            </Card>
 
             <SlidePanel
                 open={!!fullscreenTemplate}
@@ -619,9 +458,8 @@ export default function TemplateLibrary() {
                                     <Loader2 className="h-5 w-5 animate-spin" />
                                 </div>
                             ) : fullscreenTemplate.channel === 'email' ? (
-                                <iframe
-                                    srcDoc={fullscreenRenderedPreview}
-                                    className="h-full min-h-90 w-full rounded-md border-0 bg-white"
+                                <EmailPreviewViewport
+                                    html={fullscreenRenderedPreview}
                                     title={`Fullscreen Preview: ${fullscreenTemplate.name}`}
                                     sandbox=""
                                 />

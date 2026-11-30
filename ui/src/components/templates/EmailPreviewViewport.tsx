@@ -5,7 +5,7 @@ import { EMAIL_PREVIEW_DEVICES, emailPreviewLayout, type EmailPreviewDevice } fr
 
 const icons = { desktop: Monitor, tablet: Tablet, mobile: Smartphone };
 
-export function EmailPreviewViewport({ html }: { html: string }) {
+export function EmailPreviewViewport({ html, sandbox = 'allow-scripts', title = 'Editable Rendered Preview' }: { html: string; sandbox?: '' | 'allow-scripts'; title?: string }) {
   const [device, setDevice] = useState<EmailPreviewDevice>('desktop');
   const [availableWidth, setAvailableWidth] = useState(1);
   const workspace = useRef<HTMLDivElement>(null);
@@ -34,7 +34,7 @@ export function EmailPreviewViewport({ html }: { html: string }) {
     <div ref={workspace} className="min-h-0 min-w-0 flex-1 overflow-auto bg-muted/20 p-3 [scrollbar-gutter:stable]">
       <div data-testid="email-preview-surface" className="relative mx-auto bg-white shadow-sm ring-1 ring-border"
         style={{ width: layout.scaledWidth, height: layout.scaledHeight }}>
-        <iframe srcDoc={html} sandbox="allow-scripts" title="Editable Rendered Preview"
+        <iframe srcDoc={html} sandbox={sandbox} title={title}
           width={layout.width} height={layout.height} className="absolute left-0 top-0 border-0 bg-white"
           style={{ width: layout.width, height: layout.height, transform: `scale(${layout.scale})`, transformOrigin: 'top left' }} />
       </div>
