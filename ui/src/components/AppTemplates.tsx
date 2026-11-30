@@ -572,7 +572,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
     };
 
     const openDiffViewer = (tmpl: Template) => {
-        // Eagerly load versions for the diff viewer
+        // The viewer loads history for this template independently of the History dialog.
         setDiffTemplate(tmpl);
     };
 
@@ -1045,7 +1045,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                         apiKey={apiKey}
                         templateId={diffTemplate.id}
                         templateName={diffTemplate.name}
-                        versions={versions}
+                        appId={appId}
                         open={!!diffTemplate}
                         onOpenChange={(open) => { if (!open) setDiffTemplate(null); }}
                     />

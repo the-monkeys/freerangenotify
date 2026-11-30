@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { templatesAPI } from '../../services/api';
+import { useApiQuery } from '../../hooks/use-api-query';
 import type { TemplateVersion, TemplateDiffResponse, TemplateDiffChange } from '../../types';
 import { extractErrorMessage } from '../../lib/utils';
 import { SlidePanel } from '../ui/slide-panel';
@@ -14,7 +15,7 @@ interface TemplateDiffViewerProps {
     apiKey: string;
     templateId: string;
     templateName: string;
-    versions: TemplateVersion[];
+    appId: string;
     open: boolean;
     onOpenChange: (open: boolean) => void;
 }
@@ -23,7 +24,7 @@ const TemplateDiffViewer: React.FC<TemplateDiffViewerProps> = ({
     apiKey,
     templateId,
     templateName,
-    versions,
+    appId,
     open,
     onOpenChange,
 }) => {
@@ -31,6 +32,13 @@ const TemplateDiffViewer: React.FC<TemplateDiffViewerProps> = ({
     const [toVersion, setToVersion] = useState<string>('');
     const [diff, setDiff] = useState<TemplateDiffResponse | null>(null);
     const [loading, setLoading] = useState(false);
+    const { data: versionData, loading: versionsLoading, error: versionsError, refetch: reloadVersions } = useApiQuery(
+        () => templatesAPI.getVersions(apiKey, appId, templateName),
+        [apiKey, appId, templateName],
+        { enabled: open, staleTime: 0 },
+    );
+    const versions: TemplateVersion[] = Array.isArray(versionData) ? versionData
+        : (versionData as unknown as { templates?: TemplateVersion[] } | null)?.templates || [];
 
     const handleCompare = async () => {
         if (!fromVersion || !toVersion) {
@@ -81,6 +89,12 @@ const TemplateDiffViewer: React.FC<TemplateDiffViewerProps> = ({
             title={`Compare Versions: ${templateName}`}
         >
             <div className="space-y-5 p-1">
+                {versionsLoading && <p role="status" className="text-sm text-muted-foreground">Loading version history...</p>}
+                {versionsError && <div role="alert" className="space-y-2 text-sm">
+                    <p>Could not load version history.</p>
+                    <Button variant="outline" onClick={reloadVersions}>Retry version history</Button>
+                </div>}
+                {!versionsLoading && !versionsError && versions.length < 2 && <p className="text-sm text-muted-foreground">Save at least two versions to compare.</p>}
                 <div className="rounded-lg border border-border/70 bg-muted/30 p-3 text-xs text-muted-foreground">
                     Pick two template versions to compare field-level changes.
                 </div>
@@ -88,9 +102,9 @@ const TemplateDiffViewer: React.FC<TemplateDiffViewerProps> = ({
                 <div className="rounded-xl border border-border bg-background p-3.5 sm:p-4">
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_1fr_auto] sm:items-end">
                         <div className="space-y-1.5">
-                            <Label className="text-xs">From version</Label>
-                            <Select value={fromVersion} onValueChange={setFromVersion}>
-                                <SelectTrigger>
+                            <Label htmlFor="template-diff-from" className="text-xs">From version</Label>
+                            <Select value={fromVersion} onValueChange={setFromVersion} disabled={versionsLoading || !!versionsError}>
+                                <SelectTrigger id="template-diff-from" aria-label="From version">
                                     <SelectValue placeholder="Select version" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -106,9 +120,9 @@ const TemplateDiffViewer: React.FC<TemplateDiffViewerProps> = ({
                             <ArrowRight className="h-4 w-4" />
                         </div>
                         <div className="space-y-1.5">
-                            <Label className="text-xs">To version</Label>
-                            <Select value={toVersion} onValueChange={setToVersion}>
-                                <SelectTrigger>
+                            <Label htmlFor="template-diff-to" className="text-xs">To version</Label>
+                            <Select value={toVersion} onValueChange={setToVersion} disabled={versionsLoading || !!versionsError}>
+                                <SelectTrigger id="template-diff-to" aria-label="To version">
                                     <SelectValue placeholder="Select version" />
                                 </SelectTrigger>
                                 <SelectContent>

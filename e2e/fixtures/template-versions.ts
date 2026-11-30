@@ -26,7 +26,7 @@ export async function templateVersionFixture(page: Page) {
       if (path.endsWith('/active-v8')) active = { ...active, ...route.request().postDataJSON() };
       return route.fulfill({ json: active });
     }
-    if (path.endsWith('/diff')) return route.fulfill({ json: { from_version: 6, to_version: 7, changes: [] } });
+    if (path.endsWith('/diff')) return route.fulfill({ json: { from_version: 6, to_version: 7, changes: [{ field: 'body', from: 'Old source', to: 'New source' }] } });
     return route.fallback();
   });
   return { original, snapshots, updates, versionReads };
