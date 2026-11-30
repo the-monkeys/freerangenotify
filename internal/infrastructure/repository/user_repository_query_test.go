@@ -183,7 +183,7 @@ func TestBuildUserQuery_Search(t *testing.T) {
 
 	searchBool := must[1]["bool"].(map[string]interface{})
 	should := searchBool["should"].([]map[string]interface{})
-	assert.Len(t, should, 5)
+	assert.Len(t, should, 6)
 	assert.Equal(t, 1, searchBool["minimum_should_match"])
 
 	emailWildcard := should[0]["wildcard"].(map[string]interface{})
