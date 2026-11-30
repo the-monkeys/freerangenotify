@@ -1,0 +1,39 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+
+const root = fileURLToPath(new URL('../ui/src/', import.meta.url));
+const require = createRequire(new URL('../ui/package.json', import.meta.url));
+const ts = require('typescript');
+export const React = require('react');
+export const { renderToStaticMarkup } = require('react-dom/server');
+export const { MemoryRouter } = require('react-router-dom');
+
+// Render real local components; callers may replace only unavailable context boundaries.
+export function loadUI(relativeFile, overrides = {}) {
+  const cache = new Map();
+  function load(file) {
+    if (cache.has(file)) return cache.get(file).exports;
+    const module = { exports: {} };
+    cache.set(file, module);
+    const localRequire = name => {
+      if (Object.hasOwn(overrides, name)) return overrides[name];
+      if (!name.startsWith('.') && !name.startsWith('@/')) return require(name);
+      let target = name.startsWith('@/') ? resolve(root, name.slice(2)) : resolve(dirname(file), name);
+      if (!extname(target)) {
+        try { readFileSync(target + '.tsx'); target += '.tsx'; }
+        catch (error) { if (error.code !== 'ENOENT') throw error; target += '.ts'; }
+      }
+      return load(target);
+    };
+    const compiled = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: {
+      module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
+      target: ts.ScriptTarget.ES2022, esModuleInterop: true,
+    } }).outputText;
+    runInNewContext(compiled, { module, exports: module.exports, require: localRequire, setTimeout, clearTimeout });
+    return module.exports;
+  }
+  return load(resolve(root, relativeFile));
+}
