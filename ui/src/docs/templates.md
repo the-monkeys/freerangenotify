@@ -54,6 +54,8 @@ HTTP 200; relevant response fields:
 
 Existing email templates open in the HTML source editor, preserving custom markup and placeholders. New email templates still open in the block builder. Editing source retains declared variables and adds newly detected placeholders. While a save is pending, the form is locked against repeated submission; a failed save keeps your edits for retry. Updating source and saving a version remain separate actions.
 
+Email Preview provides monitor, tablet and phone icons for 1024px, 768px and 390px viewports. Hover identifies each control; the selected icon stays highlighted. Switching size retains the rendered content and sample variables. These simulate responsive viewport widths; individual email-client rendering engines may differ.
+
 <!-- api-example:update-template:request -->
 ```json
 {

@@ -6,6 +6,7 @@ import { Label } from '../ui/label';
 import { Separator } from '../ui/separator';
 import { Camera, Mic, MoreVertical, Paperclip, Phone, Smile, Video } from 'lucide-react';
 import type { Template } from '../../types';
+import { EmailPreviewViewport } from './EmailPreviewViewport';
 
 interface EditablePreviewPanelProps {
     slidePreview: { templateId: string; templateName: string; channel: string } | null;
@@ -295,7 +296,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
             {slidePreview ? (
                 <div className="flex flex-col h-full -m-5">
                     {/* Compact toolbar */}
-                    <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border bg-muted/30 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-border bg-muted/30 shrink-0">
                         {!hasVariables && (
                             <p className="text-xs text-muted-foreground flex-1">
                                 Click any <span className="text-blue-500 font-medium">highlighted</span> text in the preview to edit it directly.
@@ -304,9 +305,12 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                         {hasVariables && (
                             <button
                                 onClick={() => setShowVariables((v) => !v)}
-                                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors flex-1 text-left"
+                                aria-label={showVariables ? 'Hide Variables' : 'Show Variables'}
+                                aria-expanded={showVariables}
+                                className="flex min-h-11 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors flex-1 text-left sm:min-h-7"
                             >
                                 <span
+                                    aria-hidden="true"
                                     className={`inline-block transition-transform duration-200 ${showVariables ? 'rotate-0' : '-rotate-90'}`}
                                 >
                                     ▾
@@ -316,7 +320,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                         )}
                         <Button
                             size="sm"
-                            className="text-xs h-7"
+                            className="min-h-11 text-xs sm:min-h-7 sm:h-7"
                             onClick={() => onRenderPreview(slidePreview.templateId)}
                             disabled={!!currentPreview?.loading}
                         >
@@ -326,7 +330,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                             <Button
                                 size="sm"
                                 variant="outline"
-                                className="text-xs h-7"
+                                className="min-h-11 text-xs sm:min-h-7 sm:h-7"
                                 onClick={() => onSaveDefaults(currentTemplate)}
                                 disabled={!!savingDefaults[currentTemplate.id]}
                             >
@@ -337,7 +341,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                             <Button
                                 size="sm"
                                 variant="ghost"
-                                className="text-xs h-7 text-muted-foreground"
+                                className="min-h-11 text-xs text-muted-foreground sm:min-h-7 sm:h-7"
                                 onClick={() => onResetDefaults(currentTemplate)}
                                 disabled={!!savingDefaults[currentTemplate.id]}
                             >
@@ -347,11 +351,11 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                     </div>
 
                     {/* Body: optional variables sidebar + preview */}
-                    <div className="flex flex-1 min-h-0 overflow-hidden">
+                    <div className="flex flex-1 min-h-0 flex-col overflow-hidden sm:flex-row">
                         {/* Variables sidebar */}
                         {hasVariables && showVariables && (
                             <>
-                                <div className="w-72 shrink-0 flex flex-col overflow-y-auto border-r border-border bg-muted/10">
+                                <div className="max-h-[40%] w-full shrink-0 flex flex-col overflow-y-auto border-b border-border bg-muted/10 sm:max-h-none sm:w-72 sm:border-b-0 sm:border-r">
                                     <div className="px-4 py-3 shrink-0">
                                         <p className="text-xs font-semibold text-foreground uppercase tracking-wide">Variables</p>
                                         <p className="text-xs text-muted-foreground mt-0.5">
@@ -365,19 +369,20 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                                             const value = parsedVariables[varName] ?? '';
                                             return (
                                                 <div key={varName} className="flex flex-col gap-1.5">
-                                                    <Label className="text-xs font-medium text-foreground capitalize">
+                                                    <Label htmlFor={`preview-${slidePreview.templateId}-${varName}`} className="text-xs font-medium text-foreground capitalize">
                                                         {varName.replace(/_/g, ' ')}
                                                     </Label>
                                                     {type === 'image' ? (
                                                         <div className="flex flex-col gap-1">
                                                             <Input
+                                                                id={`preview-${slidePreview.templateId}-${varName}`}
                                                                 type="url"
                                                                 value={value}
                                                                 onChange={(e) =>
                                                                     onVariableEdit(slidePreview.templateId, varName, e.target.value)
                                                                 }
                                                                 placeholder="https://..."
-                                                                className="h-7 text-xs"
+                                                                className="min-h-11 text-base sm:min-h-7 sm:h-7 sm:text-xs"
                                                             />
                                                             {value && (
                                                                 <img
@@ -392,22 +397,24 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                                                         </div>
                                                     ) : type === 'url' ? (
                                                         <Input
+                                                            id={`preview-${slidePreview.templateId}-${varName}`}
                                                             type="url"
                                                             value={value}
                                                             onChange={(e) =>
                                                                 onVariableEdit(slidePreview.templateId, varName, e.target.value)
                                                             }
                                                             placeholder="https://..."
-                                                            className="h-7 text-xs"
+                                                            className="min-h-11 text-base sm:min-h-7 sm:h-7 sm:text-xs"
                                                         />
                                                     ) : (
                                                         <Input
+                                                            id={`preview-${slidePreview.templateId}-${varName}`}
                                                             value={value}
                                                             onChange={(e) =>
                                                                 onVariableEdit(slidePreview.templateId, varName, e.target.value)
                                                             }
                                                             placeholder={varName}
-                                                            className="h-7 text-xs"
+                                                            className="min-h-11 text-base sm:min-h-7 sm:h-7 sm:text-xs"
                                                         />
                                                     )}
                                                 </div>
@@ -422,12 +429,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                         <div className="flex-1 min-h-0 min-w-0">
                             {currentPreview?.rendered ? (
                                 slidePreview.channel === 'email' ? (
-                                    <iframe
-                                        srcDoc={injectEditableSupport(currentPreview.rendered)}
-                                        sandbox="allow-scripts"
-                                        className="w-full h-full border-0 bg-white"
-                                        title="Editable Rendered Preview"
-                                    />
+                                    <EmailPreviewViewport html={injectEditableSupport(currentPreview.rendered)} />
                                 ) : slidePreview.channel === 'whatsapp' ? (
                                     <WhatsAppMobilePreview rendered={currentPreview.rendered} mediaUrl={whatsappMediaUrl} />
                                 ) : (
