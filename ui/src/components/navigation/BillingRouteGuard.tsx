@@ -15,9 +15,16 @@ export function BillingRouteGuard({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const decision = useRef(true);
   useBlocker(useCallback<BlockerFunction>(({ currentLocation, nextLocation }) => {
-    const allowed = pageIdentity(currentLocation) === pageIdentity(nextLocation) ||
-      window.dispatchEvent(new Event('billing:before-navigate', { cancelable: true })) ||
-      window.confirm('Discard unsaved billing changes?');
+    let allowed = true;
+    if (pageIdentity(currentLocation) !== pageIdentity(nextLocation)) {
+      const billingClean = window.dispatchEvent(new Event('billing:before-navigate', { cancelable: true }));
+      const applicationClean = window.dispatchEvent(new CustomEvent('application:before-navigate', {
+        cancelable: true, detail: { nextPath: nextLocation.pathname },
+      }));
+      allowed = (billingClean && applicationClean) || window.confirm(
+        applicationClean ? 'Discard unsaved billing changes?' : billingClean ? 'Discard unsaved application changes?' : 'Discard unsaved changes?',
+      );
+    }
     decision.current = allowed;
     return !allowed;
   }, []));

@@ -72,6 +72,23 @@ const AppDetailContent: React.FC = () => {
     const [webhookUrl, setWebhookUrl] = useState('');
     const [settings, setSettings] = useState<ApplicationSettings>({});
     const [webhooks, setWebhooks] = useState<Record<string, string>>({});
+    const overviewDirty = !!app && (appName !== app.app_name || description !== (app.description || ''));
+    const overviewDirtyRef = useRef(overviewDirty);
+    overviewDirtyRef.current = overviewDirty;
+
+    useEffect(() => {
+        if (!overviewDirty) return;
+        const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+        const navigate = (event: Event) => {
+            if ((event as CustomEvent<{ nextPath: string }>).detail?.nextPath !== `/apps/${id}`) event.preventDefault();
+        };
+        window.addEventListener('beforeunload', unload);
+        window.addEventListener('application:before-navigate', navigate);
+        return () => {
+            window.removeEventListener('beforeunload', unload);
+            window.removeEventListener('application:before-navigate', navigate);
+        };
+    }, [overviewDirty, id]);
 
     // Fetch webhook endpoints from registered providers
     const fetchWebhookEndpoints = async () => {
@@ -165,9 +182,11 @@ const AppDetailContent: React.FC = () => {
             const appData = await applicationsAPI.get(id);
             if (!alive.current) return;
             setApp(appData);
-            setAppName(appData.app_name);
+            if (!overviewDirtyRef.current) {
+                setAppName(appData.app_name);
+                setDescription(appData.description || '');
+            }
             setNavAppName(appData.app_name);
-            setDescription(appData.description || '');
             setWebhookUrl(appData.webhook_url || '');
             setSettings(appData.settings || {});
             // Fetch webhook endpoints from providers
@@ -309,7 +328,8 @@ const AppDetailContent: React.FC = () => {
                                         />
                                     </div>
 
-                                    <div className="flex justify-end">
+                                    <div className="flex items-center justify-end gap-3">
+                                        {overviewDirty && <p role="status" className="text-xs text-muted-foreground">Unsaved changes</p>}
                                         <Button type="submit" disabled={overviewSaving} className='w-24'>{overviewSaving ? 'Saving...' : 'Save'}</Button>
                                     </div>
                                 </form>

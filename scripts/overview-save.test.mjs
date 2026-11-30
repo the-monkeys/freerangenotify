@@ -29,3 +29,29 @@ test('Overview releases a failed save so the user can retry',async()=>{
   await action.save();await action.save();
   assert.equal(calls,2);assert.deepEqual(action.states,[true,false,true,false]);
 });
+
+test('a dependent settings refresh preserves an unsaved Overview draft',async()=>{
+  const edits=[];let refreshed;
+  const fetch=loadUIHandler('pages/AppDetail.tsx','fetchAppDetails',{
+    alive:{current:true},id:'owned-app',overviewDirty:true,overviewDirtyRef:{current:true},
+    applicationsAPI:{get:async()=>({app_id:'owned-app',app_name:'Server name',description:'Server description',settings:{},api_key:'dashboard:owned-app'})},
+    setApp:value=>refreshed=value,setAppName:value=>edits.push(value),setDescription:value=>edits.push(value),
+    setLoading(){},setNavAppName(){},setWebhookUrl(){},setSettings(){},fetchWebhookEndpoints(){},setStaticHeadersText(){},setEventMappingText(){},
+    localStorage:{setItem(){}},window:{dispatchEvent(){}},CustomEvent:class{},console:{error(){}},
+  });
+  await fetch();assert.equal(refreshed.app_id,'owned-app');assert.deepEqual(edits,[]);
+});
+
+test('a draft started while a settings refresh is pending is preserved',async()=>{
+  const edits=[],dirty={current:false};let release;
+  const response=new Promise(resolve=>release=resolve);
+  const fetch=loadUIHandler('pages/AppDetail.tsx','fetchAppDetails',{
+    alive:{current:true},id:'owned-app',overviewDirty:false,overviewDirtyRef:dirty,
+    applicationsAPI:{get:()=>response},setApp(){},setAppName:value=>edits.push(value),setDescription:value=>edits.push(value),
+    setLoading(){},setNavAppName(){},setWebhookUrl(){},setSettings(){},fetchWebhookEndpoints(){},setStaticHeadersText(){},setEventMappingText(){},
+    localStorage:{setItem(){}},window:{dispatchEvent(){}},CustomEvent:class{},console:{error(){}},
+  });
+  const pending=fetch();dirty.current=true;
+  release({app_id:'owned-app',app_name:'Server name',description:'Server description',settings:{},api_key:'owned'});
+  await pending;assert.deepEqual(edits,[]);
+});
