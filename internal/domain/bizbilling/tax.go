@@ -1,7 +1,7 @@
 package bizbilling
 
 // ComputeInvoiceTotalsChecked is the strict path for journal-backed writers.
-// Existing callers retain the legacy helper's zero/default behavior below.
+// Unspecified defaults retain the legacy 18% behavior; a configured zero is explicit.
 // Failed validation never leaves partially mutated input line items.
 func ComputeInvoiceTotalsChecked(items []InvoiceLineItem, cfg TaxConfig, customerState string, overrides []LineTaxOverride) (InvoiceTotals, error) {
 	var result InvoiceTotals
@@ -9,7 +9,7 @@ func ComputeInvoiceTotalsChecked(items []InvoiceLineItem, cfg TaxConfig, custome
 		return result, ErrInvalidMoney
 	}
 	defaultRate := cfg.DefaultTaxRate
-	if defaultRate == 0 {
+	if defaultRate == 0 && !cfg.DefaultTaxRateSet {
 		defaultRate = 18
 	}
 	if defaultRate < 0 || defaultRate > 100 {
@@ -109,7 +109,7 @@ type InvoiceTotals struct {
 // cfg.BusinessState the tax is split CGST+SGST, otherwise IGST applies.
 func ComputeInvoiceTotals(items []InvoiceLineItem, cfg TaxConfig, customerState string) InvoiceTotals {
 	defaultRate := cfg.DefaultTaxRate
-	if defaultRate == 0 {
+	if defaultRate == 0 && !cfg.DefaultTaxRateSet {
 		defaultRate = 18
 	}
 

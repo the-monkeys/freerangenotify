@@ -49,11 +49,12 @@ type BizConfig struct {
 
 // TaxConfig holds the tax configuration for an app.
 type TaxConfig struct {
-	BusinessGSTIN   string `json:"business_gstin,omitempty"`
-	BusinessState   string `json:"business_state,omitempty"`   // State code for CGST/SGST vs IGST determination
-	DefaultTaxRate  int    `json:"default_tax_rate,omitempty"` // Default: 18
-	TaxInclusive    bool   `json:"tax_inclusive,omitempty"`
-	EInvoiceEnabled bool   `json:"e_invoice_enabled,omitempty"`
+	BusinessGSTIN     string `json:"business_gstin,omitempty"`
+	BusinessState     string `json:"business_state,omitempty"`   // State code for CGST/SGST vs IGST determination
+	DefaultTaxRate    int    `json:"default_tax_rate,omitempty"` // Default: 18
+	DefaultTaxRateSet bool   `json:"-"`                          // Internal presence from the stored config, including an explicit zero.
+	TaxInclusive      bool   `json:"tax_inclusive,omitempty"`
+	EInvoiceEnabled   bool   `json:"e_invoice_enabled,omitempty"`
 }
 
 // DunningConfig holds the dunning (payment recovery) configuration.

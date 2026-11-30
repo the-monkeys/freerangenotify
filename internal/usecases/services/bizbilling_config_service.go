@@ -121,8 +121,20 @@ func (s *BizConfigService) decodeConfig(ctx context.Context, appID string, confi
 // TaxConfig returns the app's typed tax configuration.
 func (s *BizConfigService) TaxConfig(ctx context.Context, appID string) (bizbilling.TaxConfig, error) {
 	var tc bizbilling.TaxConfig
-	err := s.decodeConfig(ctx, appID, bizbilling.ConfigTypeTax, &tc)
-	return tc, err
+	cfg, err := s.GetConfig(ctx, appID, bizbilling.ConfigTypeTax)
+	if err != nil {
+		return tc, err
+	}
+	b, err := json.Marshal(cfg.Data)
+	if err != nil {
+		return tc, err
+	}
+	if err = json.Unmarshal(b, &tc); err != nil {
+		return tc, err
+	}
+	value, present := cfg.Data["default_tax_rate"]
+	tc.DefaultTaxRateSet = present && value != nil
+	return tc, nil
 }
 
 // DunningConfig returns the app's typed dunning configuration.
