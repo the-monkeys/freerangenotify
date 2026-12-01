@@ -1,5 +1,11 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
+## Continuation: Repeat cron format compatibility — 2026-12-02 IST
+
+Quick Send overlap is locally committed in `c0f8adb`; no push. Isolated recurrence RED rejected all seven existing dashboard five-field cron presets, while existing six-field seconds and descriptor controls passed. The parser now accepts optional seconds: standard five-field presets use zero seconds, and prior six-field expressions/descriptors retain their exact next-run behavior. All notification-domain short tests passed (package0.271s); explicit second15, hourly and every-hour expected timestamps pass. Independent review checked the installed cron implementation and found no Important compatibility finding. Evidence: `recurrence-cron-red.log/result` and `recurrence-cron-full-green.log/result/artifact` in the MSG91 workspace.
+
+This is source verification only. Active API/worker remain the healthy b22d43b pair; no running service, existing recurrence, invoice, queue or notification was edited for this fix. Bulk recurrence propagation and total-occurrence limits remain separate pending checks; the live Repeat journey is not accepted. A new isolated worker count-limit regression is prepared and excluded from this parser commit. Production/growth metrics remain unknown, no outreach or production/provider action occurred, and full release acceptance remains incomplete.
+
 ## Continuation: Quick Send overlapping events — 2026-12-02 IST
 
 Schedule validation is locally committed in `f9ad4a0`; no push. Two actual Quick Send handler regressions then reproduced2 API requests instead of1 for overlapping events, including a failed-first-request case. Quick Send now holds a synchronous in-flight ref until its request finishes, releases it on success/failure, retains a failed draft and permits a deliberate subsequent send/retry. The button exposes aria-busy and a44px minimum target. Eight focused Quick regressions and62 related sequential UI tests pass. TypeScript/Vite build passed (25.33s, existing chunk warnings), Notifications asset `AppNotifications-DE3a4ugy.js`. Independent narrow source review found no Important finding. Evidence: `quick-overlap-red.log`, `quick-overlap-green.log`, `quick-overlap-related-green.log`, `quick-overlap-ui-build.log`.

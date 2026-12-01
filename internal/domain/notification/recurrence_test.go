@@ -1,0 +1,37 @@
+package notification
+
+import (
+	"testing"
+	"time"
+)
+
+func TestRecurrenceDashboardCronPresets(t *testing.T) {
+	last := time.Date(2030, time.January, 14, 10, 15, 0, 0, time.UTC)
+	for _, expression := range []string{"0 * * * *", "0 */6 * * *", "0 */12 * * *", "0 9 * * *", "0 9 * * 1", "0 9 1,15 * *", "0 9 1 * *"} {
+		t.Run(expression, func(t *testing.T) {
+			next, err := (&Recurrence{CronExpression: expression}).CalculateNextRun(last)
+			if err != nil || !next.After(last) || next.Second() != 0 {
+				t.Fatalf("dashboard recurrence must produce a future minute-boundary run: next=%v err=%v", next, err)
+			}
+		})
+	}
+}
+
+func TestRecurrenceExistingSecondsAndDescriptors(t *testing.T) {
+	last := time.Date(2030, time.January, 14, 10, 15, 0, 0, time.UTC)
+	for expression, expected := range map[string]time.Time{
+		"15 * * * * *": last.Add(15 * time.Second),
+		"@hourly":      time.Date(2030, time.January, 14, 11, 0, 0, 0, time.UTC),
+		"@every 1h":    last.Add(time.Hour),
+	} {
+		t.Run(expression, func(t *testing.T) {
+			next, err := (&Recurrence{CronExpression: expression}).CalculateNextRun(last)
+			if err != nil || !next.Equal(expected) {
+				t.Fatalf("supported legacy expression rejected: next=%v err=%v", next, err)
+			}
+		})
+	}
+	if _, err := (&Recurrence{CronExpression: "invalid"}).CalculateNextRun(last); err == nil {
+		t.Fatal("invalid cron must remain rejected")
+	}
+}
