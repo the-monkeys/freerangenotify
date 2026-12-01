@@ -36,7 +36,7 @@ type MSG91Provider struct {
 // The transport deliberately has no factory registration/default fallback.
 // It accepts only a resolved request; admission wiring must bind and decrypt it.
 func NewMSG91Provider(cfg MSG91Config, _ *zap.Logger) (Provider, error) {
-	if cfg.AuthKey == "" || strings.IndexFunc(cfg.AuthKey, func(r rune) bool { return r <= ' ' || r == 127 }) >= 0 {
+	if !channelconnection.ValidMSG91AuthKey(cfg.AuthKey) {
 		return nil, fmt.Errorf("MSG91 authkey required")
 	}
 	if cfg.CredentialSource != "system" && cfg.CredentialSource != "byoc" {

@@ -11,6 +11,7 @@ import (
 const DeliveryMetadataKey = "channel_delivery"
 
 type PreparedDelivery struct {
+	MSG91        *MSG91Payload              `json:"-"`
 	Snapshot     *Snapshot                  `json:"snapshot"`
 	PayloadKind  string                     `json:"payload_kind"`
 	Notification *notification.Notification `json:"-"`

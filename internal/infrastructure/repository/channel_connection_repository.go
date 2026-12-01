@@ -85,6 +85,7 @@ func (r *ChannelConnectionRepository) Save(ctx context.Context, c *channelconnec
 	// Provider policy is not searchable. Keep it in the existing unindexed
 	// immutable history to prevent dynamic date inference from breaking drafts.
 	doc.Current.Exotel = nil
+	doc.Current.MSG91 = nil
 	doc.History[strconv.FormatInt(c.Revision, 10)] = *c
 	raw, err := json.Marshal(doc)
 	if err != nil {
@@ -161,6 +162,9 @@ func (r *ChannelConnectionRepository) FindAccount(ctx context.Context, provider,
 }
 
 func hydrateConnectionPolicy(doc *connectionDocument) {
+	if doc.Current.MSG91 == nil {
+		doc.Current.MSG91 = doc.History[strconv.FormatInt(doc.Current.Revision, 10)].MSG91
+	}
 	if doc.Current.Exotel == nil {
 		doc.Current.Exotel = doc.History[strconv.FormatInt(doc.Current.Revision, 10)].Exotel
 	}

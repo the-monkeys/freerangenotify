@@ -132,6 +132,7 @@ func (s *ChannelConnectionService) LegacySnapshot(ctx context.Context, appID, en
 			snap.SenderID = copy.SenderID
 		}
 		snap.Credentials = map[string]string{}
+		snap.MSG91 = copy.MSG91.Clone()
 		for field, value := range copy.Credentials {
 			snap.Credentials[field] = value
 		}
@@ -143,6 +144,7 @@ func (s *ChannelConnectionService) binding(c *channelconnection.Connection, fiel
 }
 func (s *ChannelConnectionService) snapshot(c *channelconnection.Connection) (*channelconnection.Snapshot, error) {
 	snap := &channelconnection.Snapshot{ConnectionID: c.ID, AppID: c.AppID, EnvironmentID: c.EnvironmentID, Channel: c.Channel, Revision: c.Revision, Provider: c.Provider, CredentialSource: c.CredentialSource, AccountID: c.AccountID, SenderID: c.SenderID, Readiness: c.Readiness, Exotel: c.Exotel, Credentials: map[string]string{}}
+	snap.MSG91 = c.MSG91.Clone()
 	if c.CredentialSource == "system" {
 		system := s.System[c.Channel]
 		if c.Provider == "meta" && c.Channel == notification.ChannelWhatsApp {
@@ -246,7 +248,7 @@ func (s *ChannelConnectionService) UpdateConnection(ctx context.Context, id stri
 	if c.Channel == notification.ChannelWhatsApp && c.Provider == "twilio" {
 		c.SenderID = strings.TrimPrefix(c.SenderID, "whatsapp:")
 	}
-	if c.Provider != "meta" && c.Provider != "twilio" && !((c.Provider == "vonage" || c.Provider == "exotel") && c.Channel == notification.ChannelSMS) {
+	if c.Provider != "meta" && c.Provider != "twilio" && !((c.Provider == "vonage" || c.Provider == "exotel" || c.Provider == "msg91") && c.Channel == notification.ChannelSMS) {
 		return nil, fmt.Errorf("unsupported provider")
 	}
 	if c.Provider == "meta" && !patch.Disconnect && s.MetaEnabled != nil && !*s.MetaEnabled {
@@ -263,6 +265,7 @@ func (s *ChannelConnectionService) UpdateConnection(ctx context.Context, id stri
 	}
 	if old.Provider != "" && old.Provider != c.Provider {
 		c.Exotel = nil
+		c.MSG91 = nil
 		credentials = map[string]string{}
 	}
 	if patch.Exotel != nil {
@@ -271,15 +274,38 @@ func (s *ChannelConnectionService) UpdateConnection(ctx context.Context, id stri
 		}
 		c.Exotel = patch.Exotel
 	}
+	if patch.MSG91 != nil {
+		if c.Provider != "msg91" || c.CredentialSource != "byoc" {
+			return nil, fmt.Errorf("MSG91 platform templates and policy are operator managed")
+		}
+		c.MSG91 = patch.MSG91.Clone()
+	}
 	for _, field := range patch.ClearSecrets {
 		delete(credentials, field)
 	}
 	for field, value := range patch.Secrets {
-		if field != "access_token" && field != "auth_token" && field != "app_secret" && !(field == "api_secret" && c.Provider == "vonage") && !((field == "api_key" || field == "api_token") && c.Provider == "exotel") {
+		if field != "access_token" && field != "auth_token" && field != "app_secret" && !(field == "api_secret" && c.Provider == "vonage") && !((field == "api_key" || field == "api_token") && c.Provider == "exotel") && !(field == "authkey" && c.Provider == "msg91") {
 			return nil, fmt.Errorf("unsupported secret field")
 		}
 		if strings.TrimSpace(value) != "" && !strings.HasPrefix(value, "****") {
 			credentials[field] = value
+		}
+	}
+	if c.Provider == "msg91" && !patch.Disconnect {
+		if c.CredentialSource == "system" {
+			system := s.System[c.Channel]
+			if patch.SenderID != nil || patch.AccountID != nil || len(patch.Secrets) != 0 || len(patch.ClearSecrets) != 0 || system == nil || system.Provider != "msg91" || !channelconnection.ValidMSG91AuthKey(system.Credentials["authkey"]) {
+				return nil, fmt.Errorf("MSG91 platform account and sender are operator managed")
+			}
+			c.AccountID, c.SenderID, c.MSG91 = channelconnection.MSG91AccountID(system.Credentials["authkey"]), system.SenderID, system.MSG91.Clone()
+		} else {
+			c.AccountID = channelconnection.MSG91AccountID(credentials["authkey"])
+			if !channelconnection.ValidMSG91AuthKey(credentials["authkey"]) {
+				return nil, fmt.Errorf("MSG91 customer authkey required")
+			}
+		}
+		if c.SenderID == "" || c.MSG91 == nil || c.MSG91.Validate() != nil {
+			return nil, fmt.Errorf("MSG91 sender, registered templates and policy required")
 		}
 	}
 	c.Secrets = map[string]channelconnection.EncryptedSecret{}
@@ -328,6 +354,7 @@ func (s *ChannelConnectionService) LegacyProviderSnapshot(ctx context.Context, a
 		return nil, channelconnection.ErrUnconfigured
 	}
 	snap.Provider = system.Provider
+	snap.MSG91 = system.MSG91.Clone()
 	snap.AccountID = system.AccountID
 	snap.SenderID = system.SenderID
 	snap.Credentials = map[string]string{}

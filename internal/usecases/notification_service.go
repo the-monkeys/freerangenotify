@@ -61,7 +61,7 @@ func (s *NotificationService) SetChannelDispatch(dispatch interface {
 
 func (s *NotificationService) prepareMessaging(ctx context.Context, n *notification.Notification, u *user.User) error {
 	if n.Metadata != nil {
-		for _, key := range []string{channelconnection.DeliveryMetadataKey, "channel_destination", "worker_claim", "worker_claim_until", "channel_quote", "reservation_id", "credits_used", "rate_card_version", "tenant_id", "delivery_attempt_state", "delivery_reservation_id", "channel_content_prepared", "inbox_reply_phone", "inbox_reply_contact", "inbox_reply_text", "inbox_reply_template", "inbox_reply_key"} {
+		for _, key := range []string{channelconnection.DeliveryMetadataKey, "msg91_delivery", "channel_destination", "worker_claim", "worker_claim_until", "channel_quote", "reservation_id", "credits_used", "rate_card_version", "tenant_id", "delivery_attempt_state", "delivery_reservation_id", "channel_content_prepared", "inbox_reply_phone", "inbox_reply_contact", "inbox_reply_text", "inbox_reply_template", "inbox_reply_key"} {
 			delete(n.Metadata, key)
 		}
 	}
@@ -119,7 +119,7 @@ func (s *NotificationService) prepareMessaging(ctx context.Context, n *notificat
 			n.Metadata = map[string]interface{}{}
 		}
 		n.Metadata["channel_content_prepared"] = true
-		_, err := s.channelDelivery.PrepareChannelDelivery(ctx, n, u)
+		_, err := s.channelDelivery.PrepareChannelDelivery(channelconnection.WithMSG91Admission(ctx), n, u)
 		return err
 	}
 	return nil

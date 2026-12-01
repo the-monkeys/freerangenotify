@@ -765,8 +765,12 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 			p.handleCreditBlocked(ctx, notif, e.Error())
 			return
 		}
-		if prepared.Snapshot.Provider == "exotel" {
-			_, units, unitErr := billing.SMSUnits(notif.Content.Body)
+		if prepared.Snapshot.Provider == "exotel" || prepared.Snapshot.Provider == "msg91" {
+			body := notif.Content.Body
+			if prepared.MSG91 != nil {
+				body = prepared.MSG91.Body
+			}
+			_, units, unitErr := billing.SMSUnits(body)
 			if unitErr != nil {
 				p.handleCreditBlocked(ctx, notif, unitErr.Error())
 				return
@@ -899,6 +903,11 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 
 	err = p.sendNotification(ctx, notif, usr)
 	if err != nil {
+		var waiting *services.DeliveryBudgetDeferredError
+		if errors.As(err, &waiting) {
+			p.deferUnsentChannelBudget(ctx, notif, item, reservation, waiting)
+			return
+		}
 		message := annotateNotificationFailure(notif, err, err.Error())
 		accountingCtx, cancelAccounting := notificationAccountingContext(ctx)
 		defer cancelAccounting()
@@ -2088,4 +2097,33 @@ func (p *NotificationProcessor) deferForChannelBudget(ctx context.Context, n *no
 	if e := p.queue.EnqueueScheduled(ctx, *item, resume); e != nil {
 		retainNotificationProcessingItem(ctx)
 	}
+}
+
+// A typed budget deferral is returned before any HTTP provider request. Release
+// its wallet hold and replace the dispatch claim durably before requeueing it.
+func (p *NotificationProcessor) deferUnsentChannelBudget(ctx context.Context, n *notification.Notification, item *queue.NotificationQueueItem, reservation *billing.CreditReservation, waiting *services.DeliveryBudgetDeferredError) {
+	accountingCtx, cancel := notificationAccountingContext(ctx)
+	defer cancel()
+	if reservation != nil {
+		if p.creditService == nil {
+			retainNotificationProcessingItem(ctx)
+			return
+		}
+		if err := p.creditService.RecordReservationDeliveryFailure(accountingCtx, reservation.ID); err != nil {
+			retainNotificationProcessingItem(ctx)
+			p.logger.Error("Unsent budget-wait evidence persistence deferred", zap.Error(err))
+			return
+		}
+		if err := p.creditService.ReleaseOnFailure(accountingCtx, reservation.ID, "sender budget deferred before provider request"); err != nil {
+			retainNotificationProcessingItem(ctx)
+			p.logger.Error("Unsent budget-wait hold release deferred", zap.Error(err))
+			return
+		}
+	}
+	if n.Metadata == nil {
+		n.Metadata = map[string]interface{}{}
+	}
+	n.Metadata["delivery_attempt_state"] = "failed"
+	n.ErrorMessage = ""
+	p.deferForChannelBudget(accountingCtx, n, item, waiting)
 }

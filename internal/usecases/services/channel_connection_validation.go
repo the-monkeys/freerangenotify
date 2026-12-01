@@ -105,6 +105,16 @@ func (v *ConnectionValidator) Validate(ctx context.Context, snap *channelconnect
 		return "disabled", nil, fmt.Errorf("Meta onboarding is disabled")
 	}
 	facts := map[string]string{"account_access": "unknown", "sender_owned": "unknown", "sender_registered": "unknown", "callback_subscription": "unknown", "billing_status": "not_exposed"}
+	if snap.Provider == "msg91" {
+		facts["delivery"] = "not_verified"
+		if snap.Channel != notification.ChannelSMS || !channelconnection.ValidMSG91AuthKey(snap.Credentials["authkey"]) || snap.AccountID != channelconnection.MSG91AccountID(snap.Credentials["authkey"]) || snap.SenderID == "" || snap.MSG91 == nil || snap.MSG91.Validate() != nil {
+			facts["reason"] = "MSG91 credentials, sender, registered template bindings and spend policy are required"
+			return "invalid", facts, nil
+		}
+		facts["configuration"] = "valid"
+		facts["reason"] = "Configuration checked locally; provider account ownership, template approval and live delivery are not verified"
+		return "ready", facts, nil
+	}
 	if snap.AccountID == "" || snap.Provider != "meta" && snap.SenderID == "" {
 		facts["reason"] = "Account and sender are required"
 		return "invalid", facts, nil

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/spf13/viper"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/filestore"
 	"github.com/the-monkeys/freerangenotify/internal/version"
 )
@@ -219,6 +220,7 @@ type QueueConfig struct {
 
 // ProvidersConfig contains external provider configurations
 type ProvidersConfig struct {
+	MSG91  MSG91ProviderConfig `mapstructure:"msg91"`
 	Exotel struct {
 		Enabled bool `mapstructure:"enabled"`
 	} `mapstructure:"exotel"`
@@ -239,6 +241,16 @@ type ProvidersConfig struct {
 	SES          SESProviderConfig          `mapstructure:"ses"`
 	Vonage       VonageProviderConfig       `mapstructure:"vonage"`
 	Teams        TeamsProviderConfig        `mapstructure:"teams"`
+}
+
+// Disabled until the operator supplies registered templates and a spend policy.
+type MSG91ProviderConfig struct {
+	Enabled  bool   `mapstructure:"enabled"`
+	AuthKey  string `mapstructure:"authkey"`
+	SenderID string `mapstructure:"sender_id"`
+	// Raw JSON preserves case-sensitive provider variable names through Viper.
+	TemplatesJSON string                           `mapstructure:"templates_json"`
+	Limits        channelconnection.DeliveryLimits `mapstructure:"limits"`
 }
 
 // SESProviderConfig contains AWS Simple Email Service provider configuration.

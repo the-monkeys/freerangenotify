@@ -63,14 +63,21 @@ end
 return 0`
 
 func (b *ChannelDeliveryBudget) AcquireDeliveryBudget(ctx context.Context, s *channelconnection.Snapshot, units int64) error {
-	if s == nil || s.Provider != "exotel" {
+	if s == nil || s.Provider != "exotel" && s.Provider != "msg91" {
 		return nil
 	}
 	deferError := func(reason string, wait time.Duration) error { return &DeliveryBudgetDeferredError{reason, wait} }
 	if b == nil || b.Redis == nil {
 		return deferError("sender budget store unavailable", time.Minute)
 	}
-	if s.Exotel == nil || s.Exotel.Validate() != nil || units < 1 || units > s.Exotel.Limits.MaxSegments {
+	var l channelconnection.DeliveryLimits
+	valid := false
+	if s.Provider == "exotel" && s.Exotel != nil {
+		l, valid = s.Exotel.Limits, s.Exotel.Validate() == nil
+	} else if s.Provider == "msg91" && s.MSG91 != nil {
+		l, valid = s.MSG91.Limits, s.MSG91.Validate() == nil
+	}
+	if !valid || s.AccountID == "" || s.SenderID == "" || units < 1 || units > l.MaxSegments {
 		return deferError("sender budget policy unavailable", time.Hour)
 	}
 	now := time.Now().UTC()
@@ -83,11 +90,20 @@ func (b *ChannelDeliveryBudget) AcquireDeliveryBudget(ctx context.Context, s *ch
 	}
 	sender := fmt.Sprintf("%x", sha256.Sum256([]byte(s.SenderID)))
 	id := fmt.Sprintf("%x", sha256.Sum256([]byte(s.AppID+"\x00"+identity)))
-	prefix := exotelAccountBudgetPrefix(s)
+	prefix := ""
+	if s.Provider == "exotel" {
+		prefix = exotelAccountBudgetPrefix(s)
+	} else {
+		account := fmt.Sprintf("%x", sha256.Sum256([]byte(s.Provider+"\x00"+s.AccountID)))
+		prefix = "frn:delivery:{" + account + "}:"
+	}
 	day := now.Format("2006-01-02")
 	keys := []string{prefix + "account", prefix + sender + ":minute", prefix + sender + ":" + day, prefix + sender + ":" + day + ":" + id}
+	if s.Provider == "msg91" {
+		// The credential's daily spend is shared even across sender labels.
+		keys[2], keys[3] = prefix+"daily:"+day, prefix+"daily:"+day+":"+id
+	}
 	midnight := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, time.UTC)
-	l := s.Exotel.Limits
 	wait, err := b.Redis.Eval(ctx, deliveryBudgetScript, keys, now.UnixMilli(), units, id, l.MessagesPerMinute, l.UnitsPerMinute, l.DailyUnits, l.DailySpendMinor, l.CostMinorPerUnit, midnight.Sub(now).Milliseconds()+1).Int64()
 	if err != nil {
 		return deferError("sender budget store unavailable", time.Minute)

@@ -23,7 +23,14 @@ type ChannelQuoteService struct {
 
 func ChannelPayloadHash(d *channelconnection.PreparedDelivery) string {
 	var b []byte
-	if d.Snapshot.Channel == notification.ChannelSMS {
+	if d.Snapshot.Provider == "msg91" {
+		raw, err := json.Marshal(d.Notification.Metadata[msg91DeliveryKey])
+		var sealed channelconnection.EncryptedSecret
+		if err != nil || json.Unmarshal(raw, &sealed) != nil || sealed.Version != 1 || sealed.Ciphertext == "" {
+			return ""
+		}
+		b, _ = json.Marshal(sealed)
+	} else if d.Snapshot.Channel == notification.ChannelSMS {
 		text := d.Notification.Content.Body
 		if d.Snapshot.Provider == "vonage" && d.Notification.Content.Title != "" {
 			text = d.Notification.Content.Title + ": " + text
@@ -40,6 +47,9 @@ func (s *ChannelQuoteService) QuoteChannelDelivery(ctx context.Context, d *chann
 		return nil, fmt.Errorf("delivery preparation required")
 	}
 	n, snap := d.Notification, d.Snapshot
+	if ChannelPayloadHash(d) == "" {
+		return nil, fmt.Errorf("invalid admitted channel payload")
+	}
 	if raw, ok := n.Metadata[billing.ChannelQuoteMetadataKey]; ok {
 		b, err := json.Marshal(raw)
 		if err != nil {
@@ -60,6 +70,12 @@ func (s *ChannelQuoteService) QuoteChannelDelivery(ctx context.Context, d *chann
 	q := &billing.ChannelQuote{Connection: safe, DeliveryEnvironment: n.EnvironmentID, PayloadHash: ChannelPayloadHash(d), Channel: string(n.Channel), Units: 1, Category: "unknown", Country: "unknown", PricingModel: "flat", VendorCostStatus: "not_quoted"}
 	if n.Channel == notification.ChannelSMS {
 		body := n.Content.Body
+		if snap.Provider == "msg91" {
+			if d.MSG91 == nil {
+				return nil, fmt.Errorf("private SMS admission required")
+			}
+			body = d.MSG91.Body
+		}
 		if snap.Provider == "vonage" && n.Content.Title != "" {
 			body = n.Content.Title + ": " + body
 		}
@@ -150,6 +166,14 @@ func (s *ChannelQuoteService) QuoteChannelDelivery(ctx context.Context, d *chann
 		q.VendorCurrency = snap.Exotel.Limits.Currency
 		q.VendorCostStatus = "estimated"
 	}
+	if snap.Provider == "msg91" {
+		if snap.MSG91 == nil || snap.MSG91.Validate() != nil {
+			return nil, fmt.Errorf("MSG91 cost policy unavailable")
+		}
+		q.EstimatedVendorCostMinor = snap.MSG91.Limits.CostMinorPerUnit * q.Units
+		q.VendorCurrency = snap.MSG91.Limits.Currency
+		q.VendorCostStatus = "estimated"
+	}
 
 	q.ID = q.Fingerprint()
 	if err := q.Validate(); err != nil {
@@ -174,6 +198,12 @@ func (s *ChannelQuoteService) QuoteExistingReservation(d *channelconnection.Prep
 	q := &billing.ChannelQuote{Connection: safe, DeliveryEnvironment: d.Notification.EnvironmentID, PayloadHash: ChannelPayloadHash(d), Channel: string(d.Notification.Channel), Units: 1, Credits: r.CreditsReserved, RateCardVersion: r.RateCardVersion, PricingModel: "flat", Country: "unknown", Category: "unknown", VendorCostStatus: "not_quoted"}
 	if q.Channel == "sms" {
 		body := d.Notification.Content.Body
+		if safe.Provider == "msg91" {
+			if d.MSG91 == nil {
+				return nil, fmt.Errorf("private SMS admission required")
+			}
+			body = d.MSG91.Body
+		}
 		if safe.Provider == "vonage" && d.Notification.Content.Title != "" {
 			body = d.Notification.Content.Title + ": " + body
 		}

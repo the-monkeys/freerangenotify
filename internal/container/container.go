@@ -288,6 +288,13 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 	if cfg.Providers.Twilio.AccountSID == "" && cfg.Providers.Vonage.Enabled {
 		container.ChannelConnections.System[notification.ChannelSMS] = &channelconnection.Snapshot{Provider: "vonage", AccountID: cfg.Providers.Vonage.APIKey, SenderID: cfg.Providers.Vonage.FromNumber, Credentials: map[string]string{"api_secret": cfg.Providers.Vonage.APISecret}}
 	}
+	if cfg.Providers.MSG91.Enabled {
+		bindings, err := cfg.Providers.MSG91.ConnectionConfig()
+		if err != nil {
+			return nil, err
+		}
+		container.ChannelConnections.System[notification.Channel("msg91_sms")] = &channelconnection.Snapshot{Provider: "msg91", AccountID: channelconnection.MSG91AccountID(cfg.Providers.MSG91.AuthKey), SenderID: cfg.Providers.MSG91.SenderID, MSG91: bindings, Credentials: map[string]string{"authkey": cfg.Providers.MSG91.AuthKey}}
+	}
 	if cfg.Licensing.Enabled {
 		cacheTTL := time.Duration(cfg.Licensing.CacheTTLSeconds) * time.Second
 		grace := time.Duration(cfg.Licensing.GraceWindowSeconds) * time.Second
