@@ -108,7 +108,9 @@ func (r *FileRepository) List(ctx context.Context, appID string, limit, offset i
 		"from": offset,
 		"size": limit,
 	}
-	result, err := r.BaseRepository.Search(ctx, query)
+	// Metadata is indexed lazily by the first upload. A new installation has
+	// no files index yet, which is an empty list rather than a storage failure.
+	result, err := r.BaseRepository.search(ctx, query, true)
 	if err != nil {
 		return nil, 0, fmt.Errorf("file repo: list: %w", err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
@@ -255,6 +256,12 @@ func (r *BaseRepository) DeleteByQuery(ctx context.Context, query map[string]int
 
 // Search performs a search query
 func (r *BaseRepository) Search(ctx context.Context, query map[string]interface{}) (*QueryResult, error) {
+	return r.search(ctx, query, false)
+}
+
+// search optionally treats a missing index as an empty store. Only repositories
+// whose index is created by their first write should opt into that behavior.
+func (r *BaseRepository) search(ctx context.Context, query map[string]interface{}, missingIndexIsEmpty bool) (*QueryResult, error) {
 	data, err := json.Marshal(query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal query: %w", err)
@@ -272,6 +279,22 @@ func (r *BaseRepository) Search(ctx context.Context, query map[string]interface{
 	defer res.Body.Close()
 
 	if res.IsError() {
+		if missingIndexIsEmpty && res.StatusCode == 404 {
+			body, readErr := io.ReadAll(res.Body)
+			if readErr != nil {
+				return nil, fmt.Errorf("failed to read search error: %w", readErr)
+			}
+			var failure struct {
+				Error struct {
+					Type  string `json:"type"`
+					Index string `json:"index"`
+				} `json:"error"`
+			}
+			if json.Unmarshal(body, &failure) == nil && failure.Error.Type == "index_not_found_exception" && failure.Error.Index == r.indexName {
+				return &QueryResult{}, nil
+			}
+			return nil, fmt.Errorf("elasticsearch error: [%s] %s", res.Status(), body)
+		}
 		return nil, fmt.Errorf("elasticsearch error: %s", res.String())
 	}
 
