@@ -1455,6 +1455,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                     channel: payload.channel,
                     priority: payload.priority,
                     template_id: payload.template_id,
+                    scheduled_at: payload.scheduled_at,
                     data: payload.data,
                     metadata: payload.metadata,
                     media_url: payload.media_url,

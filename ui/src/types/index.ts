@@ -491,6 +491,7 @@ export interface BulkNotificationRequest {
     body?: string;
     data?: Record<string, any>;
     template_id?: string;
+    scheduled_at?: string;
     metadata?: Record<string, any>;  // Digest: { digest_key }
     media_url?: string;
 

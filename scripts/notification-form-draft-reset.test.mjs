@@ -66,3 +66,10 @@ test('partial broadcast retains the draft while its outcome needs review',async(
  const state=exercise('broadcast',async()=>({partial:true,sent:1,rejected:1,unknown:0,not_attempted:0,operation_id:'operation-a'}));await state.send();
  assert.equal(state.rich.attachments[0].file_id,'file_recipient_a');
 });
+
+test('bulk send keeps the selected future schedule on the actual API request',async()=>{
+ const state=exercise('bulk');
+ await state.handler({formData:{channel:'email',priority:'normal',template_id:'template-a',scheduled_at:'2030-12-01T09:15:00.000Z'}})({preventDefault(){}});
+ assert.equal(state.requests.length,1);
+ assert.equal(state.requests[0].scheduled_at,'2030-12-01T09:15:00.000Z','bulk recipients must not be sent immediately when the sender selected a future date');
+});
