@@ -193,6 +193,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     const [dataInput, setDataInput] = useState('');
     const [confirmingBroadcast, setConfirmingBroadcast] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [advSending, setAdvSending] = useState(false);
+    const advSendInFlight = useRef(false);
     const [broadcastWorkflowTriggerId, setBroadcastWorkflowTriggerId] = useState('');
     const [broadcastTopicKey, setBroadcastTopicKey] = useState('');
 	const broadcastAttempt = useRef<{ body: string; key: string } | null>(null);
@@ -1204,6 +1206,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
     const handleSendNotification = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (advSendInFlight.current) return;
 
         if (formData.scheduled_at && new Date(formData.scheduled_at) <= new Date()) {
             toast.error('Scheduled time must be in the future.');
@@ -1212,6 +1215,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
         if (checkVerificationAndBlock(formData.channel)) return;
 
+        advSendInFlight.current = true;
+        setAdvSending(true);
         try {
             const customData = parseCustomData(dataInput);
             if (customData === null) {
@@ -1275,7 +1280,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 const sendPromises = targets.map((target) =>
                     notificationsAPI.send(apiKey, { ...payload, webhook_target: target })
                 );
-                await Promise.all(sendPromises);
+                // Keep the submit guard until every launched endpoint finishes,
+                // even when an earlier endpoint has already failed.
+                const outcomes = await Promise.allSettled(sendPromises);
+                const failed = outcomes.find(outcome => outcome.status === 'rejected');
+                if (failed?.status === 'rejected') throw failed.reason;
                 prependOptimisticNotifications(
                     targets.map((target) =>
                         buildOptimisticNotification({
@@ -1351,6 +1360,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             } else {
                 toast.error(msg);
             }
+        } finally {
+            advSendInFlight.current = false;
+            setAdvSending(false);
         }
     };
 
@@ -2424,7 +2436,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         >
                                             Reset
                                         </Button>
-                                        <Button type="submit">{advScheduleEnabled && formData.scheduled_at ? 'Schedule Notification' : 'Send Notification'}</Button>
+                                        <Button type="submit" className="min-h-11" disabled={advSending} aria-busy={advSending}>
+                                            {advSending ? 'Sending...' : advScheduleEnabled && formData.scheduled_at ? 'Schedule Notification' : 'Send Notification'}
+                                        </Button>
                                     </div>
                                 </div>
                             </form>

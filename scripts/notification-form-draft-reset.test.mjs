@@ -26,10 +26,10 @@ function editorChange(state) {
 }
 
 function exercise(mode,send=async()=>({})) {
- const state={rich:{...rich.emptyRichContent(),attachments:[{type:'file',file_id:'file_recipient_a',name:'private-a.txt'}]},epoch:{current:0},requests:[],errors:[]};
+ const state={rich:{...rich.emptyRichContent(),attachments:[{type:'file',file_id:'file_recipient_a',name:'private-a.txt'}]},epoch:{current:0},requests:[],errors:[],inFlight:{current:false},sending:[]};
  const setters=Object.fromEntries(['FormData','DataInput','SelectedUsers','SelectedTargets','AdvDigestRuleId','FormTwilioVars','FormTwilioPreviewOpen','FormMetaVars','FormMetaPreviewOpen','BroadcastWorkflowTriggerId','BroadcastTopicKey','BroadcastDigestRuleId','ShowSendForm','ConfirmingBroadcast','IsSubmitting','BroadcastOutcome'].map(name=>['set'+name,()=>{}]));
  state.handler=(extra={})=>{
-  const globals={...setters,apiKey:'owned-app',formData:{channel:'email',priority:'normal',template_id:'template-a'},selectedUsers:['recipient-a','recipient-b'],selectedTargets:[],formSelectedTemplate:{id:'template-a'},dataInput:'{}',parseCustomData:JSON.parse,checkVerificationAndBlock:()=>false,
+  const globals={...setters,advSendInFlight:state.inFlight,setAdvSending:value=>state.sending.push(value),apiKey:'owned-app',formData:{channel:'email',priority:'normal',template_id:'template-a'},selectedUsers:['recipient-a','recipient-b'],selectedTargets:[],formSelectedTemplate:{id:'template-a'},dataInput:'{}',parseCustomData:JSON.parse,checkVerificationAndBlock:()=>false,
    WEBHOOK_LIKE_CHANNELS:['webhook','discord','slack','teams'],advDigestRuleId:'',digestRules:[],isTwilioSelection:()=>false,isMetaSelection:()=>false,
    advRichContent:state.rich,advRichContentEpoch:state.epoch,emptyRichContent:rich.emptyRichContent,isRichContentEmpty:rich.isRichContentEmpty,richContentToPayload:rich.richContentToPayload,
    setAdvRichContent:value=>state.rich=value,broadcastWorkflowTriggerId:'',broadcastTopicKey:'',broadcastDigestRuleId:'',broadcastAttempt:{current:null},
@@ -72,4 +72,54 @@ test('bulk send keeps the selected future schedule on the actual API request',as
  await state.handler({formData:{channel:'email',priority:'normal',template_id:'template-a',scheduled_at:'2030-12-01T09:15:00.000Z'}})({preventDefault(){}});
  assert.equal(state.requests.length,1);
  assert.equal(state.requests[0].scheduled_at,'2030-12-01T09:15:00.000Z','bulk recipients must not be sent immediately when the sender selected a future date');
+});
+
+for (const [name,extra,expected] of [
+ ['multiple recipients',{},1],
+ ['single recipient',{selectedUsers:['recipient-a']},1],
+ ['webhook endpoints',{formData:{channel:'webhook',priority:'normal',template_id:'template-a'},selectedUsers:[],selectedTargets:['endpoint-a','endpoint-b']},2],
+]) {
+ test(`bulk form ignores overlapping submissions for ${name}`,async()=>{
+  let release;const pending=new Promise(resolve=>release=resolve);
+  const state=exercise('bulk',()=>pending);
+  const first=state.handler(extra)({preventDefault(){}});
+  const second=state.handler(extra)({preventDefault(){}});
+  try {
+   assert.equal(state.requests.length,expected,'an overlapping event must not enqueue another operation');
+   assert.equal(state.inFlight.current,true);assert.deepEqual(state.sending,[true]);
+  } finally {release({});await Promise.all([first,second]);}
+  assert.equal(state.inFlight.current,false);assert.deepEqual(state.sending,[true,false]);
+ });
+}
+
+test('bulk form releases a failed submission and retains its draft for correction',async()=>{
+ const state=exercise('bulk',async()=>{throw new Error('controlled failure');});
+ await state.send();assert.equal(state.inFlight.current,false);assert.deepEqual(state.sending,[true,false]);
+ assert.equal(state.rich.attachments[0].file_id,'file_recipient_a');
+ await state.send();assert.equal(state.requests.length,2);assert.deepEqual(state.sending,[true,false,true,false]);
+});
+
+test('bulk form validation releases the submit guard without sending',async()=>{
+ const state=exercise('bulk');
+ await state.handler({selectedUsers:[],formData:{channel:'email',priority:'normal'}})({preventDefault(){}});
+ assert.equal(state.requests.length,0);assert.equal(state.inFlight.current,false);assert.deepEqual(state.sending,[true,false]);
+ await state.send();assert.equal(state.requests.length,1);
+});
+
+test('webhook fan-out stays busy until every launched endpoint settles after a failure',async()=>{
+ let release;const pending=new Promise(resolve=>release=resolve);
+ let calls=0;
+ const state=exercise('bulk',()=>++calls===1?Promise.reject(new Error('endpoint-a unavailable')):pending);
+ const extra={formData:{channel:'webhook',priority:'normal',template_id:'template-a'},selectedUsers:[],selectedTargets:['endpoint-a','endpoint-b']};
+ const first=state.handler(extra)({preventDefault(){}});
+ await new Promise(setImmediate);
+ let second;
+ try {
+  assert.equal(state.inFlight.current,true,'the second endpoint is still active');
+  second=state.handler(extra)({preventDefault(){}});
+  assert.equal(state.requests.length,2,'an early endpoint failure must not allow another fan-out while a sibling is pending');
+  assert.deepEqual(state.errors,[]);
+ } finally {release({});await Promise.all([first,second]);}
+ assert.equal(state.inFlight.current,false);assert.deepEqual(state.errors,['endpoint-a unavailable']);
+ assert.equal(state.rich.attachments[0].file_id,'file_recipient_a');
 });
