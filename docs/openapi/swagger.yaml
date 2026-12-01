@@ -13016,6 +13016,17 @@ paths:
                 - notifications
         post:
             description: Send a notification to a user
+            parameters:
+                - description: 'Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint'
+                  in: header
+                  name: Idempotency-Key
+                  schema:
+                    type: string
+                - description: Alias; if both headers are supplied their values must match
+                  in: header
+                  name: X-Idempotency-Key
+                  schema:
+                    type: string
             requestBody:
                 content:
                     application/json:
@@ -13038,6 +13049,13 @@ paths:
                                 additionalProperties: true
                                 type: object
                     description: Bad Request
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                additionalProperties: true
+                                type: object
+                    description: Key conflict or pending outcome; reconcile before retrying
                 "500":
                     content:
                         application/json:
@@ -13045,6 +13063,13 @@ paths:
                                 additionalProperties: true
                                 type: object
                     description: Internal Server Error
+                "503":
+                    content:
+                        application/json:
+                            schema:
+                                additionalProperties: true
+                                type: object
+                    description: Idempotency storage or receipt unavailable
             security:
                 - ApiKeyAuth: []
                 - BearerAuth: []
@@ -13365,6 +13390,17 @@ paths:
                 - notifications
         post:
             description: Send multiple distinct notifications
+            parameters:
+                - description: 'Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint'
+                  in: header
+                  name: Idempotency-Key
+                  schema:
+                    type: string
+                - description: Alias; if both headers are supplied their values must match
+                  in: header
+                  name: X-Idempotency-Key
+                  schema:
+                    type: string
             requestBody:
                 content:
                     application/json:
@@ -13387,6 +13423,13 @@ paths:
                                 additionalProperties: true
                                 type: object
                     description: Bad Request
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                additionalProperties: true
+                                type: object
+                    description: Key conflict or pending outcome; reconcile before retrying
                 "500":
                     content:
                         application/json:
@@ -13394,6 +13437,13 @@ paths:
                                 additionalProperties: true
                                 type: object
                     description: Internal Server Error
+                "503":
+                    content:
+                        application/json:
+                            schema:
+                                additionalProperties: true
+                                type: object
+                    description: Idempotency storage or receipt unavailable
             security:
                 - ApiKeyAuth: []
                 - BearerAuth: []
@@ -13413,6 +13463,17 @@ paths:
     /v1/notifications/broadcast:
         post:
             description: Send a notification to all users of an application
+            parameters:
+                - description: 'Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint'
+                  in: header
+                  name: Idempotency-Key
+                  schema:
+                    type: string
+                - description: Alias; if both headers are supplied their values must match
+                  in: header
+                  name: X-Idempotency-Key
+                  schema:
+                    type: string
             requestBody:
                 content:
                     application/json:
@@ -13435,6 +13496,13 @@ paths:
                                 additionalProperties: true
                                 type: object
                     description: Bad Request
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                additionalProperties: true
+                                type: object
+                    description: Key conflict or pending outcome; reconcile before retrying
                 "500":
                     content:
                         application/json:
@@ -13442,6 +13510,13 @@ paths:
                                 additionalProperties: true
                                 type: object
                     description: Internal Server Error
+                "503":
+                    content:
+                        application/json:
+                            schema:
+                                additionalProperties: true
+                                type: object
+                    description: Idempotency storage or receipt unavailable
             security:
                 - ApiKeyAuth: []
                 - BearerAuth: []
@@ -13461,6 +13536,17 @@ paths:
     /v1/notifications/bulk:
         post:
             description: Send notifications to multiple users
+            parameters:
+                - description: 'Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint'
+                  in: header
+                  name: Idempotency-Key
+                  schema:
+                    type: string
+                - description: Alias; if both headers are supplied their values must match
+                  in: header
+                  name: X-Idempotency-Key
+                  schema:
+                    type: string
             requestBody:
                 content:
                     application/json:
@@ -13483,6 +13569,13 @@ paths:
                                 additionalProperties: true
                                 type: object
                     description: Bad Request
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                additionalProperties: true
+                                type: object
+                    description: Key conflict or pending outcome; reconcile before retrying
                 "500":
                     content:
                         application/json:
@@ -13490,6 +13583,13 @@ paths:
                                 additionalProperties: true
                                 type: object
                     description: Internal Server Error
+                "503":
+                    content:
+                        application/json:
+                            schema:
+                                additionalProperties: true
+                                type: object
+                    description: Idempotency storage or receipt unavailable
             security:
                 - ApiKeyAuth: []
                 - BearerAuth: []
@@ -14809,6 +14909,17 @@ paths:
     /v1/quick-send:
         post:
             description: Send a notification using a simplified one-step payload (auto-creates user if needed)
+            parameters:
+                - description: 'Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint'
+                  in: header
+                  name: Idempotency-Key
+                  schema:
+                    type: string
+                - description: Alias; if both headers are supplied their values must match
+                  in: header
+                  name: X-Idempotency-Key
+                  schema:
+                    type: string
             requestBody:
                 content:
                     application/json:
@@ -14839,6 +14950,13 @@ paths:
                                 additionalProperties: true
                                 type: object
                     description: Unauthorized
+                "409":
+                    content:
+                        application/json:
+                            schema:
+                                additionalProperties: true
+                                type: object
+                    description: Key conflict or pending outcome; reconcile before retrying
                 "500":
                     content:
                         application/json:
@@ -14846,6 +14964,13 @@ paths:
                                 additionalProperties: true
                                 type: object
                     description: Internal Server Error
+                "503":
+                    content:
+                        application/json:
+                            schema:
+                                additionalProperties: true
+                                type: object
+                    description: Idempotency storage or receipt unavailable
             security:
                 - ApiKeyAuth: []
                 - BearerAuth: []

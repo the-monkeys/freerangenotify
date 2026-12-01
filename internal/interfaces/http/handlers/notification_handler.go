@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -73,27 +72,20 @@ func (h *NotificationHandler) resolveUserID(c *fiber.Ctx, appID, identifier stri
 // @Tags notifications
 // @Accept json
 // @Produce json
+// @Param Idempotency-Key header string false "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint"
+// @Param X-Idempotency-Key header string false "Alias; if both headers are supplied their values must match"
 // @Param request body dto.SendNotificationRequest true "Send notification request"
 // @Success 202 {object} dto.NotificationResponse
 // @Failure 400 {object} map[string]interface{}
+// @Failure 409 {object} map[string]interface{} "Key conflict or pending outcome; reconcile before retrying"
+// @Failure 503 {object} map[string]interface{} "Idempotency storage or receipt unavailable"
 // @Failure 500 {object} map[string]interface{}
 // @Security ApiKeyAuth
 // @Security BearerAuth
 // @Router /v1/notifications [post]
-func (h *NotificationHandler) Send(c *fiber.Ctx) error {
+func (h *NotificationHandler) Send(c *fiber.Ctx) (returnedErr error) {
 	// Get app ID from context (set by API key middleware)
 	appID := c.Locals("app_id").(string)
-
-	// Idempotency: return cached response if key present and we've seen it before
-	if h.idemp != nil {
-		key := idempotency.GetIdempotencyKey(c)
-		if key != "" {
-			cached, err := h.idemp.Get(c.Context(), appID, key)
-			if err == nil && cached != nil {
-				return c.Status(cached.Status).Send(cached.Body)
-			}
-		}
-	}
 
 	var req dto.SendNotificationRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -115,6 +107,14 @@ func (h *NotificationHandler) Send(c *fiber.Ctx) error {
 	sendReq := req.ToSendRequest(appID)
 	if envID, ok := c.Locals("environment_id").(string); ok {
 		sendReq.EnvironmentID = envID
+	}
+
+	operation, handled, err := beginNotificationOperation(c, h.idemp, appID, "send", sendReq, h.logger)
+	if handled {
+		return err
+	}
+	if operation != nil {
+		defer operation.finish(c, &returnedErr)
 	}
 
 	// Send notification
@@ -184,26 +184,19 @@ func (h *NotificationHandler) Send(c *fiber.Ctx) error {
 // @Tags notifications
 // @Accept json
 // @Produce json
+// @Param Idempotency-Key header string false "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint"
+// @Param X-Idempotency-Key header string false "Alias; if both headers are supplied their values must match"
 // @Param request body dto.BulkSendNotificationRequest true "Bulk send request"
 // @Success 202 {object} dto.BulkSendResponse
 // @Failure 400 {object} map[string]interface{}
+// @Failure 409 {object} map[string]interface{} "Key conflict or pending outcome; reconcile before retrying"
+// @Failure 503 {object} map[string]interface{} "Idempotency storage or receipt unavailable"
 // @Failure 500 {object} map[string]interface{}
 // @Security ApiKeyAuth
 // @Security BearerAuth
 // @Router /v1/notifications/bulk [post]
-func (h *NotificationHandler) SendBulk(c *fiber.Ctx) error {
+func (h *NotificationHandler) SendBulk(c *fiber.Ctx) (returnedErr error) {
 	appID := c.Locals("app_id").(string)
-
-	// Idempotency
-	if h.idemp != nil {
-		key := idempotency.GetIdempotencyKey(c)
-		if key != "" {
-			cached, err := h.idemp.Get(c.Context(), appID, key)
-			if err == nil && cached != nil {
-				return c.Status(cached.Status).Send(cached.Body)
-			}
-		}
-	}
 
 	var req dto.BulkSendNotificationRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -216,6 +209,14 @@ func (h *NotificationHandler) SendBulk(c *fiber.Ctx) error {
 	bulkReq := req.ToBulkSendRequest(appID)
 	if envID, ok := c.Locals("environment_id").(string); ok {
 		bulkReq.EnvironmentID = envID
+	}
+
+	operation, handled, err := beginNotificationOperation(c, h.idemp, appID, "sendbulk", bulkReq, h.logger)
+	if handled {
+		return err
+	}
+	if operation != nil {
+		defer operation.finish(c, &returnedErr)
 	}
 
 	// Send bulk notifications
@@ -276,14 +277,6 @@ func (h *NotificationHandler) SendBulk(c *fiber.Ctx) error {
 		Items: items,
 	}
 
-	if h.idemp != nil {
-		key := idempotency.GetIdempotencyKey(c)
-		if key != "" {
-			bodyBytes, _ := json.Marshal(response)
-			_ = h.idemp.Set(c.Context(), appID, key, fiber.StatusAccepted, bodyBytes)
-		}
-	}
-
 	return c.Status(fiber.StatusAccepted).JSON(response)
 }
 
@@ -293,14 +286,18 @@ func (h *NotificationHandler) SendBulk(c *fiber.Ctx) error {
 // @Tags notifications
 // @Accept json
 // @Produce json
+// @Param Idempotency-Key header string false "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint"
+// @Param X-Idempotency-Key header string false "Alias; if both headers are supplied their values must match"
 // @Param request body dto.BatchSendNotificationRequest true "Batch send request"
 // @Success 202 {object} dto.BulkSendResponse
 // @Failure 400 {object} map[string]interface{}
+// @Failure 409 {object} map[string]interface{} "Key conflict or pending outcome; reconcile before retrying"
+// @Failure 503 {object} map[string]interface{} "Idempotency storage or receipt unavailable"
 // @Failure 500 {object} map[string]interface{}
 // @Security ApiKeyAuth
 // @Security BearerAuth
 // @Router /v1/notifications/batch [post]
-func (h *NotificationHandler) SendBatch(c *fiber.Ctx) error {
+func (h *NotificationHandler) SendBatch(c *fiber.Ctx) (returnedErr error) {
 	appID := c.Locals("app_id").(string)
 
 	var req dto.BatchSendNotificationRequest
@@ -316,6 +313,14 @@ func (h *NotificationHandler) SendBatch(c *fiber.Ctx) error {
 		for i := range batchReq {
 			batchReq[i].EnvironmentID = envID
 		}
+	}
+
+	operation, handled, err := beginNotificationOperation(c, h.idemp, appID, "sendbatch", batchReq, h.logger)
+	if handled {
+		return err
+	}
+	if operation != nil {
+		defer operation.finish(c, &returnedErr)
 	}
 
 	// Send batch notifications
@@ -343,14 +348,6 @@ func (h *NotificationHandler) SendBatch(c *fiber.Ctx) error {
 		Items: items,
 	}
 
-	if h.idemp != nil {
-		key := idempotency.GetIdempotencyKey(c)
-		if key != "" {
-			bodyBytes, _ := json.Marshal(response)
-			_ = h.idemp.Set(c.Context(), appID, key, fiber.StatusAccepted, bodyBytes)
-		}
-	}
-
 	return c.Status(fiber.StatusAccepted).JSON(response)
 }
 
@@ -360,26 +357,19 @@ func (h *NotificationHandler) SendBatch(c *fiber.Ctx) error {
 // @Tags notifications
 // @Accept json
 // @Produce json
+// @Param Idempotency-Key header string false "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint"
+// @Param X-Idempotency-Key header string false "Alias; if both headers are supplied their values must match"
 // @Param request body dto.BroadcastNotificationRequest true "Broadcast notification request"
 // @Success 202 {object} dto.BulkSendResponse
 // @Failure 400 {object} map[string]interface{}
+// @Failure 409 {object} map[string]interface{} "Key conflict or pending outcome; reconcile before retrying"
+// @Failure 503 {object} map[string]interface{} "Idempotency storage or receipt unavailable"
 // @Failure 500 {object} map[string]interface{}
 // @Security ApiKeyAuth
 // @Security BearerAuth
 // @Router /v1/notifications/broadcast [post]
-func (h *NotificationHandler) Broadcast(c *fiber.Ctx) error {
+func (h *NotificationHandler) Broadcast(c *fiber.Ctx) (returnedErr error) {
 	appID := c.Locals("app_id").(string)
-	key := idempotency.GetIdempotencyKey(c)
-	// Preserve responses cached by older binaries before adopting operation claims.
-	if h.idemp != nil && key != "" {
-		cached, err := h.idemp.Get(c.Context(), appID, key)
-		if err != nil {
-			return c.Status(503).JSON(fiber.Map{"error": "idempotency store unavailable"})
-		}
-		if cached != nil && cached.RequestHash == "" {
-			return c.Status(cached.Status).Send(cached.Body)
-		}
-	}
 	var req dto.BroadcastNotificationRequest
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
@@ -395,25 +385,18 @@ func (h *NotificationHandler) Broadcast(c *fiber.Ctx) error {
 	if envID == "" {
 		envID = "default"
 	}
-	// Keep the existing app/key namespace visible to older API binaries. The
-	// request fingerprint supplies endpoint/environment conflict detection.
-	operationKey := key
-	requestBytes, _ := json.Marshal(broadcastReq)
-	fingerprint := fmt.Sprintf("%x", sha256.Sum256(requestBytes))
-	operationID := uuid.NewString()
-	if h.idemp != nil && key != "" {
-		operationID = fmt.Sprintf("%x", sha256.Sum256([]byte(appID+":broadcast:"+envID+":"+operationKey)))
-		cached, claimed, err := h.idemp.BeginOperation(c.Context(), appID, operationKey, fingerprint)
-		if err != nil {
-			return c.Status(503).JSON(fiber.Map{"error": "idempotency claim unavailable; broadcast not started"})
-		}
-		if !claimed {
-			if cached.RequestHash != "" && cached.RequestHash != fingerprint {
-				return c.Status(409).JSON(fiber.Map{"error": "idempotency key already used for another broadcast"})
-			}
-			return c.Status(cached.Status).Type("json").Send(cached.Body)
-		}
+	operation, handled, err := beginNotificationOperation(c, h.idemp, appID, "broadcast", broadcastReq, h.logger)
+	if handled {
+		return err
 	}
+	if operation != nil {
+		defer operation.finish(c, &returnedErr)
+	}
+	operationID := uuid.NewString()
+	if operation != nil {
+		operationID = fmt.Sprintf("%x", sha256.Sum256([]byte(appID+":broadcast:"+envID+":"+operation.key)))
+	}
+
 	if broadcastReq.Metadata == nil {
 		broadcastReq.Metadata = make(map[string]interface{})
 	}
@@ -452,14 +435,6 @@ func (h *NotificationHandler) Broadcast(c *fiber.Ctx) error {
 	body, marshalErr := json.Marshal(response)
 	if marshalErr != nil {
 		return c.Status(500).JSON(fiber.Map{"error": "broadcast response unavailable; reconcile operation", "operation_id": operationID})
-	}
-	if h.idemp != nil && key != "" {
-		// Finish using a bounded detached context even when the HTTP client disconnects.
-		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(c.Context()), 5*time.Second)
-		defer cancel()
-		if persistErr := h.idemp.CompleteOperation(persistCtx, appID, operationKey, fingerprint, status, body); persistErr != nil {
-			h.logger.Error("Broadcast receipt incomplete; pending claim blocks replay", zap.String("operation_id", operationID), zap.Error(persistErr))
-		}
 	}
 	return c.Status(status).Type("json").Send(body)
 }

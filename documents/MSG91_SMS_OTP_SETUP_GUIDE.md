@@ -36,6 +36,10 @@ An explicitly selected FreeRange template must exist and belong to the sending a
 
 A timeout can occur after provider acceptance. Unknown outcomes are not permission to send again; inspect the notification receipt before starting another delivery. Configuration, local transport captures, a provider acceptance receipt and actual handset delivery are distinct checks.
 
+For Quick, Single, Bulk, Batch and Broadcast API retries, supply the same `Idempotency-Key` only for an identical request in the same application, environment and endpoint. Keys contain 1–256 ASCII letters, digits, underscores or hyphens. `X-Idempotency-Key` is an alias; both headers must agree when supplied together. Unsupported keys return 400, conflicting or pending requests return 409, and unavailable idempotency storage returns 503 before a keyed send starts. Requests without a key remain independent sends.
+
+Completed response receipts are retained for 24 hours. Incomplete claims after an interruption, server/serialization failure or receipt-write loss do not expire automatically and require reconciliation. Receipts from before the endpoint-aware fingerprint require reconciliation without overwriting their stored contents. Check the existing outcome before choosing a new key; a new key or an expired completed receipt does not provide duplicate protection for an earlier send. This retry contract applies to these notification endpoints; unrelated application-creation idempotency is unchanged.
+
 ## Current acceptance limits
 
 The read-only inspected MSG91 account had no SMS or OTP templates. No key was read, template provisioned or paid message sent. Live acceptance needs designated registered templates, secret configuration, a recipient and paid-send authorization. The source tests use isolated captures; the running local API/worker must match the source before browser save/reload is certified. The full notification matrix remains in progress.

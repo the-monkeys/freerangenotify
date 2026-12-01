@@ -17908,6 +17908,18 @@ const docTemplate = `{
                 "description": "Send a notification to a user",
                 "parameters": [
                     {
+                        "description": "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Alias; if both headers are supplied their values must match",
+                        "in": "header",
+                        "name": "X-Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
                         "description": "Send notification request",
                         "in": "body",
                         "name": "request",
@@ -17934,8 +17946,22 @@ const docTemplate = `{
                             "type": "object"
                         }
                     },
+                    "409": {
+                        "description": "Key conflict or pending outcome; reconcile before retrying",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Idempotency storage or receipt unavailable",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
@@ -18034,6 +18060,18 @@ const docTemplate = `{
                 "description": "Send multiple distinct notifications",
                 "parameters": [
                     {
+                        "description": "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Alias; if both headers are supplied their values must match",
+                        "in": "header",
+                        "name": "X-Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
                         "description": "Batch send request",
                         "in": "body",
                         "name": "request",
@@ -18060,8 +18098,22 @@ const docTemplate = `{
                             "type": "object"
                         }
                     },
+                    "409": {
+                        "description": "Key conflict or pending outcome; reconcile before retrying",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Idempotency storage or receipt unavailable",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
@@ -18106,6 +18158,18 @@ const docTemplate = `{
                 "description": "Send a notification to all users of an application",
                 "parameters": [
                     {
+                        "description": "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Alias; if both headers are supplied their values must match",
+                        "in": "header",
+                        "name": "X-Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
                         "description": "Broadcast notification request",
                         "in": "body",
                         "name": "request",
@@ -18132,8 +18196,22 @@ const docTemplate = `{
                             "type": "object"
                         }
                     },
+                    "409": {
+                        "description": "Key conflict or pending outcome; reconcile before retrying",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Idempotency storage or receipt unavailable",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
@@ -18176,6 +18254,18 @@ const docTemplate = `{
                 "description": "Send notifications to multiple users",
                 "parameters": [
                     {
+                        "description": "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Alias; if both headers are supplied their values must match",
+                        "in": "header",
+                        "name": "X-Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
                         "description": "Bulk send request",
                         "in": "body",
                         "name": "request",
@@ -18202,8 +18292,22 @@ const docTemplate = `{
                             "type": "object"
                         }
                     },
+                    "409": {
+                        "description": "Key conflict or pending outcome; reconcile before retrying",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Idempotency storage or receipt unavailable",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
@@ -20283,6 +20387,18 @@ const docTemplate = `{
                 "description": "Send a notification using a simplified one-step payload (auto-creates user if needed)",
                 "parameters": [
                     {
+                        "description": "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Alias; if both headers are supplied their values must match",
+                        "in": "header",
+                        "name": "X-Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
                         "description": "Quick send request",
                         "in": "body",
                         "name": "body",
@@ -20317,8 +20433,22 @@ const docTemplate = `{
                             "type": "object"
                         }
                     },
+                    "409": {
+                        "description": "Key conflict or pending outcome; reconcile before retrying",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Idempotency storage or receipt unavailable",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
