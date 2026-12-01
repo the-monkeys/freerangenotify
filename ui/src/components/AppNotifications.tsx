@@ -576,7 +576,19 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     const [previewSource, setPreviewSource] = useState<PreviewSource | null>(null);
     const [activePreviews, setActivePreviews] = useState<Record<string, { data: string; rendered: string; loading: boolean }>>({});
     const [advDigestRuleId, setAdvDigestRuleId] = useState<string>('');
-    const [advRichContent, setAdvRichContent] = useState<RichContentData>(emptyRichContent()); const [broadcastDigestRuleId, setBroadcastDigestRuleId] = useState<string>('');
+    const [advRichContent, setAdvRichContent] = useState<RichContentData>(emptyRichContent());
+    const advRichContentEpoch = useRef(0);
+    const advRichContentDraft = advRichContentEpoch.current;
+    const handleAdvRichContentChange = (next: RichContentData) => {
+        if (advRichContentDraft === advRichContentEpoch.current) {
+            setAdvRichContent(next);
+        }
+    };
+    const resetAdvRichContent = () => {
+        advRichContentEpoch.current += 1;
+        setAdvRichContent(emptyRichContent());
+    };
+    const [broadcastDigestRuleId, setBroadcastDigestRuleId] = useState<string>('');
 
     // ── Free-form WhatsApp state ──
     const [quickFreeformBody, setQuickFreeformBody] = useState('');
@@ -1304,6 +1316,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 setBroadcastOutcome('');
             }
 
+            resetAdvRichContent();
             setFormData(createEmptyForm());
             setDataInput('');
             setBroadcastWorkflowTriggerId('');
@@ -1477,6 +1490,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 ]);
             }
 
+            resetAdvRichContent();
             setShowSendForm(false);
             setFormData(createEmptyForm());
             setSelectedUsers([]);
@@ -2683,7 +2697,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                 {/* Rich Content Editor — visible for any channel whose provider can carry attachments / rich blocks. */}
                                 {ATTACHMENT_CAPABLE_CHANNELS.includes(formData.channel) && (
                                     <div className="space-y-3 border-t border-border/50 pt-4 mt-2">
-                                        <RichContentEditor value={advRichContent} onChange={setAdvRichContent} apiKey={apiKey} />
+                                        <RichContentEditor value={advRichContent} onChange={handleAdvRichContentChange} apiKey={apiKey} />
                                     </div>
                                 )}
 
@@ -2717,6 +2731,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             type="button"
                                             variant="outline"
                                             onClick={() => {
+                                                resetAdvRichContent();
                                                 setFormData(createEmptyForm());
                                                 setSelectedUsers([]);
                                                 setSelectedTargets([]);
@@ -3188,7 +3203,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             spread of richContentToPayload(advRichContent) just works. */}
                                         {ATTACHMENT_CAPABLE_CHANNELS.includes(formData.channel) && (
                                             <div className="space-y-3 border-t border-border/50 pt-4 mt-2">
-                                                <RichContentEditor value={advRichContent} onChange={setAdvRichContent} apiKey={apiKey} />
+                                                <RichContentEditor value={advRichContent} onChange={handleAdvRichContentChange} apiKey={apiKey} />
                                             </div>
                                         )}
 
