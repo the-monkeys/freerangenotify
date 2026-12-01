@@ -104,3 +104,9 @@ Reference: [Google Web Vitals](https://web.dev/articles/vitals). The local navig
 Completion means the explicitly listed required cases have evidence and no unresolved blocker in that scope. It does not mean every conceivable device, data combination or production provider was tested. Production registrations/activity/revenue remain unverified and are not inferred from local testing; no growth/outreach action is part of this plan.
 
 **First execution batch:** service/data preflight → local smoke → Overview. Then Subscribers and its template/notification dependencies. This file records the requested plan; the broader test campaign has not been executed yet.
+
+### Notification expansion — user direction, 2026-12-01
+
+Exercise Quick Send, Bulk Send, Broadcast and Batch CSV separately, with every exposed control, validation, preview, scheduling, confirmation, delivery, persisted history and retry/cancellation state. Cross each applicable mode with email, ordinary SMS, in-app, SSE/push and webhook variants according to the actual supported contract. WhatsApp delivery is excluded. Verify keyboard, light/dark, phone/tablet/desktop and breakpoint coverage; record individual blocked or untested cases instead of clearing a channel after one email.
+
+MSG91 must replace Twilio for both ordinary SMS and SMS OTP. User clarified Twilio retirement includes SMS and WhatsApp while retaining existing stored data. The migration design is `docs/superpowers/specs/2026-12-01-msg91-twilio-retirement-design.md`; current source has no MSG91 adapter, so this is missing functionality rather than a passing smoke. Validate sender account phone verification at the backend, including direct API sends. Live MSG91 receipt/handset delivery is blocked until authorized provider fixtures are available. Discord/Slack real-webhook access will be provided later; continue local controlled webhook payload, attachment/action/field/poll/style/generic-preview checks independently.

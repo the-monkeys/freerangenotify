@@ -6,6 +6,12 @@ For reusable content, send `template_id` plus `data`. For direct content, supply
 
 Notifications are delivery records. You cannot edit a delivered email/SMS through generic CRUD. Read/archive actions change the inbox record, cancellation targets work that has not reached a final state, and retry requeues eligible failed work within configured retry limits.
 
+## Browse delivery history
+
+Use the application's key for `GET /v1/notifications/?page=1&page_size=20` and `GET /v1/notifications/{notification_id}`. The list returns `notifications`, `total`, `page` and `page_size`; use the returned total to request further pages. Older empty-list responses can contain `notifications: null`, so clients should handle that as an empty collection. Missing or invalid credentials return 401; an ID belonging to a different application returns 404.
+
+Optional list filters are `status`, `channel`, `from_date` and `to_date`. Date filters apply to creation time. A date-only value such as `2026-12-01` uses UTC; `from_date` includes the start of that day and `to_date` includes its end. A displayed local delivery date can therefore differ from the UTC creation-date filter. Omit a filter to include all values. In the dashboard, Clear Filters also returns to the first page. Filters and row selection do not mark, cancel or archive delivery records.
+
 ## Send direct
 
 Direct send: save `notification_id` as `DIRECT_ID`.

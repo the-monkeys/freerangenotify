@@ -1,0 +1,87 @@
+# MSG91 and Twilio Retirement Implementation Plan
+
+> **For agentic workers:** Use superpowers:executing-plans in the existing session. The user already selected local implementation with one commit per verified fix; no additional execution-method question is needed.
+
+**Goal:** Replace active Twilio SMS/WhatsApp integrations with MSG91 ordinary SMS and SMS OTP, preserving historical data and preventing unverified sender admissions or legacy rerouting.
+
+**Architecture:** Extend the existing connection revisions, admission, provider dispatch and OTP service. Freeze registered-template mappings and encrypt admitted MSG91 payloads for worker use; retain retired Twilio records without runtime Twilio traffic. Keep phone bootstrap separate from customer admission.
+
+**Tech stack:** Go, existing Redis/Elasticsearch, authenticated connection codec, local HTTP contract servers, React/TypeScript, focused Node tests and inbuilt-browser checks.
+
+**Spec:** `docs/superpowers/specs/2026-12-01-msg91-twilio-retirement-design.md`, including Builder-check decisions.
+
+## Global constraints
+
+- Stay on `codex/business-billing-end-to-end`; preserve unrelated dirty changes and all stored data. Local commits as GorillaGigabytes only. No push, PR, CI or production changes.
+- No paid/live SMS, OTP, Twilio or WhatsApp requests. MSG91 account access currently authorizes read-only documentation/configuration inspection, not provisioning or messages.
+- Keep the owned stack's final `core-no-billing-jobs.override.yml` override and business-billing-disabled flags. Do not restart/reset Elasticsearch/Redis or delete volumes. Original invoice preservation failure remains unresolved and visible.
+- Review contract/local tests separately from live provider delivery. Missing templates/credentials are BLOCKED, never PASS. Do not copy secrets into tracked files, results or public errors.
+- One heavy compilation at a time. Host Go runs use cached dependencies (`GOPROXY=off`, `GOMAXPROCS=2`, `-p 1`); use the existing local Linux test setup for race checks when needed.
+
+## Review focus
+
+1. Frozen MSG91 purpose/template/variables must affect the admitted payload digest; config/profile edits cannot redirect an old send. Test in Task 2.
+2. Legacy queued/retried SMS with absent snapshots must not be admitted under a new default provider. Test in Task 4 and worker recovery checks.
+3. A timeout or malformed receipt may follow provider acceptance; never retry it as a deliberate new delivery or leak the query OTP. Test in Tasks 1/3.
+4. An unverified app member and a verified app owner are different identities; bootstrap must still work for an unverified account. Test in Tasks 3/5.
+5. Unsupported SMS OTP length/alphabet must reject before proof replacement and leave email behavior intact. Test in Task 3.
+
+## Task 1: MSG91 transport contract
+
+**Files:** Create `internal/infrastructure/providers/msg91_provider.go` and `msg91_provider_test.go`; create `internal/domain/channelconnection/msg91.go` and `msg91_test.go` for the typed payload/binding validation. Keep the adapter unregistered until admission wiring is verified.
+
+**Interfaces:** Produce `channelconnection.MSG91Payload` (purpose, notification ID, provider template ID, E.164 phone, variable map, canonical rendered body, OTP/expiry when applicable), `providers.MSG91Config` (common Config, AuthKey, bound payload and credential source), and `NewMSG91Provider(MSG91Config, *zap.Logger) (Provider, error)`. No global credentials or mutable per-send overrides.
+
+- [ ] Write `TestMSG91FlowContract` and `TestMSG91OTPContract`: local transport captures HTTPS host/path/method, header-only authkey, Flow template/recipients/variables, OTP supplied code/expiry, canonical phone without `+`, and exactly one request. Assert literal receipts `flow-request-a` and `otp-request-a` from valid success responses.
+- [ ] Write rejection/unknown/redaction tests for absent configuration, invalid phone, reserved recipient variable, 401/403/429, 200 error, 500, malformed/empty/missing-ID success, redirect, timeout and cancellation. Assert no OTP/authkey in errors or logs, and no automatic second request. Test concurrent distinct app credentials.
+- [ ] Run `go test -p 1 ./internal/infrastructure/providers ./internal/domain/channelconnection -run MSG91 -count=1`; expect failures for missing types/implementation.
+- [ ] Implement `Send`, `GetName`, `GetSupportedChannel`, `IsHealthy`, `Close` through the existing Provider interface. Use fixed documented HTTPS endpoints, bounded timeout/body reads, no redirects, sanitized errors and separate ordinary-SMS/OTP receipt parsing.
+- [ ] Re-run focused tests; expect all PASS. Run existing provider/domain tests. Commit only this verified adapter/contract unit.
+
+## Task 2: Immutable connection admission, quotes and budgets
+
+**Files:** Modify `internal/domain/channelconnection/models.go`, `delivery.go`; `internal/config/config.go`; `internal/container/container.go`; `internal/usecases/notification_service.go`; `internal/usecases/services/channel_connection_service.go`, `channel_connection_validation.go`, `channel_dispatch_service.go`, `channel_quote_service.go`, `channel_delivery_budget.go`; create focused MSG91 admission tests alongside these services.
+
+**Interfaces:** Add optional `MSG91 *MSG91ConnectionConfig` to Connection/Patch/Snapshot, with explicit `MSG91TemplateBinding` entries (`purpose`, `frn_template_id`, `template_id`, canonical body and variable names) and `DeliveryLimits`. Add private `PreparedDelivery.MSG91 *MSG91Payload`. Produce server-only `WithMSG91Admission(context.Context)` and codec-backed `SealMSG91Delivery`/`OpenMSG91Delivery` methods; envelope metadata key `msg91_delivery` contains ciphertext only. Add system `Providers.MSG91` configuration, default disabled/unconfigured.
+
+- [ ] Write tests proving missing mapping/credentials/policy reject before persistence/enqueue; customer secrets never borrow platform fields; sealed payload/quote digest bind app/environment/revision/notification/purpose/template/variables/phone. Alter each field independently and assert refusal without provider requests.
+- [ ] Write frozen-revision tests: new default/config/profile edits cannot alter an admitted request; changed phone or body/mapped data fails reconciliation. Concurrent apps retain separate credentials. MSG91 policy actually enforces shared sender/account message/segment/daily spend ceilings atomically.
+- [ ] Run focused tests and observe RED. Implement bindings and validation, encrypted payload preparation, quote digest and canonical SMSUnits use, explicit MSG91 budget branch, and dispatch to Task 1 adapter. Never serialize private payload/code into snapshots, quote responses or logs.
+- [ ] Run focused/service/domain/provider tests plus local Linux race checks for changed concurrency paths; expect PASS. Independently review the security/admission changes. Commit verified changes without enabling live provider traffic.
+
+## Task 3: Customer OTP and account phone verification
+
+**Files:** Modify `internal/usecases/services/otp_service.go`, `otp_delivery.go`, `phone_otp_dispatch.go`, `channel_dispatch_service.go`; add `msg91_otp_dispatch_test.go`; modify OTP/notification DTO response mapping for redaction and add handler tests.
+
+**Interfaces:** Introduce private `WithMSG91OTP(context.Context, code string, expiresAt time.Time)` for trusted OTP-service use. Customer OTP uses the encrypted admitted Task 2 payload. Bootstrap dispatches the dedicated platform OTP binding directly and retains existing internal phone proof/atomic verification contracts. Backend owner verification applies to customer SMS/OTP with either credential source.
+
+- [ ] Test numeric 4–9 SMS codes, reject length 10/alphanumeric before active proof change/enqueue, and retain all existing email OTP cases. Test wrong/expired/replayed code, resend/concurrent admission, unknown acceptance and worker expiry.
+- [ ] Test phone bootstrap without prior verification, missing platform template/credentials, prefix/rate/spend limits and valid/invalid proof. Existing pending proofs remain locally verifiable without migration.
+- [ ] Test owner verification with system/customer credentials and direct HTTP calls. Test no raw new MSG91 code in notification body/data/DTO/logs or URL-bearing errors; private ciphertext opens only in bound worker context.
+- [ ] Observe RED, implement using Tasks 1/2, then run OTP/auth/repository/worker regressions and appropriate race checks; expect PASS. Independently review and commit.
+
+## Task 4: Retire active Twilio integrations
+
+**Files:** `cmd/worker/main.go`, `processor.go`; `internal/container/container.go`; provider registry/manager and Twilio/WhatsApp adapters; HTTP routes and Twilio handlers/DTOs; channel validators/sender resolver/template services; config aliases; `go.mod`/`go.sum`. Keep storage-only legacy model/index/repository fields.
+
+**Interfaces:** Produce a stable retired-provider error with no HTTP call. Remote-only Twilio operations return explicit retired/unavailable responses. Local stored notifications/templates/connections remain readable with masked secrets. Do not reinterpret retired snapshots or absent legacy admissions under MSG91.
+
+- [ ] Add tests for legacy queued/retried/recovered SMS/WhatsApp, snapshot absent/present, old BYOC credentials and remote-only Twilio template operations. Assert zero Twilio/MSG91/Meta requests and no record mutation.
+- [ ] Observe RED. Remove active factory registrations, provider construction, callback/onboarding/template routes and SDK usage; keep only representations needed to decode stored history. Default SMS becomes MSG91 only through verified admission. Remove Twilio dependency once no executable import remains.
+- [ ] Run affected worker/provider/channel/Meta/email regressions and offline preservation comparisons; expect PASS except the already documented original invoice delta. Search remaining Twilio references and classify each as retained historical representation or test/history prose, not runtime integration. Commit.
+
+## Task 5: MSG91 setup UI, consistent owner gate and documentation
+
+**Files:** `ui/src/components/SetupWizard.tsx`, `AppNotifications.tsx`, `VerifyPhoneDialog.tsx`, `whatsapp/ChannelConnections.tsx`; application capability/connection HTTP handlers; `ui/src/services/api.ts`, `ui/src/types/index.ts`; remove active Twilio template page/imports from `ui/src/pages/AppDetail.tsx` and related active forms; update SMS/OTP/provider technical guides and example configuration.
+
+**Interfaces:** Authorized application context exposes owner phone-verification status without contact details. UI uses that status for customer SMS/OTP, not the member's personal status. Connection UI submits MSG91 credentials/template bindings/policy to Task 2 contracts. Historical Twilio data shows retired status without actionable remote controls. WhatsApp remains Upcoming.
+
+- [ ] Write behavior tests for verified owner/unverified member, unverified owner, absent status (fail closed), MSG91 setup validation/save/reload and no Twilio selection/request. Observe RED, implement minimal existing-design UI and guidance, then run focused and full Node tests and production build.
+- [ ] Inbuilt browser: phone/tablet/desktop, keyboard, dark/light, setup fields, error/loading/success, secret masking, phone gate/bootstrap and all supported notification modes. No external send/account write. Commit each independently verified fix.
+
+## Task 6: Contained local integration and handoff
+
+- [ ] Build owned API/worker images from verified source. Retain existing volumes; use the final billing-disabled override and current owned image identities. No other containers/services changed.
+- [ ] Run MSG91 local capture integration for ordinary SMS Quick/Bulk/Broadcast and customer OTP/bootstrap; prove exact recipient/payload/receipt, history/reload, no duplicate side effects, failures/unknown outcomes and original data preservation. Re-run connected email/file acceptance after provider replacement.
+- [ ] Independently review the whole migration, fix important findings with RED→GREEN tests and make local commits. Update campaign results with exact source/runtime/evidence, deferred real provider delivery and incomplete matrix entries.
+- [ ] Live MSG91 acceptance/handset delivery stays BLOCKED until designated registered SMS/OTP templates, secret configuration, recipient and paid-send authorization are available. Reading the logged-in account is not those checks. Continue independent notification/webhook/UI tests without inventing passes.
