@@ -350,9 +350,20 @@ func (r *BaseRepository) search(ctx context.Context, query map[string]interface{
 
 // BulkUpdate updates multiple documents in a single request (partial update)
 func (r *BaseRepository) BulkUpdate(ctx context.Context, documents map[string]interface{}) error {
+	if len(documents) == 0 {
+		return nil
+	}
 	var body strings.Builder
-
-	for id, document := range documents {
+	ids := make([]string, 0, len(documents))
+	for id := range documents {
+		if id == "" {
+			return fmt.Errorf("bulk update document IDs must be nonempty")
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		document := documents[id]
 		// Add update action
 		action := map[string]interface{}{
 			"update": map[string]interface{}{
@@ -368,7 +379,10 @@ func (r *BaseRepository) BulkUpdate(ctx context.Context, documents map[string]in
 		updateDoc := map[string]interface{}{
 			"doc": document,
 		}
-		docData, _ := json.Marshal(updateDoc)
+		docData, err := json.Marshal(updateDoc)
+		if err != nil {
+			return fmt.Errorf("invalid bulk update document")
+		}
 		body.Write(docData)
 		body.WriteString("\n")
 	}
@@ -380,12 +394,40 @@ func (r *BaseRepository) BulkUpdate(ctx context.Context, documents map[string]in
 
 	res, err := req.Do(ctx, r.client)
 	if err != nil {
-		return fmt.Errorf("failed to execute bulk update request: %w", err)
+		return fmt.Errorf("bulk update outcome unknown")
 	}
 	defer res.Body.Close()
 
 	if res.IsError() {
-		return fmt.Errorf("elasticsearch error: %s", res.String())
+		return fmt.Errorf("bulk update request rejected (status %d)", res.StatusCode)
+	}
+	var result struct {
+		Errors *bool `json:"errors"`
+		Items  []map[string]struct {
+			ID     string          `json:"_id"`
+			Status int             `json:"status"`
+			Error  json.RawMessage `json:"error"`
+		} `json:"items"`
+	}
+	decoder := json.NewDecoder(res.Body)
+	if err := decoder.Decode(&result); err != nil {
+		return fmt.Errorf("invalid bulk update response; outcome unknown")
+	}
+	var extra interface{}
+	if decoder.Decode(&extra) != io.EOF || result.Errors == nil || len(result.Items) != len(ids) {
+		return fmt.Errorf("incomplete bulk update response; outcome unknown")
+	}
+	for i, item := range result.Items {
+		write, ok := item["update"]
+		if !ok || len(item) != 1 || write.ID != ids[i] || write.Status == 0 {
+			return fmt.Errorf("invalid bulk update item; outcome unknown")
+		}
+		if write.Status < 200 || write.Status >= 300 || (len(write.Error) > 0 && strings.TrimSpace(string(write.Error)) != "null") {
+			return fmt.Errorf("bulk update row rejected (status %d)", write.Status)
+		}
+	}
+	if *result.Errors {
+		return fmt.Errorf("bulk update contains failed rows")
 	}
 
 	r.logger.Debug("Bulk update completed",
