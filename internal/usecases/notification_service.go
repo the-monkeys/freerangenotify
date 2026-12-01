@@ -580,6 +580,14 @@ func (s *NotificationService) sendBulk(ctx context.Context, req notification.Bul
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	scheduledAt := req.ScheduledAt
+	if req.Recurrence != nil && scheduledAt == nil {
+		next, err := req.Recurrence.CalculateNextRun(time.Now())
+		if err != nil || next.IsZero() {
+			return nil, notification.ErrInvalidRecurrence
+		}
+		scheduledAt = &next
+	}
 	// Validate selected templates for every channel before persistence. Email
 	// rendering happens in the worker, but admission must enforce ownership here.
 	if req.TemplateID != "" {
@@ -723,10 +731,18 @@ func (s *NotificationService) sendBulk(ctx context.Context, req notification.Bul
 			},
 			Category:    req.Category,
 			TemplateID:  req.TemplateID,
-			ScheduledAt: req.ScheduledAt,
+			ScheduledAt: scheduledAt,
 			RetryCount:  0,
 			CreatedAt:   time.Now(),
 			UpdatedAt:   time.Now(),
+		}
+		if req.Recurrence != nil {
+			rule := *req.Recurrence
+			if rule.EndDate != nil {
+				end := *rule.EndDate
+				rule.EndDate = &end
+			}
+			notif.Recurrence = &rule
 		}
 
 		// Promote data.media_url → Content.MediaURL when not set explicitly

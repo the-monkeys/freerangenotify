@@ -1274,6 +1274,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             return;
         }
 
+        if (advRecurrenceEnabled && !formData.recurrence?.cron_expression) {
+            toast.error('Choose a repeat frequency before scheduling.');
+            return;
+        }
+
         if (checkVerificationAndBlock(formData.channel)) return;
 
         advSendInFlight.current = true;
@@ -1369,6 +1374,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                     priority: payload.priority,
                     template_id: payload.template_id,
                     scheduled_at: payload.scheduled_at,
+                    recurrence: payload.recurrence,
                     data: payload.data,
                     metadata: payload.metadata,
                     media_url: payload.media_url,
@@ -2380,7 +2386,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 {advRecurrenceEnabled && (
                                                     <div className="px-3 pb-3 pt-1 space-y-3">
                                                         <div className="space-y-2">
-                                                            <Label className="text-xs text-muted-foreground">Frequency</Label>
+                                                            <Label htmlFor="advRepeatFrequency" className="text-xs text-muted-foreground">Frequency</Label>
                                                             <Select
                                                                 value={advRecurrencePreset}
                                                                 onValueChange={(val) => {
@@ -2397,7 +2403,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                                     }
                                                                 }}
                                                             >
-                                                                <SelectTrigger>
+                                                                <SelectTrigger id="advRepeatFrequency">
                                                                     <SelectValue placeholder="Select frequency" />
                                                                 </SelectTrigger>
                                                                 <SelectContent>

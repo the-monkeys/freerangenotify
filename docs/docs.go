@@ -3049,6 +3049,9 @@ const docTemplate = `{
                     ],
                     "type": "string"
                 },
+                "recurrence": {
+                    "$ref": "#/definitions/dto.RecurrenceRequest"
+                },
                 "scheduled_at": {
                     "type": "string"
                 },
@@ -3457,6 +3460,9 @@ const docTemplate = `{
                 },
                 "read_at": {
                     "type": "string"
+                },
+                "recurrence": {
+                    "$ref": "#/definitions/notification.Recurrence"
                 },
                 "retry_count": {
                     "type": "integer"
@@ -4758,6 +4764,24 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "label": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "notification.Recurrence": {
+            "properties": {
+                "count": {
+                    "description": "Max occurrences",
+                    "type": "integer"
+                },
+                "cron_expression": {
+                    "type": "string"
+                },
+                "current_count": {
+                    "type": "integer"
+                },
+                "end_date": {
                     "type": "string"
                 }
             },

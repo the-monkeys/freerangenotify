@@ -780,6 +780,19 @@ func (r *BulkSendRequest) Validate() error {
 	if r.ScheduledAt != nil && r.ScheduledAt.Before(time.Now()) {
 		return ErrInvalidScheduleTime
 	}
+	if r.Recurrence != nil {
+		rule := r.Recurrence
+		if rule.Count < 0 || rule.CurrentCount < 0 || (rule.Count > 0 && rule.CurrentCount >= rule.Count) {
+			return ErrInvalidRecurrence
+		}
+		next, err := rule.CalculateNextRun(time.Now())
+		if err != nil || (r.ScheduledAt == nil && next.IsZero()) {
+			return ErrInvalidRecurrence
+		}
+		if r.ScheduledAt != nil && rule.EndDate != nil && r.ScheduledAt.After(*rule.EndDate) {
+			return ErrInvalidRecurrence
+		}
+	}
 	if err := ValidateAttachments(r.Attachments); err != nil {
 		return err
 	}

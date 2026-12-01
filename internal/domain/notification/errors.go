@@ -16,6 +16,7 @@ var (
 	ErrCannotRetry           = errors.New("notification cannot be retried")
 	ErrMaxRetriesExceeded    = errors.New("maximum retry attempts exceeded")
 	ErrInvalidScheduleTime   = errors.New("invalid schedule time")
+	ErrInvalidRecurrence     = errors.New("invalid recurrence rule")
 	ErrRateLimitExceeded     = errors.New("user exceeded daily notification limit")
 	ErrDNDEnabled            = errors.New("user has Do Not Disturb enabled")
 	ErrQuietHours            = errors.New("user is in quiet hours, only critical notifications allowed")
@@ -53,6 +54,7 @@ func IsValidationError(err error) bool {
 		errors.Is(err, ErrInvalidPriority) ||
 		errors.Is(err, ErrEmptyContent) ||
 		errors.Is(err, ErrInvalidScheduleTime) ||
+		errors.Is(err, ErrInvalidRecurrence) ||
 		errors.Is(err, ErrInvalidNotificationID) ||
 		errors.Is(err, ErrInvalidStatus) ||
 		errors.Is(err, ErrTemplateRequired) ||

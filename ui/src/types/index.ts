@@ -493,6 +493,7 @@ export interface BulkNotificationRequest {
     data?: Record<string, any>;
     template_id?: string;
     scheduled_at?: string;
+    recurrence?: Recurrence;
     metadata?: Record<string, any>;  // Digest: { digest_key }
     media_url?: string;
 
