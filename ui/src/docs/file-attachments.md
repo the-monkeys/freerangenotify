@@ -8,7 +8,22 @@ curl -sS -X POST "$BASE_URL/files" \
   -F "file=@report.pdf"
 ```
 
-The response contains `file_id`. Save that ID as `FILE_ID`; it is scoped to this application. The upload cap is the operator-configured value, up to the hard 50 MiB maximum. The reverse proxy must also allow that request size. Retention is deployment-wide; expiry makes a file unavailable logically, while storage deletion follows cleanup. Do not assume a per-tenant retention policy.
+The examples use `BASE_URL` including `/v1`. The response contains `file_id`. Save that ID as `FILE_ID`; it is scoped to this application. The upload cap is the operator-configured value, up to the hard 50 MiB maximum. The reverse proxy must also allow that request size. Retention is deployment-wide; expiry makes a file unavailable logically, while storage deletion follows cleanup. Do not assume a per-tenant retention policy.
+
+## List and retrieve files
+
+Use the same application key to list files, newest first:
+
+```bash
+curl -sS "$BASE_URL/files?limit=20&offset=0" \
+  -H "Authorization: Bearer $API_KEY"
+```
+
+The response is `{"files": [], "total": 0}` when the application has no files, including before the installation's first upload. Listing does not create a file or index. `limit` defaults to 50 and is capped at 200; `offset` defaults to 0. Continue with the next offset while more rows remain. The dashboard's name/ID/MIME filter applies to the currently loaded page.
+
+`GET /v1/files/{file_id}` returns metadata, including `size`, `mime_type`, `sha256` and expiry. `GET /v1/files/{file_id}/content` streams the bytes with attachment disposition and `X-Content-Type-Options: nosniff`. Both require the application key; a dashboard session uses its authorized application context. Missing/invalid credentials return 401. Files belonging to another application return 404 for metadata, content and signed-link requests. Expired files are unavailable with 410. Unsupported upload MIME types return 415; oversized uploads return 413. Storage failures remain errors rather than empty-list successes.
+
+Each successful upload creates a new file ID. Repeating an upload is a new object, so clients should avoid blindly retrying an upload whose outcome is unknown. Store the returned ID and verify the metadata/content hash when reconciling a result. The API has no file version history or restore operation; delete only files that are no longer referenced.
 
 Each top-level notification attachment supplies exactly one source: `url`, `content_base64`, or `file_id`. Up to ten attachments are accepted. Use `name`, `mime_type`, and `type` to describe the file. Email inline images also use `disposition: "inline"` and a `content_id` matching the HTML `cid:` reference. URL fetches are bounded to 25 MiB; inline base64 is capped at 14 MiB encoded (about 10 MiB decoded). The normal JSON request cap is 16 MiB. Provider limits may be lower than any of these limits.
 
