@@ -3285,11 +3285,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 </div>
 
                 {/* Filter Bar */}
-                <div className="flex flex-wrap gap-3 items-end mb-4 p-3 bg-muted rounded border border-border">
+                <div role="group" aria-label="Notification history filters" className="flex flex-wrap gap-3 items-end mb-4 p-3 bg-muted rounded border border-border">
                     <div className="space-y-1">
-                        <Label className="text-xs">Status</Label>
+                        <Label htmlFor="notificationFilterStatus" className="text-xs">Status</Label>
                         <Select value={filters.status || ''} onValueChange={v => { setFilters({ ...filters, status: v || undefined }); setPage(1); }}>
-                            <SelectTrigger className="w-[130px] h-8 text-xs">
+                            <SelectTrigger id="notificationFilterStatus" className="w-[130px] min-h-11 text-xs">
                                 <SelectValue placeholder="All" />
                             </SelectTrigger>
                             <SelectContent>
@@ -3306,9 +3306,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                         </Select>
                     </div>
                     <div className="space-y-1">
-                        <Label className="text-xs">Channel</Label>
+                        <Label htmlFor="notificationFilterChannel" className="text-xs">Channel</Label>
                         <Select value={filters.channel || ''} onValueChange={v => { setFilters({ ...filters, channel: v || undefined }); setPage(1); }}>
-                            <SelectTrigger className="w-[130px] h-8 text-xs">
+                            <SelectTrigger id="notificationFilterChannel" className="w-[130px] min-h-11 text-xs">
                                 <SelectValue placeholder="All" />
                             </SelectTrigger>
                             <SelectContent>
@@ -3325,15 +3325,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                         </Select>
                     </div>
                     <div className="space-y-1">
-                        <Label className="text-xs">From</Label>
-                        <Input type="date" className="w-[140px] h-8 text-xs" value={filters.from || ''} onChange={e => { setFilters({ ...filters, from: e.target.value || undefined }); setPage(1); }} />
+                        <Label htmlFor="notificationFilterFrom" className="text-xs">From date (UTC)</Label>
+                        <Input id="notificationFilterFrom" type="date" className="w-[140px] min-h-11 text-xs" value={filters.from || ''} onChange={e => { setFilters({ ...filters, from: e.target.value || undefined }); setPage(1); }} />
                     </div>
                     <div className="space-y-1">
-                        <Label className="text-xs">To</Label>
-                        <Input type="date" className="w-[140px] h-8 text-xs" value={filters.to || ''} onChange={e => { setFilters({ ...filters, to: e.target.value || undefined }); setPage(1); }} />
+                        <Label htmlFor="notificationFilterTo" className="text-xs">To date (UTC)</Label>
+                        <Input id="notificationFilterTo" type="date" className="w-[140px] min-h-11 text-xs" value={filters.to || ''} onChange={e => { setFilters({ ...filters, to: e.target.value || undefined }); setPage(1); }} />
                     </div>
                     {(filters.status || filters.channel || filters.from || filters.to) && (
-                        <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => { setFilters({}); setPage(1); }}>
+                        <Button variant="ghost" size="sm" className="min-h-11 text-xs" onClick={() => { setFilters({}); setPage(1); }}>
                             Clear Filters
                         </Button>
                     )}
@@ -3382,6 +3382,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         <TableRow>
                                             <TableHead className="w-10">
                                                 <Checkbox
+                                                    aria-label="Select all notifications on this page"
                                                     checked={notifications.length > 0 && selectedIds.size === notifications.length}
                                                     onCheckedChange={toggleSelectAll}
                                                 />
@@ -3405,6 +3406,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             >
                                                 <TableCell onClick={e => e.stopPropagation()}>
                                                     <Checkbox
+                                                        aria-label={`Select notification ${n.content?.title || 'Untitled'} (${n.notification_id})`}
                                                         checked={selectedIds.has(n.notification_id)}
                                                         onCheckedChange={() => toggleSelect(n.notification_id)}
                                                     />
