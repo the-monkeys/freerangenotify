@@ -54,7 +54,7 @@ func TestPhase3ReviewRecurringEnvironment(t *testing.T) {
 	repo := newStubNotifRepo()
 	p := newProcessorForTest(repo, nil, nil, nil, nil, nil)
 	n := &notification.Notification{NotificationID: "n", AppID: "app-1", EnvironmentID: "staging", Channel: notification.ChannelEmail, Recurrence: &notification.Recurrence{CronExpression: "@hourly"}, CreatedAt: time.Now()}
-	p.handleRecurrence(context.Background(), n)
+	p.handleRecurrence(context.Background(), n, "")
 	if len(repo.created) != 1 || repo.created[0].EnvironmentID != "staging" {
 		t.Fatal("recurrence lost its environment")
 	}

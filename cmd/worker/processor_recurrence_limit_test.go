@@ -21,7 +21,7 @@ func TestRecurrenceMaximumOccurrencesIncludesInitialDelivery(t *testing.T) {
 			occurrences := 1
 			for attempts := 0; attempts < limit+2; attempts++ {
 				before := len(repo.created)
-				processor.handleRecurrence(context.Background(), current)
+				processor.handleRecurrence(context.Background(), current, "")
 				if len(repo.created) == before {
 					break
 				}
@@ -51,7 +51,7 @@ func TestRecurrenceUnlimitedAndEndDateRemainSupported(t *testing.T) {
 			current := &notification.Notification{AppID: "app-1", UserID: "user-1", Channel: notification.ChannelEmail, Content: notification.Content{Title: "Local recurrence fixture", Body: "Local only"}, ScheduledAt: &at, Recurrence: rule}
 			for attempt := 0; attempt < 3; attempt++ {
 				before := len(repo.created)
-				processor.handleRecurrence(context.Background(), current)
+				processor.handleRecurrence(context.Background(), current, "")
 				if len(repo.created) == before {
 					break
 				}

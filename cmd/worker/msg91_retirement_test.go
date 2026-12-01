@@ -33,7 +33,7 @@ func TestMSG91RetirementCannotScheduleLegacyRecurrence(t *testing.T) {
 		repo := newStubNotifRepo()
 		p := newProcessorForTest(repo, nil, nil, nil, nil, nil)
 		n := &notification.Notification{NotificationID: "legacy", AppID: "app-1", Channel: ch, CreatedAt: time.Now(), Recurrence: &notification.Recurrence{CronExpression: "@hourly"}}
-		p.handleRecurrence(context.Background(), n)
+		p.handleRecurrence(context.Background(), n, "")
 		require.Empty(t, repo.created)
 	}
 }

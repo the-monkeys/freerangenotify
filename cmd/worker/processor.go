@@ -1037,7 +1037,7 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 
 	// Handle Recurrence
 	if notif.Recurrence != nil {
-		p.handleRecurrence(ctx, notif)
+		p.handleRecurrence(ctx, notif, target)
 	}
 }
 
@@ -1607,7 +1607,7 @@ func (p *NotificationProcessor) metricsUpdater(ctx context.Context) {
 }
 
 // handleRecurrence schedules the next instance of a recurring notification
-func (p *NotificationProcessor) handleRecurrence(ctx context.Context, notif *notification.Notification) {
+func (p *NotificationProcessor) handleRecurrence(ctx context.Context, notif *notification.Notification, webhookTarget string) {
 	// CurrentCount is the zero-based occurrence index. The initial delivery
 	// already consumes one of Count's maximum total occurrences.
 	if notif.Recurrence.Count > 0 && notif.Recurrence.CurrentCount >= notif.Recurrence.Count-1 {
@@ -1659,6 +1659,13 @@ func (p *NotificationProcessor) handleRecurrence(ctx context.Context, notif *not
 		CreatedAt:      time.Now(),
 		UpdatedAt:      time.Now(),
 		RetryCount:     0,
+	}
+	// An explicit raw URL is routing intent, unlike provider receipts or quotes.
+	// Named targets remain in data/template context and resolve again per run.
+	if notification.IsWebhookLikeChannel(notif.Channel) && webhookTarget == "" {
+		if url, ok := notif.Metadata["webhook_url"].(string); ok && strings.TrimSpace(url) != "" {
+			newNotif.Metadata = map[string]interface{}{"webhook_url": url}
+		}
 	}
 
 	// New occurrence receives its own quote and connection, never the previous hold.
