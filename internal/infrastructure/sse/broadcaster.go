@@ -276,68 +276,78 @@ func (b *Broadcaster) HandleSSE(c *fiber.Ctx, userID string, identities ...Clien
 
 	ctxDone := c.Context().Done()
 	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
-		client := b.addClient(userID, identity)
+		b.serveSSE(w, userID, identity, ctxDone)
+	})
+	return nil
+}
 
-		defer func() {
-			if r := recover(); r != nil {
-				b.logger.Error("Panic in SSE stream", zap.Any("panic", r))
-			}
-			b.RemoveClient(userID, client)
-		}()
+// serveSSE owns the stream lifecycle without retaining a pooled Fiber context.
+func (b *Broadcaster) serveSSE(w *bufio.Writer, userID string, identity ClientIdentity, ctxDone <-chan struct{}) {
+	client := b.addClient(userID, identity)
 
-		b.logger.Info("SSE stream started", zap.String("user_id", userID))
-
-		// Named "connected" event — clients use addEventListener("connected", ...)
-		fmt.Fprintf(w, "event: connected\ndata: {\"user_id\":%q}\n\n", userID)
-		if err := w.Flush(); err != nil {
-			b.logger.Error("Failed to send connected event", zap.Error(err))
-			return
+	defer func() {
+		if r := recover(); r != nil {
+			b.logger.Error("Panic in SSE stream", zap.Any("panic", r))
 		}
+		b.RemoveClient(userID, client)
+	}()
 
-		// Heartbeat to keep proxies/load-balancers from closing the connection
-		ticker := time.NewTicker(20 * time.Second)
-		defer ticker.Stop()
+	b.logger.Info("SSE stream started", zap.String("user_id", userID))
 
-		for {
-			select {
-			case message, ok := <-client.Chan:
-				if !ok {
-					return
-				}
+	if !client.ExpiresAt.IsZero() && !client.ExpiresAt.After(time.Now()) {
+		return
+	}
+	// Named "connected" event — clients use addEventListener("connected", ...)
+	fmt.Fprintf(w, "event: connected\ndata: {\"user_id\":%q}\n\n", userID)
+	if err := w.Flush(); err != nil {
+		b.logger.Error("Failed to send connected event", zap.Error(err))
+		return
+	}
 
-				// Named "notification" event
-				if _, err := fmt.Fprintf(w, "event: notification\ndata: %s\n\n", message); err != nil {
-					b.logger.Error("Failed to write SSE message", zap.String("user_id", userID), zap.Error(err))
-					b.handleDeliveryFailure(c.Context(), message)
-					return
-				}
+	// Heartbeat to keep proxies/load-balancers from closing the connection
+	ticker := time.NewTicker(20 * time.Second)
+	defer ticker.Stop()
 
-				if err := w.Flush(); err != nil {
-					b.logger.Error("Failed to flush SSE message", zap.String("user_id", userID), zap.Error(err))
-					b.handleDeliveryFailure(c.Context(), message)
-					return
-				}
-
-			case <-ticker.C:
-				if client.Dashboard && !client.ExpiresAt.After(time.Now()) {
-					return
-				}
-				// SSE comment line — not visible to EventSource API but keeps TCP alive
-				fmt.Fprintf(w, ": keepalive\n\n")
-				if err := w.Flush(); err != nil {
-					b.logger.Info("SSE keepalive failed, client likely disconnected",
-						zap.String("user_id", userID))
-					return
-				}
-
-			case <-ctxDone:
-				b.logger.Info("SSE client disconnected", zap.String("user_id", userID))
+	for {
+		select {
+		case message, ok := <-client.Chan:
+			if !ok {
 				return
 			}
-		}
-	})
+			if !client.ExpiresAt.IsZero() && !client.ExpiresAt.After(time.Now()) {
+				return
+			}
 
-	return nil
+			// Named "notification" event
+			if _, err := fmt.Fprintf(w, "event: notification\ndata: %s\n\n", message); err != nil {
+				b.logger.Error("Failed to write SSE message", zap.String("user_id", userID), zap.Error(err))
+				b.handleDeliveryFailure(context.Background(), message)
+				return
+			}
+
+			if err := w.Flush(); err != nil {
+				b.logger.Error("Failed to flush SSE message", zap.String("user_id", userID), zap.Error(err))
+				b.handleDeliveryFailure(context.Background(), message)
+				return
+			}
+
+		case <-ticker.C:
+			if !client.ExpiresAt.IsZero() && !client.ExpiresAt.After(time.Now()) {
+				return
+			}
+			// SSE comment line — not visible to EventSource API but keeps TCP alive
+			fmt.Fprintf(w, ": keepalive\n\n")
+			if err := w.Flush(); err != nil {
+				b.logger.Info("SSE keepalive failed, client likely disconnected",
+					zap.String("user_id", userID))
+				return
+			}
+
+		case <-ctxDone:
+			b.logger.Info("SSE client disconnected", zap.String("user_id", userID))
+			return
+		}
+	}
 }
 
 // handleDeliveryFailure resets a notification to Queued so it can be retried.
@@ -368,6 +378,9 @@ func (b *Broadcaster) Close() {
 }
 
 func (b *Broadcaster) routeMessage(msg *SSEMessage) {
+	if msg == nil {
+		return
+	}
 	if msg.Type == "whatsapp_inbound" || msg.Type == "delivery_status" || msg.Type == "template_status" {
 		if msg.AppID == "" || b.inboxAuthorize == nil {
 			return
@@ -376,7 +389,7 @@ func (b *Broadcaster) routeMessage(msg *SSEMessage) {
 		users := make([]string, 0, len(b.clients))
 		for id, clients := range b.clients {
 			for _, client := range clients {
-				if client.Dashboard && client.ExpiresAt.After(time.Now()) {
+				if client.Dashboard && !client.Playground && client.ExpiresAt.After(time.Now()) {
 					users = append(users, id)
 					break
 				}
@@ -390,18 +403,61 @@ func (b *Broadcaster) routeMessage(msg *SSEMessage) {
 		}
 		return
 	}
+	appID, userID := msg.AppID, msg.UserID
+	if msg.Notification != nil {
+		n := msg.Notification
+		if (appID != "" && n.AppID != "" && appID != n.AppID) ||
+			(userID != "" && n.UserID != "" && userID != n.UserID) {
+			return
+		}
+		if appID == "" {
+			appID = n.AppID
+		}
+		if userID == "" {
+			userID = n.UserID
+		}
+	}
+	if userID == "" {
+		return // Private events never fall back to a global broadcast.
+	}
 	data := b.buildClientPayload(msg)
-	if msg.UserID != "" {
-		b.Broadcast(msg.UserID, data)
-	} else {
-		b.BroadcastToAll(data)
+	if appID == "dashboard" {
+		b.broadcastDashboard(userID, data)
+		return
+	}
+	if msg.Notification == nil && appID == "" {
+		b.broadcastMatching(userID, data, func(client *Client) bool {
+			return client.Playground && !client.Dashboard && !client.ExpiresAt.IsZero()
+		})
+		return
+	}
+	if appID == "" {
+		return
+	}
+	b.broadcastMatching(userID, data, func(client *Client) bool {
+		return !client.Dashboard && !client.Playground && client.AppID == appID
+	})
+}
+
+func (b *Broadcaster) broadcastMatching(userID, message string, eligible func(*Client) bool) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	now := time.Now()
+	for _, client := range b.clients[userID] {
+		if (!client.ExpiresAt.IsZero() && !client.ExpiresAt.After(now)) || !eligible(client) {
+			continue
+		}
+		select {
+		case client.Chan <- message:
+		default:
+		}
 	}
 }
 func (b *Broadcaster) broadcastDashboard(userID, message string) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	for _, client := range b.clients[userID] {
-		if !client.Dashboard || !client.ExpiresAt.After(time.Now()) {
+		if !client.Dashboard || client.Playground || !client.ExpiresAt.After(time.Now()) {
 			continue
 		}
 		select {
