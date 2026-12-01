@@ -399,20 +399,7 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 		logger,
 	)
 
-	platformSMS := *container.ChannelConnections.System[notification.ChannelSMS]
-	if msg91 := container.ChannelConnections.System[notification.Channel("msg91_sms")]; msg91 != nil {
-		platformSMS = *msg91
-	}
-	platformSMS.AppID = "__platform_auth"
-	platformSMS.EnvironmentID = cfg.App.Environment
-	platformSMS.Channel = notification.ChannelSMS
-	platformSMS.CredentialSource = "system"
-	phoneDispatch := &services.PhoneOTPDispatcher{Dispatch: container.ChannelDispatch, Redis: redisClient, Pending: otpRepo, Snapshot: &platformSMS, Policy: services.PhoneOTPPolicy{AllowedPrefixes: cfg.PhoneVerification.AllowedPrefixes, DailyBudgetMinor: cfg.PhoneVerification.DailyBudgetMinor, CostMinorPerSegment: cfg.PhoneVerification.CostMinorPerSegment, Currency: cfg.PhoneVerification.Currency}}
-	container.AuthService.(interface {
-		SetPhoneOTPDispatcher(interface {
-			DispatchPhoneVerificationOTP(context.Context, string, string, string) error
-		})
-	}).SetPhoneOTPDispatcher(phoneDispatch)
+	container.configurePhoneOTPDispatcher(cfg, redisClient, otpRepo)
 	container.ChannelDispatch.VerifySystemOwner = func(ctx context.Context, appID string) error {
 		app, err := repos.Application.GetByID(ctx, appID)
 		if err != nil || app == nil {
@@ -1311,4 +1298,23 @@ func (c *Container) Close() error {
 		return c.DatabaseManager.Close()
 	}
 	return nil
+}
+
+func (container *Container) configurePhoneOTPDispatcher(cfg *config.Config, redisClient *redis.Client, otpRepo repository.OTPRepository) {
+	var platformSMS channelconnection.Snapshot
+	if msg91 := container.ChannelConnections.System[notification.Channel("msg91_sms")]; msg91 != nil {
+		platformSMS = *msg91
+	} else if sms := container.ChannelConnections.System[notification.ChannelSMS]; sms != nil {
+		platformSMS = *sms
+	}
+	platformSMS.AppID = "__platform_auth"
+	platformSMS.EnvironmentID = cfg.App.Environment
+	platformSMS.Channel = notification.ChannelSMS
+	platformSMS.CredentialSource = "system"
+	phoneDispatch := &services.PhoneOTPDispatcher{Dispatch: container.ChannelDispatch, Redis: redisClient, Pending: otpRepo, Snapshot: &platformSMS, Policy: services.PhoneOTPPolicy{AllowedPrefixes: cfg.PhoneVerification.AllowedPrefixes, DailyBudgetMinor: cfg.PhoneVerification.DailyBudgetMinor, CostMinorPerSegment: cfg.PhoneVerification.CostMinorPerSegment, Currency: cfg.PhoneVerification.Currency}}
+	container.AuthService.(interface {
+		SetPhoneOTPDispatcher(interface {
+			DispatchPhoneVerificationOTP(context.Context, string, string, string) error
+		})
+	}).SetPhoneOTPDispatcher(phoneDispatch)
 }
