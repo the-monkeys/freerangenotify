@@ -5,6 +5,7 @@ export interface Application {
     description?: string;
     api_key: string;
     admin_user_id?: string;
+	owner_phone_verified?: boolean;
     role?: TeamRole;
     tenant_id?: string;
     webhook_url?: string;

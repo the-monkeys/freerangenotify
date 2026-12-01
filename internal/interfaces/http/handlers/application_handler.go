@@ -21,6 +21,7 @@ import (
 
 // ApplicationHandler handles application-related HTTP requests
 type ApplicationHandler struct {
+	ownerPhoneStatus  func(context.Context, string) (bool, error)
 	codeSampleBaseURL string
 	service           usecases.ApplicationService
 	membershipRepo    auth.MembershipRepository
@@ -29,6 +30,25 @@ type ApplicationHandler struct {
 	validator         *validator.Validator
 	logger            *zap.Logger
 	rateLimitEnabled  bool
+}
+
+// Only authorized application responses expose this boolean, never a phone or
+// the caller's personal status. A failed lookup remains unknown (omitted).
+func (h *ApplicationHandler) SetOwnerPhoneStatusResolver(resolve func(context.Context, string) (bool, error)) {
+	h.ownerPhoneStatus = resolve
+}
+
+func (h *ApplicationHandler) applicationResponse(ctx context.Context, app *application.Application) dto.ApplicationResponse {
+	response := dto.ToApplicationResponse(app)
+	if h.ownerPhoneStatus != nil {
+		verified, err := h.ownerPhoneStatus(ctx, app.AdminUserID)
+		if err == nil {
+			response.OwnerPhoneVerified = &verified
+		} else if h.logger != nil {
+			h.logger.Warn("Application owner phone status unavailable")
+		}
+	}
+	return response
 }
 
 // NewApplicationHandler creates a new ApplicationHandler
@@ -164,7 +184,7 @@ func (h *ApplicationHandler) Create(c *fiber.Ctx) error {
 	if createErr != nil {
 		return createErr
 	}
-	createdResponse := dto.ToApplicationResponse(app)
+	createdResponse := h.applicationResponse(c.Context(), app)
 	createdResponse.APIKey = app.APIKey // owner-only one-time creation response
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
@@ -203,7 +223,7 @@ func (h *ApplicationHandler) GetByID(c *fiber.Ctx) error {
 		return err
 	}
 
-	response := dto.ToApplicationResponse(app)
+	response := h.applicationResponse(c.Context(), app)
 	response.Role = string(role)
 	response.RateLimitEnforced = &h.rateLimitEnabled
 
@@ -304,7 +324,7 @@ func (h *ApplicationHandler) Update(c *fiber.Ctx) error {
 		return err
 	}
 
-	response := dto.ToApplicationResponse(app)
+	response := h.applicationResponse(c.Context(), app)
 
 	return c.JSON(fiber.Map{
 		"success": true,

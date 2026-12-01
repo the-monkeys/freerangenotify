@@ -85,6 +85,8 @@ Verified2026-12-01: expanded local usecases/services/config/provider/repository/
 - [ ] Write behavior tests for verified owner/unverified member, unverified owner, absent status (fail closed), MSG91 setup validation/save/reload and no Twilio selection/request. Observe RED, implement minimal existing-design UI and guidance, then run focused and full Node tests and production build.
 - [ ] Inbuilt browser: phone/tablet/desktop, keyboard, dark/light, setup fields, error/loading/success, secret masking, phone gate/bootstrap and all supported notification modes. No external send/account write. Commit each independently verified fix.
 
+Owner-verification subcheckpoint2026-12-01: authorized application Get/Create/Update responses now expose only owner_phone_verified, omitted on lookup failure. SMS UI uses that owner status and never the member's personal flag; absent status fails closed. Successful phone proof refreshes profile/app state, with a reload message if refresh fails. WhatsApp compose is blocked as Upcoming. Eight focused handler tests, all157 Node tests, the expanded backend suites/races and UI build passed. Build retained existing large-chunk warnings. Browser acceptance requires the source-matched API image in Task6; this is a source checkpoint, not live delivery or finished MSG91 setup.
+
 ## Task 6: Contained local integration and handoff
 
 - [ ] Build owned API/worker images from verified source. Retain existing volumes; use the final billing-disabled override and current owned image identities. No other containers/services changed.

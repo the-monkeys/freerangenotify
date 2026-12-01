@@ -45,6 +45,9 @@ interface AppNotificationsProps {
     apiKey: string;
     webhooks?: Record<string, string>;
     onUnreadCount?: (count: number) => void;
+	ownerPhoneVerified?: boolean;
+	ownerUserId?: string;
+	onOwnerPhoneVerified?: () => Promise<void> | void;
 }
 
 const createEmptyForm = (): NotificationRequest => ({
@@ -127,7 +130,7 @@ const SEND_FORM_INFO_CLASS = 'text-sm text-muted-foreground';
 const SEND_FORM_SECTION_CLASS = 'rounded-lg border border-border bg-background';
 type PreviewSource = 'quick' | 'advanced' | 'broadcast';
 
-const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, onUnreadCount }) => {
+const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, onUnreadCount, ownerPhoneVerified, ownerUserId, onOwnerPhoneVerified }) => {
     const [page, setPage] = useState(1);
     const [pageSize] = useState(20);
     const [filters, setFilters] = useState<{ status?: string; channel?: string; from?: string; to?: string }>({});
@@ -1031,14 +1034,24 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     const { user } = useAuth();
     const [isVerifyDialogOpen, setIsVerifyDialogOpen] = useState(false);
 
-    // Checks if the user needs phone verification for the current send request
+    // Customer SMS follows the application's owner policy for every credential source.
     const checkVerificationAndBlock = useCallback((channel: string) => {
-        if ((channel === 'whatsapp' || channel === 'sms') && !user?.phone_verified) {
-            setIsVerifyDialogOpen(true);
+        if (channel === 'whatsapp') {
+            toast.error('WhatsApp is upcoming and unavailable for this release.');
+            return true;
+        }
+        if (channel === 'sms' && ownerPhoneVerified !== true) {
+            if (ownerPhoneVerified === undefined || !ownerUserId) {
+                toast.error('Application owner verification status is unavailable. Reload the application before sending SMS.');
+            } else if (user?.user_id === ownerUserId) {
+                setIsVerifyDialogOpen(true);
+            } else {
+                toast.error('Ask the application owner to verify their phone before sending SMS.');
+            }
             return true;
         }
         return false;
-    }, [user]);
+    }, [user, ownerPhoneVerified, ownerUserId]);
 
     const handleQuickSend = async () => {
         const isFreeform = isFreeformWhatsApp;
@@ -3514,6 +3527,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 <VerifyPhoneDialog
                     open={isVerifyDialogOpen}
                     onOpenChange={setIsVerifyDialogOpen}
+					onVerified={onOwnerPhoneVerified}
                 />
                 <Pagination
                     currentPage={page}

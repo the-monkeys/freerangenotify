@@ -52,6 +52,13 @@ const AppDetailContent: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const alive = useRef(true);
     useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+	const refreshOwnerPhoneStatus = useCallback(async () => {
+		if (!id) return;
+		const latest = await applicationsAPI.get(id);
+		if (!alive.current) return;
+		setApp(current => current?.app_id === latest.app_id ? { ...current, owner_phone_verified: latest.owner_phone_verified } : current);
+		if (latest.owner_phone_verified !== true) throw new Error('Owner verification status unavailable');
+	}, [id]);
 
     const tabParam = searchParams.get('tab') as TabId | null;
     const messagingEnvironment=searchParams.get('environment')||'default';
@@ -351,7 +358,7 @@ const AppDetailContent: React.FC = () => {
                     <TemplateLibrary key={messagingScope} />
                 )}
                 {app && activeTab === 'notifications' && (
-                    <AppNotifications key={messagingScope} apiKey={messagingApiKey} webhooks={webhooks} onUnreadCount={handleUnreadCount} />
+                    <AppNotifications key={messagingScope} apiKey={messagingApiKey} webhooks={webhooks} onUnreadCount={handleUnreadCount} ownerPhoneVerified={app.owner_phone_verified} ownerUserId={app.admin_user_id} onOwnerPhoneVerified={refreshOwnerPhoneStatus} />
                 )}
 
                 {activeTab === 'files' && (

@@ -494,6 +494,16 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 		container.Validator,
 		logger,
 	)
+	container.ApplicationHandler.SetOwnerPhoneStatusResolver(func(ctx context.Context, ownerID string) (bool, error) {
+		if ownerID == "" {
+			return false, fmt.Errorf("owner verification unavailable")
+		}
+		owner, err := container.AuthService.GetCurrentUser(ctx, ownerID)
+		if err != nil || owner == nil {
+			return false, fmt.Errorf("owner verification unavailable")
+		}
+		return owner.PhoneVerified, nil
+	})
 	if err := container.ApplicationHandler.SetCodeSampleBaseURL(cfg.Server.PublicURL); err != nil {
 		return nil, err
 	}
