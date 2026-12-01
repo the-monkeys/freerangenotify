@@ -201,7 +201,7 @@ func TestSSEConnectionPreservesVerifiedIdentities(t *testing.T) {
 	for _, name := range []string{"owned token", "token query override", "legacy UUID", "legacy external", "legacy HMAC", "dashboard token", "active playground"} {
 		t.Run(name, func(t *testing.T) {
 			client := idempotencyTestClient(t)
-			repo := &sseScopeUsers{row: &user.User{UserID: userID, AppID: "local-app", ExternalID: "local-alias"}}
+			repo := &sseScopeUsers{strictID: true, row: &user.User{UserID: userID, AppID: "local-app", ExternalID: "local-alias"}}
 			flush := &sseFlushRecorder{flushed: make(chan string, 1)}
 			h := NewSSEHandler(nil, &sseConnectionApps{}, flush, repo, nil, client, zap.NewNop())
 			recorder := &sseStreamRecorder{calls: make(chan sseStreamRecord, 1)}
@@ -307,8 +307,55 @@ func TestSSEConnectionNeverReinterpretsCanonicalTokenRecipient(t *testing.T) {
 			require.Equal(t, 200, connected.StatusCode, "a valid token must keep its existing non-UUID canonical recipient")
 			record := <-recorder.calls
 			require.Equal(t, "customer-1", record.userID, "token ownership must never be reinterpreted as somebody else's external alias")
-			require.Equal(t, int32(1), repo.byID.Load())
+			require.Equal(t, int32(2), repo.byID.Load(), "issuance checks canonical IDs before resolving an alias; connection uses only the stored ID")
 			require.Equal(t, int32(1), repo.byAlias.Load(), "only initial token issuance may resolve the requested alias")
 		})
+	}
+}
+
+func TestSSECallerIdentifiersPreserveCustomCanonicalIDs(t *testing.T) {
+	for _, mode := range []string{"token issuance", "legacy raw key", "legacy raw key HMAC"} {
+		for _, collision := range []bool{false, true} {
+			t.Run(mode+map[bool]string{false: "/no alias", true: "/colliding alias"}[collision], func(t *testing.T) {
+				client := idempotencyTestClient(t)
+				repo := &sseCanonicalUsers{collision: collision}
+				h := NewSSEHandler(nil, &sseConnectionApps{}, nil, repo, nil, client, zap.NewNop())
+				recorder := &sseStreamRecorder{calls: make(chan sseStreamRecord, 1)}
+				h.broadcaster = recorder
+				app := fiber.New()
+				app.Use(func(c *fiber.Ctx) error { c.Locals("app_id", "local-app"); return c.Next() })
+				app.Post("/tokens", h.CreateToken)
+				app.Get("/sse", h.Connect)
+				if mode == "token issuance" {
+					request := httptest.NewRequest("POST", "/tokens", strings.NewReader(`{"user_id":"customer-1"}`))
+					request.Header.Set("Content-Type", "application/json")
+					response, err := app.Test(request, -1)
+					require.NoError(t, err)
+					defer response.Body.Close()
+					var body struct {
+						Token string `json:"sse_token"`
+						User  string `json:"user_id"`
+					}
+					require.NoError(t, json.NewDecoder(response.Body).Decode(&body))
+					if body.Token != "" {
+						t.Cleanup(func() { require.NoError(t, client.Del(context.Background(), sseTokenPrefix+body.Token).Err()) })
+					}
+					require.Equal(t, 201, response.StatusCode)
+					require.Equal(t, "customer-1", body.User)
+				} else {
+					query := url.Values{"user_id": {"customer-1"}, "token": {"local-test-key"}}
+					if mode == "legacy raw key HMAC" {
+						h.SetHMACEnforced(true)
+						query.Set("subscriber_hash", utils.GenerateSubscriberHash("customer-1", "local-test-key"))
+					}
+					response, err := app.Test(httptest.NewRequest("GET", "/sse?"+query.Encode(), nil), -1)
+					require.NoError(t, err)
+					defer response.Body.Close()
+					require.Equal(t, 200, response.StatusCode)
+					require.Equal(t, "customer-1", (<-recorder.calls).userID)
+				}
+				require.Zero(t, repo.byAlias.Load(), "an existing canonical identifier must not resolve another recipient's alias")
+			})
+		}
 	}
 }

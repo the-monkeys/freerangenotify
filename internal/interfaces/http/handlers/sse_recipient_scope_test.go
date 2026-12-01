@@ -20,8 +20,9 @@ import (
 
 type sseScopeUsers struct {
 	user.Repository
-	row *user.User
-	err error
+	row      *user.User
+	err      error
+	strictID bool
 }
 
 type sseTokenWriteSpy struct{ sets atomic.Int32 }
@@ -45,11 +46,65 @@ func (h *sseTokenWriteSpy) BeforeProcessPipeline(ctx context.Context, cmds []red
 }
 func (h *sseTokenWriteSpy) AfterProcessPipeline(context.Context, []redis.Cmder) error { return nil }
 
-func (r *sseScopeUsers) GetByID(context.Context, string) (*user.User, error) {
+func (r *sseScopeUsers) GetByID(_ context.Context, id string) (*user.User, error) {
+	if r.strictID && r.err == nil && r.row != nil && r.row.UserID != id {
+		return nil, apperrors.NotFound("subscriber", id)
+	}
 	return r.row, r.err
 }
 func (r *sseScopeUsers) GetByExternalID(context.Context, string, string) (*user.User, error) {
 	return r.row, r.err
+}
+
+type sseDistinctLookupUsers struct {
+	user.Repository
+	canonical, alias       *user.User
+	canonicalErr, aliasErr error
+	aliasCalls             int
+}
+
+func (r *sseDistinctLookupUsers) GetByID(context.Context, string) (*user.User, error) {
+	return r.canonical, r.canonicalErr
+}
+func (r *sseDistinctLookupUsers) GetByExternalID(context.Context, string, string) (*user.User, error) {
+	r.aliasCalls++
+	return r.alias, r.aliasErr
+}
+
+func TestSSECanonicalLookupFailureNeverChangesIdentity(t *testing.T) {
+	const missingUUID = "00000000-0000-4000-8000-000000000001"
+	ownedAlias := &user.User{UserID: "alias-target", AppID: "local-app"}
+	for _, tc := range []struct {
+		name, identifier       string
+		canonical              *user.User
+		canonicalErr, aliasErr error
+		status, aliasCalls     int
+	}{
+		{"foreign canonical", "custom-id", &user.User{UserID: "custom-id", AppID: "other-app"}, nil, nil, 404, 0},
+		{"nil canonical", "custom-id", nil, nil, nil, 503, 0},
+		{"canonical outage", "custom-id", nil, errors.New("private lookup outage"), nil, 503, 0},
+		{"mismatched canonical", "custom-id", &user.User{UserID: "wrong-id", AppID: "local-app"}, nil, nil, 503, 0},
+		{"UUID miss with existing alias", missingUUID, nil, apperrors.NotFound("subscriber", missingUUID), nil, 404, 0},
+		{"alias outage after canonical miss", "custom-id", nil, apperrors.NotFound("subscriber", "custom-id"), errors.New("private alias outage"), 503, 1},
+		{"alias missing after canonical miss", "custom-id", nil, apperrors.NotFound("subscriber", "custom-id"), apperrors.NotFound("subscriber", "custom-id"), 404, 1},
+		{"owned alias after canonical miss", "custom-id", nil, apperrors.NotFound("subscriber", "custom-id"), nil, 200, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &sseDistinctLookupUsers{canonical: tc.canonical, canonicalErr: tc.canonicalErr, alias: ownedAlias, aliasErr: tc.aliasErr}
+			h := NewSSEHandler(nil, nil, nil, repo, nil, nil, zap.NewNop())
+			recipient, err := h.resolveSSESubscriber(context.Background(), "local-app", tc.identifier)
+			require.Equal(t, tc.aliasCalls, repo.aliasCalls)
+			if tc.status == 200 {
+				require.Nil(t, err)
+				require.Equal(t, ownedAlias, recipient)
+			} else {
+				require.NotNil(t, err)
+				require.Equal(t, tc.status, err.GetHTTPStatus())
+				require.Nil(t, recipient)
+				require.NotContains(t, err.Message, "private")
+			}
+		})
+	}
 }
 
 func TestSSETokenRecipientScope(t *testing.T) {
@@ -61,9 +116,9 @@ func TestSSETokenRecipientScope(t *testing.T) {
 		status  int
 	}{
 		{"owned UUID", ownedID, &sseScopeUsers{row: &user.User{UserID: ownedID, AppID: "local-app"}}, 201},
-		{"owned external ID", "local-alias", &sseScopeUsers{row: &user.User{UserID: ownedID, ExternalID: "local-alias", AppID: "local-app"}}, 201},
+		{"owned external ID", "local-alias", &sseScopeUsers{strictID: true, row: &user.User{UserID: ownedID, ExternalID: "local-alias", AppID: "local-app"}}, 201},
 		{"foreign UUID", ownedID, &sseScopeUsers{row: &user.User{UserID: ownedID, AppID: "other-app"}}, 404},
-		{"foreign external lookup result", "local-alias", &sseScopeUsers{row: &user.User{UserID: ownedID, ExternalID: "local-alias", AppID: "other-app"}}, 404},
+		{"foreign external lookup result", "local-alias", &sseScopeUsers{strictID: true, row: &user.User{UserID: ownedID, ExternalID: "local-alias", AppID: "other-app"}}, 404},
 		{"missing UUID", ownedID, &sseScopeUsers{err: apperrors.NotFound("users", ownedID)}, 404},
 		{"storage failure", ownedID, &sseScopeUsers{err: errors.New("private storage unavailable")}, 503},
 		{"nil repository", ownedID, nil, 503},

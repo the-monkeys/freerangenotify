@@ -94,14 +94,26 @@ type createTokenRequest struct {
 // resolveSSESubscriber verifies the canonical recipient before granting access.
 // A UUID is an identifier, never proof that the caller owns that recipient.
 func (h *SSEHandler) resolveSSESubscriber(ctx context.Context, appID, identifier string) (*user.User, *errors.AppError) {
-	if _, err := uuid.Parse(identifier); err == nil {
-		return h.resolveSSESubscriberByID(ctx, appID, identifier)
-	}
+	// Custom internal IDs are supported too. Prefer that exact identity over
+	// another subscriber's external alias, and only fall back on a typed miss.
 	if h.userRepo == nil {
 		return nil, errors.NewUnavailableError("subscriber lookup")
 	}
-	recipient, lookupErr := h.userRepo.GetByExternalID(ctx, appID, identifier)
-	return validateSSESubscriberLookup(appID, identifier, recipient, lookupErr)
+	recipient, lookupErr := h.userRepo.GetByID(ctx, identifier)
+	if appErr, typed := errors.AsAppError(lookupErr); typed && appErr.Category == errors.CategoryNotFound {
+		if _, err := uuid.Parse(identifier); err != nil {
+			recipient, lookupErr = h.userRepo.GetByExternalID(ctx, appID, identifier)
+			return validateSSESubscriberLookup(appID, identifier, recipient, lookupErr)
+		}
+	}
+	verified, scopeErr := validateSSESubscriberLookup(appID, identifier, recipient, lookupErr)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
+	if verified.UserID != identifier {
+		return nil, errors.NewUnavailableError("subscriber lookup")
+	}
+	return verified, nil
 }
 
 // Stored token bindings are canonical internal IDs, including non-UUID IDs.
