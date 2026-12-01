@@ -25,8 +25,9 @@ function exercise(rows,send=async()=>{},filters={},page=1,total=100){
   setDetailNotif:update=>state.detail=typeof update==='function'?update(state.detail):update,
   mutateApiQueryCache:(_key,update)=>state.cache=update(state.cache),expireApiQueryCache:prefix=>state.expired.push(prefix),
   toast:{success:m=>state.success.push(m),error:m=>state.errors.push(m)},extractErrorMessage:e=>e.message,refresh:()=>{state.refreshes++;},
-  notificationsAPI:{markRead:async(_key,payload)=>{state.requests.push({method:'markRead',...plain(payload)});return send(payload);},markAllRead:async(_key,payload)=>{state.requests.push({method:'markAllRead',...plain(payload)});return send(payload);}},
+  notificationsAPI:{get:async(_key,id)=>({...rows.find(r=>r.notification_id===id),status:'read'}),markRead:async(_key,payload)=>{state.requests.push({method:'markRead',...plain(payload)});return send(payload);},markAllRead:async(_key,payload)=>{state.requests.push({method:'markAllRead',...plain(payload)});return send(payload);}},
  };
+ globals.handleMarkRowsRead=(...args)=>loadUIHandler(path,'handleMarkRowsRead',globals)(...args);
  state.handler=()=>loadUIHandler(path,binding().handler,globals);return state;
 }
 const row=(id,user,status='sent')=>({notification_id:id,user_id:user,status,content:{title:id}});

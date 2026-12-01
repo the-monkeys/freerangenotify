@@ -283,26 +283,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     };
 
     const handleBulkMarkRead = async () => {
-        if (selectedIds.size === 0) return;
-        setBulkActing(true);
-        try {
-            // Group selected notification IDs by user_id (backend requires user_id per call)
-            const groups = new Map<string, string[]>();
-            for (const id of selectedIds) {
-                const notif = notifications.find(n => n.notification_id === id);
-                const uid = notif?.user_id || '';
-                if (!groups.has(uid)) groups.set(uid, []);
-                groups.get(uid)!.push(id);
-            }
-            await Promise.all(
-                Array.from(groups.entries()).map(([userId, ids]) =>
-                    notificationsAPI.markRead(apiKey, { notification_ids: ids, user_id: userId })
-                )
-            );
-            toast.success(`${selectedIds.size} notification(s) marked as read`);
-            setSelectedIds(new Set());
-            refresh();
-        } catch (err) { toast.error(extractErrorMessage(err, 'Failed to mark as read')); } finally { setBulkActing(false); }
+        await handleMarkRowsRead(notifications.filter(item => selectedIds.has(item.notification_id)));
+    };
+
+    const handleDetailMarkRead = async () => {
+        if (detailNotif) await handleMarkRowsRead([detailNotif]);
     };
 
     const handleBulkArchive = async () => {
@@ -369,9 +354,13 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     };
 
     const handleMarkPageRead = async () => {
+        await handleMarkRowsRead(notifications);
+    };
+
+    const handleMarkRowsRead = async (items: Notification[]) => {
         if (pageReadInFlight.current || bulkActing) return;
         const groups = new Map<string, string[]>();
-        for (const item of notifications) {
+        for (const item of items) {
             if (!item.user_id || (item.status !== 'sent' && item.status !== 'delivered')) continue;
             if (!groups.has(item.user_id)) groups.set(item.user_id, []);
             groups.get(item.user_id)!.push(item.notification_id);
@@ -381,11 +370,20 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         setBulkActing(true);
         try {
             const entries = Array.from(groups.entries());
-            const outcomes = await Promise.allSettled(entries.map(([userId, ids]) =>
-                notificationsAPI.markRead(apiKey, { user_id: userId, notification_ids: ids })
-            ));
-            const confirmed = new Set(outcomes.flatMap((result, index) =>
-                result.status === 'fulfilled' ? entries[index][1] : []
+            const outcomes = await Promise.allSettled(entries.map(async ([userId, ids]) => {
+                await notificationsAPI.markRead(apiKey, { user_id: userId, notification_ids: ids });
+                // HTTP success may include IDs skipped because their state changed.
+                // Confirm each record before changing local history or reporting it.
+                return Promise.allSettled(ids.map(async id => {
+                    const current = await notificationsAPI.get(apiKey, id);
+                    if (current.notification_id !== id || current.user_id !== userId || current.status !== 'read') {
+                        throw new Error('Read status could not be confirmed');
+                    }
+                    return id;
+                }));
+            }));
+            const confirmed = new Set(outcomes.flatMap(result =>
+                result.status === 'fulfilled' ? result.value.flatMap(read => read.status === 'fulfilled' ? [read.value] : []) : []
             ));
             if (confirmed.size > 0) {
                 // Keep acknowledged writes visible while search catches up.
@@ -405,12 +403,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 setSelectedIds(current => new Set([...current].filter(id => !confirmed.has(id))));
                 setDetailNotif(current => current && confirmed.has(current.notification_id) ? { ...current, status: 'read' } : current);
             }
-            if (outcomes.some(result => result.status === 'rejected')) {
-                toast.error('Some notifications could not be marked as read. Refresh and try again.');
+            if (confirmed.size !== entries.reduce((total, [, ids]) => total + ids.length, 0)) {
+                toast.error('Some read statuses could not be confirmed. Refresh to check the latest history.');
             } else {
-                toast.success(`${confirmed.size} notification(s) on this page marked as read`);
+                toast.success(`${confirmed.size} notification(s) marked as read`);
             }
-        } catch (err) { toast.error(extractErrorMessage(err, 'Failed to mark this page as read')); }
+        } catch (err) { toast.error(extractErrorMessage(err, 'Failed to mark notifications as read')); }
         finally { pageReadInFlight.current = false; setBulkActing(false); }
     };
 
@@ -3060,7 +3058,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                 <span className="w-full text-sm font-medium text-foreground sm:w-auto sm:mr-2">
                                     {selectedIds.size > 0 ? `${selectedIds.size} selected` : 'Select rows to enable bulk actions'}
                                 </span>
-                                <Button variant="outline" size="sm" className="min-h-11" onClick={handleBulkMarkRead} disabled={bulkActing || selectedIds.size === 0}>
+                                <Button variant="outline" size="sm" className="min-h-11" onClick={handleBulkMarkRead} disabled={bulkActing || !notifications.some(item => selectedIds.has(item.notification_id) && item.user_id && (item.status === 'sent' || item.status === 'delivered'))}>
                                     <CheckSquare className="h-3.5 w-3.5 mr-1.5" />
                                     Mark Read
                                 </Button>
@@ -3321,15 +3319,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         <XCircle className="h-3.5 w-3.5 mr-1.5" />Cancel
                                     </Button>
                                 )}
-                                <Button variant="outline" size="sm"
-                                    onClick={() => {
-                                        notificationsAPI.markRead(apiKey, { notification_ids: [detailNotif.notification_id], user_id: detailNotif.user_id })
-                                            .then(() => { toast.success('Marked as read'); refresh(); })
-                                            .catch(() => toast.error('Failed'));
-                                    }}
-                                >
-                                    <Eye className="h-3.5 w-3.5 mr-1.5" />Mark Read
-                                </Button>
+                                {detailNotif.user_id && (detailNotif.status === 'sent' || detailNotif.status === 'delivered') && (
+                                    <Button variant="outline" size="sm" className="min-h-11" disabled={bulkActing} onClick={handleDetailMarkRead}>
+                                        <Eye className="h-3.5 w-3.5 mr-1.5" />Mark Read
+                                    </Button>
+                                )}
                                 {detailNotif.status === 'snoozed' ? (
                                     <Button variant="outline" size="sm"
                                         onClick={() => handleUnsnooze(detailNotif.notification_id)}
