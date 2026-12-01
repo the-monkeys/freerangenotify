@@ -107,10 +107,19 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
     const handleDownload = async (f: FileObject) => {
         try {
             const signed = await filesAPI.signedDownloadUrl(apiKey, f.file_id);
-            // Open in a new tab so the browser can stream the bytes directly.
-            window.open(signed.url, '_blank', 'noopener,noreferrer');
+            // A direct download link streams bytes without requiring a popup
+            // after the asynchronous URL request has consumed the user gesture.
+            const link = document.createElement('a');
+            link.href = signed.url;
+            link.download = f.name;
+            document.body.appendChild(link);
+            try {
+                link.click();
+            } finally {
+                link.remove();
+            }
         } catch (e) {
-            toast.error('Could not mint download URL: ' + extractErrorMessage(e));
+            toast.error('Could not download file: ' + extractErrorMessage(e));
         }
     };
 
