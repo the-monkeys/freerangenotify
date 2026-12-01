@@ -41,14 +41,18 @@ type ClientPayload struct {
 
 // Client represents an SSE client connection.
 type Client struct {
-	UserID    string
-	Chan      chan string
-	Dashboard bool
-	ExpiresAt time.Time
+	UserID     string
+	AppID      string
+	Chan       chan string
+	Dashboard  bool
+	Playground bool
+	ExpiresAt  time.Time
 }
 type ClientIdentity struct {
-	Dashboard bool
-	ExpiresAt time.Time
+	AppID      string
+	Dashboard  bool
+	Playground bool
+	ExpiresAt  time.Time
 }
 
 // Broadcaster manages SSE connections and broadcasts messages via Redis pub/sub.
@@ -184,10 +188,12 @@ func (b *Broadcaster) addClient(userID string, identity ClientIdentity) *Client 
 	defer b.mu.Unlock()
 
 	client := &Client{
-		UserID:    userID,
-		Chan:      make(chan string, 10),
-		Dashboard: identity.Dashboard,
-		ExpiresAt: identity.ExpiresAt,
+		UserID:     userID,
+		AppID:      identity.AppID,
+		Chan:       make(chan string, 10),
+		Dashboard:  identity.Dashboard,
+		Playground: identity.Playground,
+		ExpiresAt:  identity.ExpiresAt,
 	}
 
 	b.clients[userID] = append(b.clients[userID], client)
