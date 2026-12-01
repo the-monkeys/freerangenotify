@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	templateDomain "github.com/the-monkeys/freerangenotify/internal/domain/template"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
@@ -47,6 +48,7 @@ func (s *QuickSendService) Send(ctx context.Context, appID string, req *dto.Quic
 	// 1. Resolve template (or use inline content) — done first so we know the channel.
 	var templateID string
 	var channel notification.Channel
+	inlineSMS := req.Template == "" && req.Body != "" && req.Channel == string(notification.ChannelSMS)
 
 	if req.Template != "" {
 		tmpl, err := s.resolveTemplate(ctx, appID, req.Template)
@@ -56,21 +58,20 @@ func (s *QuickSendService) Send(ctx context.Context, appID string, req *dto.Quic
 		templateID = tmpl.ID
 		channel = notification.Channel(tmpl.Channel)
 	} else if req.Body != "" {
-		// Inline content: create a transient template
-		tmpl, err := s.createTransientTemplate(ctx, appID, req)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create inline template: %w", err)
+		if inlineSMS {
+			// An invented per-send ID cannot match a registered MSG91 binding.
+			channel = notification.ChannelSMS
+		} else {
+			tmpl, err := s.createTransientTemplate(ctx, appID, req)
+			if err != nil {
+				return nil, fmt.Errorf("failed to create inline template: %w", err)
+			}
+			templateID = tmpl.ID
+			channel = notification.Channel(tmpl.Channel)
 		}
-		templateID = tmpl.ID
-		channel = notification.Channel(tmpl.Channel)
 	} else if req.Data != nil {
 		if _, ok := req.Data["content_sid"]; ok {
-			// Twilio Content Template: content_sid in data is sufficient, no FRN template needed
-			if req.Channel != "" {
-				channel = notification.Channel(req.Channel)
-			} else {
-				channel = notification.ChannelWhatsApp
-			}
+			return nil, &notification.AdmissionError{Message: channelconnection.ErrProviderRetired.Error(), Cause: channelconnection.ErrProviderRetired}
 		} else if _, ok := req.Data["whatsapp_template"]; ok {
 			// Meta WhatsApp Template: whatsapp_template in data is sufficient
 			if req.Channel != "" {
@@ -99,7 +100,7 @@ func (s *QuickSendService) Send(ctx context.Context, appID string, req *dto.Quic
 			return nil, fmt.Errorf("'to' is required for %s channel", channel)
 		}
 		var err error
-		userID, err = s.resolveRecipient(ctx, appID, req.To)
+		userID, err = s.resolveRecipient(ctx, appID, req.To, channel != notification.ChannelSMS)
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve recipient %q: %w", req.To, err)
 		}
@@ -131,6 +132,12 @@ func (s *QuickSendService) Send(ctx context.Context, appID string, req *dto.Quic
 		Poll:        req.Poll,
 		Style:       req.Style,
 	}
+	if inlineSMS {
+		sendReq.Title, sendReq.Body = req.Subject, req.Body
+		if sendReq.Title == "" {
+			sendReq.Title = "SMS notification"
+		}
+	}
 
 	// Pass digest_key as metadata for digest batching
 	if req.DigestKey != "" {
@@ -160,6 +167,9 @@ func (s *QuickSendService) Send(ctx context.Context, appID string, req *dto.Quic
 	if err != nil {
 		return nil, err
 	}
+	if notif == nil {
+		return nil, &notification.AdmissionError{Message: "Recipient has no usable contact for the selected channel"}
+	}
 
 	return &dto.QuickSendResponse{
 		NotificationID: notif.NotificationID,
@@ -172,8 +182,8 @@ func (s *QuickSendService) Send(ctx context.Context, appID string, req *dto.Quic
 
 // resolveRecipient resolves a "to" value to an internal user UUID.
 // Accepts: email address or UUID.
-// If email and user doesn't exist, auto-creates one.
-func (s *QuickSendService) resolveRecipient(ctx context.Context, appID, to string) (string, error) {
+// Email-address recipients may be created when supported by the selected channel.
+func (s *QuickSendService) resolveRecipient(ctx context.Context, appID, to string, allowCreate bool) (string, error) {
 	// Check if it's a UUID (existing internal ID)
 	if _, err := uuid.Parse(to); err == nil {
 		existing, err := s.userRepo.GetByID(ctx, to)
@@ -195,6 +205,9 @@ func (s *QuickSendService) resolveRecipient(ctx context.Context, appID, to strin
 		}
 		if err == nil && existing != nil && existing.AppID == appID {
 			return existing.UserID, nil
+		}
+		if !allowCreate {
+			return "", &notification.AdmissionError{Message: "SMS requires an existing subscriber with a phone number"}
 		}
 
 		// Auto-create user

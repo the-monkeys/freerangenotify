@@ -28,7 +28,7 @@ Platform credentials, sender, registered templates and budgets belong to the ope
 
 ## Sending and recovery
 
-Choose an existing subscriber with the correct phone and an explicitly mapped template in Notifications. Quick Send, Bulk and Broadcast ordinary SMS use the same admission boundary. Customer OTP uses the OTP API, with numeric codes of 4–9 digits; unsupported SMS formats reject before replacing an active proof. Email OTP keeps its existing contract.
+Choose an existing subscriber with the correct phone and an explicitly mapped template in Notifications. Quick Send, Bulk and Broadcast ordinary SMS use the same admission boundary. Quick Send inline SMS uses the default SMS binding without creating a local template; its variables render before matching approved text. Named templates retain their mapped FreeRange IDs. SMS requires an existing subscriber with a phone; an unknown email address does not create a phone-less subscriber. An undeliverable recipient returns a client error. Customer OTP uses the OTP API, with numeric codes of 4–9 digits; unsupported SMS formats reject before replacing an active proof. Email OTP keeps its existing contract.
 
 Approved content, purpose, recipient, connection revision and provider identity are frozen at admission. Later profile/configuration changes cannot redirect queued messages. A retired Twilio delivery or legacy SMS without an admission requires reconciliation; it is never silently sent through MSG91. Existing stored OTP proofs remain locally verifiable until their original expiry.
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	templateDomain "github.com/the-monkeys/freerangenotify/internal/domain/template"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
@@ -453,9 +454,9 @@ func TestQuickSendService_Send(t *testing.T) {
 			Data: map[string]interface{}{"content_sid": "HXabc123"},
 		})
 
-		require.NoError(t, err)
-		assert.Equal(t, "whatsapp", resp.Channel)
-		assert.Equal(t, notification.ChannelWhatsApp, captured.Channel)
+		require.ErrorIs(t, err, channelconnection.ErrProviderRetired)
+		require.Nil(t, resp)
+		assert.Empty(t, captured.Channel)
 	})
 
 	t.Run("content_sid with explicit channel", func(t *testing.T) {
@@ -474,8 +475,8 @@ func TestQuickSendService_Send(t *testing.T) {
 			Data:    map[string]interface{}{"content_sid": "HXabc123"},
 		})
 
-		require.NoError(t, err)
-		assert.Equal(t, notification.ChannelSMS, captured.Channel)
+		require.ErrorIs(t, err, channelconnection.ErrProviderRetired)
+		assert.Empty(t, captured.Channel)
 	})
 
 	t.Run("no template and no body returns error", func(t *testing.T) {

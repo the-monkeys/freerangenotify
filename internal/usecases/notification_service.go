@@ -77,11 +77,17 @@ func (s *NotificationService) prepareMessaging(ctx context.Context, n *notificat
 			}
 			n.Content.Data = data
 		}
+		var tmpl *template.Template
 		if n.TemplateID != "" {
-			tmpl, err := s.resolveTemplate(ctx, n.AppID, n.TemplateID)
+			var err error
+			tmpl, err = s.resolveTemplate(ctx, n.AppID, n.TemplateID)
 			if err != nil {
 				return err
 			}
+		} else if n.Channel == notification.ChannelSMS {
+			tmpl = &template.Template{Subject: n.Content.Title, Body: n.Content.Body, Variables: extractVariables(n.Content.Body)}
+		}
+		if tmpl != nil {
 			appName := ""
 			for _, variable := range tmpl.Variables {
 				if variable == "product" {
