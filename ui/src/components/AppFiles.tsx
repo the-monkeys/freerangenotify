@@ -128,16 +128,16 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
 
     return (
         <Card>
-            <CardHeader className="flex flex-row items-start justify-between gap-4">
-                <div>
+            <CardHeader className="flex flex-col items-start justify-between gap-4 sm:flex-row">
+                <div className="min-w-0">
                     <CardTitle>Files</CardTitle>
                     <p className="text-sm text-muted-foreground mt-1">
                         Managed files. Reference any row's <code className="font-mono">file_id</code> from a notification's
                         attachments, or share via a short-lived signed download URL. Upload and provider limits apply. <a href="/docs/file-attachments" className="underline">File guide</a>.
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
-                    <Button type="button" size="sm" variant="outline" onClick={() => void load()} disabled={loading}>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Button type="button" size="sm" className="min-h-11" variant="outline" onClick={() => void load()} disabled={loading}>
                         <RefreshCw className={`h-3.5 w-3.5 mr-1 ${loading ? 'animate-spin' : ''}`} />
                         Refresh
                     </Button>
@@ -154,6 +154,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                     <Button
                         type="button"
                         size="sm"
+                        className="min-h-11"
                         onClick={() => fileInputRef.current?.click()}
                         disabled={uploading}
                     >
@@ -171,7 +172,8 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder="Filter by name, ID, or MIME type"
-                        className="max-w-sm h-9 text-sm"
+                        aria-label="Filter files by name, ID, or MIME type"
+                        className="max-w-sm min-h-11 text-sm"
                     />
                 </div>
 
@@ -224,6 +226,8 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                                                 size="sm"
                                                 variant="ghost"
                                                 title="Copy file ID"
+                                                aria-label={`Copy file ID for ${f.name}`}
+                                                className="min-h-11 min-w-11"
                                                 onClick={() => void handleCopyId(f.file_id)}
                                             >
                                                 <Copy className="h-3.5 w-3.5" />
@@ -233,6 +237,8 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                                                 size="sm"
                                                 variant="ghost"
                                                 title="Download"
+                                                aria-label={`Download ${f.name}`}
+                                                className="min-h-11 min-w-11"
                                                 onClick={() => void handleDownload(f)}
                                             >
                                                 <Download className="h-3.5 w-3.5" />
@@ -242,6 +248,8 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                                                 size="sm"
                                                 variant="ghost"
                                                 title="Delete"
+                                                aria-label={`Delete ${f.name}`}
+                                                className="min-h-11 min-w-11"
                                                 onClick={() => setPendingDelete(f)}
                                             >
                                                 <Trash2 className="h-3.5 w-3.5 text-red-500" />
