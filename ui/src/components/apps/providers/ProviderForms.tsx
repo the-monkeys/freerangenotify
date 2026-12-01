@@ -180,16 +180,28 @@ export const ProviderFormTeams: React.FC<ProviderFormProps> = ({ onSubmit, loadi
 
 // ── Generic Form ──
 
+function headersJSONError(value: string): string {
+    if (!value.trim()) return '';
+    try {
+        const parsed: unknown = JSON.parse(value);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            && Object.values(parsed).every(item => typeof item === 'string')) return '';
+    } catch { /* Show the same actionable message for syntax and shape errors. */ }
+    return 'Enter a JSON object with string header values, for example {"X-Custom": "value"}.';
+}
+
 export const ProviderFormGeneric: React.FC<ProviderFormProps> = ({ onSubmit, loading }) => {
     const fieldId = useId();
     const [name, setName] = useState('');
     const [webhookUrl, setWebhookUrl] = useState('');
     const [headersJson, setHeadersJson] = useState('');
+    const headersError = useMemo(() => headersJSONError(headersJson), [headersJson]);
     const [sigVer, setSigVer] = useState<ProviderSignatureVersion>('v1');
 
     return (
         <form onSubmit={async (e) => {
             e.preventDefault();
+            if (headersError) return;
             let headers: Record<string, string> | undefined;
             if (headersJson.trim()) {
                 try { headers = JSON.parse(headersJson); } catch {
@@ -209,14 +221,17 @@ export const ProviderFormGeneric: React.FC<ProviderFormProps> = ({ onSubmit, loa
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-headers`} className="text-xs">Custom Headers (JSON, optional)</Label>
                 <Textarea id={`${fieldId}-headers`}
+                    aria-invalid={!!headersError}
+                    aria-describedby={headersError ? `${fieldId}-headers-error` : undefined}
                     className="h-[80px] font-mono text-xs"
                     value={headersJson}
                     onChange={e => setHeadersJson(e.target.value)}
                     placeholder='{"Authorization": "Bearer ..."}'
                 />
+                {headersError && <p id={`${fieldId}-headers-error`} role="alert" className="text-xs text-destructive">{headersError}</p>}
             </div>
             <SigVersionSelect value={sigVer} onChange={setSigVer} />
-            <SubmitButton loading={loading} />
+            <SubmitButton loading={loading} disabled={!!headersError} />
         </form>
     );
 };
@@ -229,6 +244,7 @@ export const ProviderFormCustom: React.FC<ProviderFormProps> = ({ onSubmit, load
     const [channel, setChannel] = useState('webhook');
     const [webhookUrl, setWebhookUrl] = useState('');
     const [headersJson, setHeadersJson] = useState('');
+    const headersError = useMemo(() => headersJSONError(headersJson), [headersJson]);
     const [sigVer, setSigVer] = useState<ProviderSignatureVersion>('v1');
 
     const CHANNELS = ['webhook', 'discord', 'slack', 'teams', 'email', 'push', 'sms', 'whatsapp', 'sse'];
@@ -249,6 +265,7 @@ export const ProviderFormCustom: React.FC<ProviderFormProps> = ({ onSubmit, load
     return (
         <form onSubmit={async (e) => {
             e.preventDefault();
+            if (headersError) return;
             let headers: Record<string, string> | undefined;
             if (headersJson.trim()) {
                 try { headers = JSON.parse(headersJson); } catch { return; }
@@ -277,10 +294,11 @@ export const ProviderFormCustom: React.FC<ProviderFormProps> = ({ onSubmit, load
             </div>
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-headers`} className="text-xs">Custom Headers (JSON, optional)</Label>
-                <Textarea id={`${fieldId}-headers`} className="h-[80px] font-mono text-xs" value={headersJson} onChange={e => setHeadersJson(e.target.value)} placeholder='{"Authorization": "Bearer ..."}' />
+                <Textarea id={`${fieldId}-headers`} aria-invalid={!!headersError} aria-describedby={headersError ? `${fieldId}-headers-error` : undefined} className="h-[80px] font-mono text-xs" value={headersJson} onChange={e => setHeadersJson(e.target.value)} placeholder='{"Authorization": "Bearer ..."}' />
+                {headersError && <p id={`${fieldId}-headers-error`} role="alert" className="text-xs text-destructive">{headersError}</p>}
             </div>
             <SigVersionSelect value={sigVer} onChange={setSigVer} />
-            <SubmitButton loading={loading} />
+            <SubmitButton loading={loading} disabled={!!headersError} />
         </form>
     );
 };
