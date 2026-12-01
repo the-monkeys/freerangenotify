@@ -41,7 +41,7 @@ These are navigation smoke results only. They do not certify each tab's buttons,
 
 Evidence is in `output/smoke-overview/`: initial smoke JSON, API timing JSON, language/channel checks, responsive checks, real browser screenshots and the latest build log. This output directory is not staged because it contains unrelated existing artifacts; the repository records above describe the actual scope.
 
-## Remaining work and usability feedback
+## Remaining work and usability feedback at the initial checkpoint
 
 Continue the approved plan in order: complete Overview's role, validation, pending-submit, failure-state, leave/reload and performance cases; then Subscribers and its dependencies. Do not mark all application tabs tested from this navigation smoke.
 
@@ -52,3 +52,47 @@ For nontechnical customers, prioritize familiar task names and amounts formatted
 Technical-documentation coverage now explicitly tracks each tested API flow's credentials, prerequisites, examples, errors, pagination, retries/idempotency and compatibility. The API guide's account/application authentication and logout guidance was corrected and independently reviewed; remaining guide sections are not claimed fully verified. Missing capabilities, confirmed defects and usability improvements must stay separate in the inventory, with an acceptance case and individual commit for each repair.
 
 Production registrations, active users, paying customers and revenue remain unknown/unverified. No distribution or outreach action occurred during this local quality batch. The defect/feature inventory is still incomplete.
+
+## Continuation: Overview and Subscribers
+
+This section supersedes the initial checkpoint's pending Overview items where evidence is listed below. The branch remains `codex/business-billing-end-to-end`. Every repair has its own local commit. There was no push, PR, GitHub Actions run or production deployment.
+
+### Repairs and evidence
+
+- `467af20`: prevent overlapping Overview saves, disable the pending form, and release it on success or failure. Actual-handler regression failed with two writes and passes with one; browser pending/error/retry/save/reload checks passed.
+- `234a3a1`: protect unsaved Overview edits when leaving the application, retain drafts between its tabs, and preserve a draft against a delayed settings refresh. The existing billing warning remains covered. Browser Stay, Discard, clean navigation and saved-name readback passed. The delayed-response case is tested at the actual handler boundary with current draft state changed while awaiting the response.
+- `26f1754`: persist an explicitly empty description. Actual HTTP-handler tests cover replace/clear/omit/null, validation, owner/admin success and editor/viewer/nonmember denial. These tests inject identity and mock persistence; they are not real browser sessions for every role. Real API replace/omit/null/clear readbacks and inbuilt-browser clear/save/reload passed. Application ownership, tenant and API reference were retained. Only the owned smoke application's description was deliberately cleared.
+- `a233a07`: preserve category subscriptions, optional channels, throttles and quiet-hour details during basic subscriber edits. A failing actual-handler test and a browser reproduction established the loss; the repair passed browser editing and full preference readback on synthetic records.
+- `889f811`: an empty optional phone stays empty until the user supplies a number. Mount, country-change, clearing and existing-number regressions passed; a real name-only edit retained the empty phone.
+- `f324b8b`: associate Language/Timezone labels with their selectors and name subscriber row actions. Browser label/action assertions and saved language/timezone readback passed.
+- `23fead3`: reject concurrent create/update submissions while preserving deliberate later actions and failure recovery. Actual-handler tests cover both operations and retry. The browser showed disabled pending controls and one created subscriber after the repeated-click case.
+- `4dfb88f`: retain null/omitted channel overrides instead of converting them to enabled settings during a name edit. The browser and API retained `email_enabled:null`, `push_enabled:false`, `sms_enabled:null`, categories, throttles and other channel preferences.
+- `05a20df`: show a dash for the inherited checkbox state. Visual review caught a tick despite correct mixed semantics. Controlled/uncontrolled regressions failed before the repair, then passed. The browser verified visible dash/hidden tick for mixed, visible tick for checked, no glyph for unchecked, and restored inheritance after cancelling the unsaved test. Light and dark screenshots were recaptured after correction.
+- `c7e876c`: support multiword subscriber names without reindexing. Query regressions, existing app/linked-user query tests and an opt-in query against the owned Elasticsearch fixture passed. Browser full-name, email, internal-ID and phone searches returned their expected different records. A literal `*` produced no matches rather than every subscriber.
+- `ee807ad`: single and bulk creation use atomic create-only writes for existing internal identities, retaining the billing admission/credit checks and explicit update/upsert paths. Fake Elasticsearch transport tests first reproduced legacy replacement, then verified same-app/cross-app conflict and unchanged documents. Service conflicts remain typed instead of becoming database errors. The final rebuilt API returned 409 for same-app and cross-app duplicate creates; bulk reported one failed item and zero creates, with the complete original subscriber unchanged. The inbuilt browser demonstrated the duplicate-ID error and retained the original row.
+
+`a47062f` separately adds CSV regression coverage; `8bcc183` updates API documentation. These are test/documentation commits, not additional completed product features. Independent read-only review found no important regression in the identity protection changes and related API guidance.
+
+### Subscriber journeys and dependencies
+
+- Created synthetic subscribers through the UI, edited basic details, exercised language/timezone and quiet-hour controls, and checked persistence. For native time inputs, ordinary automation fill did not update React state; native key input was used for the successful quiet-hour save/readback. The owned preference fixture was then restored to its documented baseline.
+- Imported 22 synthetic CSV rows. Repeating the same file reported zero created, zero updated, 22 skipped and zero failed. Pagination returned 20+6 distinct records at that stage; the final read check returned 20+7 after adding the owned identity fixture, with no duplicate IDs between pages.
+- A CSV with a valid first row and invalid later email was rejected with its row number. API lookup confirmed that the earlier valid row was not partly created. Parser checks also cover quoted names, BOM input, ambiguous headers, column mismatches and 501-row batch attribution.
+- Delete confirmation and cancellation retained the selected subscriber. Permanent deletion was not exercised.
+- The CSV Template control was clicked, but the inbuilt-browser download-capture operation failed. No newly downloaded artifact was verified. This is an outstanding check, not evidence that the application's download is broken or working.
+- Created one isolated email template. Its original UI submission timed out during local service contention; a later scoped API lookup found the saved template, so it was not resubmitted. The reloaded UI listed it once. Desktop/Tablet/Mobile preview controls and a supplied `customer_name` rendered correctly.
+- Selected the existing UI-created subscriber and stored template through Notifications → Create Notification → Quick Send. One email was accepted, persisted as Sent after refresh, and captured once in the owned Mailpit service with the correct recipient, subject and rendered body. The recipient was `ui-subscriber-review@example.test`; the stored notification is `82e52f2e-6d1c-47d0-8295-beecc3780175`. Global SMTP routing to Mailpit and the absence of an app email override were verified before sending. No external recipient or paid provider was used.
+
+### Verification boundaries and follow-ups
+
+The final UI production build passed in 30.23s with the existing large-chunk warnings. The combined focused Node suite passed 24/24 tests. Actual Go handler, service-conflict, repository billing/identity/query tests and the owned live search check passed. Static rendering and extracted handlers supplement browser checks; they do not replace a complete mounted lifecycle or security audit.
+
+Direct API checks returned 401 for missing/invalid credentials and 404 for a subscriber requested through another application's scoped credential. The earlier non-owner application read returned 403. No unauthorized mutation was attempted against protected customer records.
+
+After local services recovered, 20 sequential authenticated reads per endpoint measured: Overview p50 14ms/p95 25ms/max 40ms; Subscribers p50 54ms/p95 88ms/max 89ms. Earlier startup/search timeouts, Elasticsearch 503s and shared-host CPU pressure remain recorded failures. The initial cold backend compilation took 3101.5s; the warmed API-only rebuild completed afterward. These steady-state samples do not establish production performance or resolve cold-start/resource-contention behavior.
+
+The subscriber editor was inspected in light/dark themes at measured CSS widths 390,768,1440. Reflow observations also covered smaller/intermediate widths; rapidly queued viewport changes sometimes returned an earlier size, so intended sizes were not counted as evidence without actual measurements. No document-wide horizontal overflow was observed at the verified primary widths; tables retain their own horizontal scroll. Name→Email keyboard focus and selected/mixed control semantics were checked. Real devices, full contrast/zoom/screen-reader checks and universal 44px touch targets are not certified.
+
+Screenshots and private verification outputs remain under `output/smoke-overview/` and the existing ignored local test folder. The inbuilt browser was used throughout; theme and viewport were restored. Protected application hashes, financial fixtures (including the INR90 refund and INR100 credit) and three original templates passed the final preservation checks. The large template fixture contains 87 stored version documents: all 85 seeded IDs remain present, plus its pre-existing v2/v3 records; the first template's v1/v2/v3 history is intact. An initial assertion of 85 physical documents was corrected after inspecting those version records. Production usage/growth metrics remain unknown, and synthetic records are excluded.
+
+Continue the approved tab order for detailed coverage. Carry the download-artifact gap and permanent-delete case forward explicitly. The Notifications dependency passed its main email journey; its full button/role/device audit remains separate. Visible follow-ups include unnamed quick-send selectors, the webhook-oriented rich-content presentation while composing email, and the distinction between an accepted/queued toast and completed delivery. These observations have not been silently counted as repaired features.
