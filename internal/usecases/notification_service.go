@@ -1120,6 +1120,10 @@ func (s *NotificationService) Retry(ctx context.Context, notificationID, appID s
 	}
 
 	// Fetch Application to check retry limit settings
+	if err := channelconnection.CheckStoredAdmission(notif); err != nil {
+		return err
+	}
+
 	app, err := s.appRepo.GetByID(ctx, notif.AppID)
 	retryLimit := s.maxRetries
 	if err == nil {

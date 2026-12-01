@@ -35,6 +35,14 @@ type ChannelDispatchService struct {
 }
 
 func (s *ChannelDispatchService) PrepareChannelDelivery(ctx context.Context, n *notification.Notification, u *user.User) (*channelconnection.PreparedDelivery, error) {
+	if n != nil {
+		_, stored := n.Metadata[channelconnection.DeliveryMetadataKey]
+		if stored || !channelconnection.IsMSG91Admission(ctx) {
+			if err := channelconnection.CheckStoredAdmission(n); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if n == nil || u == nil || u.Phone == "" {
 		return nil, fmt.Errorf("messaging recipient phone required")
 	}
@@ -74,12 +82,6 @@ func (s *ChannelDispatchService) PrepareChannelDelivery(ctx context.Context, n *
 			return nil, err
 		}
 	}
-	if snap.CredentialSource == "system" && snap.Revision == 0 && snap.Provider != "meta" && n.Channel == notification.ChannelWhatsApp && (n.Content.Data["whatsapp_template"] != nil || n.Content.Data["whatsapp_rich"] != nil || n.Content.Data["whatsapp_interactive"] != nil || n.Content.Data["whatsapp_location"] != nil || n.Content.Data["whatsapp_video"] != nil) {
-		snap, err = s.Connections.LegacyProviderSnapshot(ctx, n.AppID, n.EnvironmentID, n.Channel, "meta")
-		if err != nil {
-			return nil, err
-		}
-	}
 	// Disable only new admissions. Stored snapshots keep their original recovery path.
 	if snap.Provider == "meta" && s.MetaEnabled != nil && !*s.MetaEnabled && n.Metadata[channelconnection.DeliveryMetadataKey] == nil {
 		return nil, fmt.Errorf("Meta delivery is disabled")
@@ -98,10 +100,8 @@ func (s *ChannelDispatchService) PrepareChannelDelivery(ctx context.Context, n *
 		copy := *u
 		copy.Phone = notification.NormalizePhone(u.Phone)
 		u = &copy
-	case "twilio":
-		if snap.Credentials["auth_token"] == "" {
-			return nil, fmt.Errorf("messaging credentials unavailable")
-		}
+	case "twilio", "whatsapp":
+		return nil, channelconnection.ErrProviderRetired
 	case "meta":
 		if n.Channel != notification.ChannelWhatsApp || snap.Credentials["access_token"] == "" {
 			return nil, fmt.Errorf("Meta connection unavailable")
@@ -287,12 +287,8 @@ func (s *ChannelDispatchService) DispatchPrepared(ctx context.Context, d *channe
 			return nil, e
 		}
 		p, err = providers.NewMSG91Provider(providers.MSG91Config{Config: cfg, AuthKey: snap.Credentials["authkey"], Payload: *payload, CredentialSource: snap.CredentialSource}, logger)
-	case "twilio":
-		if snap.Channel == notification.ChannelSMS {
-			p, err = providers.NewTwilioProvider(providers.TwilioConfig{Config: cfg, AccountSID: snap.AccountID, AuthToken: snap.Credentials["auth_token"], FromNumber: snap.SenderID}, logger)
-		} else {
-			p, err = providers.NewWhatsAppProvider(providers.WhatsAppConfig{Config: cfg, AccountSID: snap.AccountID, AuthToken: snap.Credentials["auth_token"], FromNumber: snap.SenderID}, logger)
-		}
+	case "twilio", "whatsapp":
+		return nil, channelconnection.ErrProviderRetired
 	case "exotel":
 		if !s.ExotelEnabled {
 			return nil, fmt.Errorf("domestic SMS disabled")

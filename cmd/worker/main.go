@@ -93,11 +93,6 @@ func main() {
 			"from_email": cfg.Providers.SendGrid.FromEmail,
 			"from_name":  cfg.Providers.SendGrid.FromName,
 		},
-		"twilio": {
-			"account_sid": cfg.Providers.Twilio.AccountSID,
-			"auth_token":  cfg.Providers.Twilio.AuthToken,
-			"from_number": cfg.Providers.Twilio.FromNumber,
-		},
 		"webhook": {
 			"secret":      cfg.Providers.Webhook.Secret,
 			"timeout":     float64(cfg.Providers.Webhook.Timeout),
@@ -114,14 +109,6 @@ func main() {
 			"default_webhook_url": cfg.Providers.Discord.DefaultWebhookURL,
 			"timeout":             float64(cfg.Providers.Discord.Timeout),
 			"max_retries":         float64(cfg.Providers.Discord.MaxRetries),
-		},
-		"whatsapp": {
-			"enabled":     cfg.Providers.WhatsApp.Enabled,
-			"account_sid": cfg.Providers.WhatsApp.AccountSID,
-			"auth_token":  cfg.Providers.WhatsApp.AuthToken,
-			"from_number": cfg.Providers.WhatsApp.FromNumber,
-			"timeout":     float64(cfg.Providers.WhatsApp.Timeout),
-			"max_retries": float64(cfg.Providers.WhatsApp.MaxRetries),
 		},
 		"meta_whatsapp": {
 			"enabled":         cfg.Providers.MetaWhatsApp.Enabled,

@@ -21,8 +21,6 @@ type ChannelSenderResolver struct {
 	apps          application.Repository
 	bindings      SenderBindingStore
 	MetaSecret    string
-	TwilioAccount string
-	TwilioSecret  string
 }
 
 var ErrAdmittedStatusNotFound = errors.New("admitted status not found")
@@ -30,6 +28,9 @@ var ErrAdmittedStatusNotFound = errors.New("admitted status not found")
 // ResolveAdmittedStatus authenticates using the original delivery revision;
 // current sender claims may have been disconnected or assigned elsewhere.
 func (r *ChannelSenderResolver) ResolveAdmittedStatus(ctx context.Context, provider, account, sender, message string) (*InboundSenderBinding, error) {
+	if channelconnection.IsRetiredProvider(provider) {
+		return nil, channelconnection.ErrProviderRetired
+	}
 	lookup, ok := r.Notifications.(interface {
 		FindAdmittedChannelStatus(context.Context, string, string, string, string) (*notification.Notification, error)
 	})
@@ -128,6 +129,9 @@ func (r *ChannelSenderResolver) ResolveMetaTemplateSenders(ctx context.Context, 
 	return out, nil
 }
 func (r *ChannelSenderResolver) ResolveInboundSender(ctx context.Context, provider, accountID, senderID string) (*InboundSenderBinding, error) {
+	if channelconnection.IsRetiredProvider(provider) {
+		return nil, channelconnection.ErrProviderRetired
+	}
 	if accountID == "" || senderID == "" {
 		return nil, fmt.Errorf("inbound account and sender required")
 	}
@@ -149,9 +153,6 @@ func (r *ChannelSenderResolver) ResolveInboundSender(ctx context.Context, provid
 				return nil, err
 			}
 			secret := snap.Credentials["app_secret"]
-			if provider == "twilio" {
-				secret = snap.Credentials["auth_token"]
-			}
 			canonicalSender := strings.TrimPrefix(senderID, "whatsapp:")
 			id := fmt.Sprintf("%x", sha256.Sum256([]byte(provider+"\x00"+accountID+"\x00"+canonicalSender)))
 			explicit = &InboundSenderBinding{ID: id, AppID: row.AppID, EnvironmentID: row.EnvironmentID, Provider: provider, AccountID: accountID, SenderID: canonicalSender, SigningSecret: secret}
@@ -162,7 +163,7 @@ func (r *ChannelSenderResolver) ResolveInboundSender(ctx context.Context, provid
 	if finder, ok := r.apps.(interface {
 		FindWhatsAppSenderForAccount(context.Context, string, string, string, string) ([]*application.Application, error)
 	}); ok {
-		candidates, err = finder.FindWhatsAppSenderForAccount(ctx, provider, accountID, senderID, r.TwilioAccount)
+		candidates, err = finder.FindWhatsAppSenderForAccount(ctx, provider, accountID, senderID, "")
 		if err != nil {
 			return nil, err
 		}
@@ -201,15 +202,6 @@ func (r *ChannelSenderResolver) ResolveInboundSender(ctx context.Context, provid
 			if secret == "" {
 				secret = r.MetaSecret
 			}
-		}
-		if provider == "twilio" {
-			acct := cfg.AccountSID
-			secret = cfg.AuthToken
-			if acct == "" {
-				acct = r.TwilioAccount
-				secret = r.TwilioSecret
-			}
-			match = (cfg.Provider == "" || cfg.Provider == "twilio") && acct == accountID && strings.TrimPrefix(cfg.FromNumber, "whatsapp:") == strings.TrimPrefix(senderID, "whatsapp:")
 		}
 		if !match {
 			continue

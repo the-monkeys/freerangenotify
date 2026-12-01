@@ -54,7 +54,10 @@ func (d *PhoneOTPDispatcher) DispatchPhoneVerificationOTP(ctx context.Context, u
 		return unavailable()
 	}
 	snap := *d.Snapshot
-	if snap.AppID != "__platform_auth" || snap.Channel != notification.ChannelSMS || snap.CredentialSource != "system" || snap.AccountID == "" || snap.SenderID == "" || snap.Provider != "twilio" && snap.Provider != "vonage" && snap.Provider != "msg91" || snap.Provider == "twilio" && snap.Credentials["auth_token"] == "" || snap.Provider == "vonage" && snap.Credentials["api_secret"] == "" {
+	if channelconnection.IsRetiredProvider(snap.Provider) {
+		return unavailable()
+	}
+	if snap.AppID != "__platform_auth" || snap.Channel != notification.ChannelSMS || snap.CredentialSource != "system" || snap.AccountID == "" || snap.SenderID == "" || snap.Provider != "vonage" && snap.Provider != "msg91" || snap.Provider == "vonage" && snap.Credentials["api_secret"] == "" {
 		return unavailable()
 	}
 	if uid == "" || !regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`).MatchString(phone) || !regexp.MustCompile(`^[0-9]{6}$`).MatchString(code) {

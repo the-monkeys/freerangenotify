@@ -98,6 +98,7 @@ func (r *connectionEnvironments) GetByID(context.Context, string) (*environment.
 func TestChannelConnectionEnvironmentAndMigration(t *testing.T) {
 	ctx := context.Background()
 	s := connectionTestService()
+	s.Apps.(*connectionApps).app.Settings.WhatsApp = &application.WhatsAppAppConfig{Provider: "meta", MetaWABAID: "legacy", MetaPhoneNumberID: "phone", MetaAccessToken: "fixture-legacy"}
 	s.Environments = &connectionEnvironments{}
 	ch := notification.ChannelWhatsApp
 	dry, err := s.MigrateLegacyConnection(ctx, "a", ch, false)
@@ -119,7 +120,7 @@ func TestChannelConnectionEnvironmentAndMigration(t *testing.T) {
 	if err != nil || again.Action != "already_explicit" {
 		t.Fatal("migration not resumable", err)
 	}
-	_, err = s.UpdateConnection(ctx, channelconnection.ID("a", "prod", ch), 0, channelconnection.Patch{AppID: "a", EnvironmentID: "prod", Channel: ch, Provider: textPointer("twilio"), CredentialSource: textPointer("byoc"), AccountID: textPointer("production-account"), SenderID: textPointer("+456"), Secrets: map[string]string{"auth_token": "fixture-env"}})
+	_, err = s.UpdateConnection(ctx, channelconnection.ID("a", "prod", ch), 0, channelconnection.Patch{AppID: "a", EnvironmentID: "prod", Channel: ch, Provider: textPointer("meta"), CredentialSource: textPointer("byoc"), AccountID: textPointer("production-account"), SenderID: textPointer("+456"), Secrets: map[string]string{"access_token": "fixture-env"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,6 +128,7 @@ func TestChannelConnectionEnvironmentAndMigration(t *testing.T) {
 	if err != nil || got.AccountID != "production-account" || got.EnvironmentID != "prod" {
 		t.Fatal("environment override ignored", err)
 	}
+	s.Apps.(*connectionApps).app.Settings.WhatsApp = &application.WhatsAppAppConfig{Provider: "meta", MetaWABAID: "legacy", MetaPhoneNumberID: "phone", MetaAccessToken: "fixture-legacy"}
 	s.Environments = nil
 	if _, err = s.ResolveDeliveryConnection(ctx, "a", "prod", ch); err == nil {
 		t.Fatal("unknown environment inherited parent")
@@ -137,7 +139,7 @@ func TestChannelConnectionCompatibility(t *testing.T) {
 	s := connectionTestService()
 	ch := notification.ChannelWhatsApp
 	t.Run("legacy Twilio aliases without global credentials", func(t *testing.T) {
-		got, err := s.ResolveDeliveryConnection(ctx, "a", "", ch)
+		got, err := s.LegacySnapshot(ctx, "a", "", ch)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -164,7 +166,7 @@ func TestChannelConnectionCompatibility(t *testing.T) {
 			t.Fatalf("stale writer accepted: %v", err)
 		}
 		envID := channelconnection.ID("a", "default", notification.ChannelSMS)
-		_, err = s.UpdateConnection(ctx, envID, 0, channelconnection.Patch{AppID: "a", Channel: notification.ChannelSMS, Provider: textPointer("twilio"), CredentialSource: textPointer("byoc"), AccountID: textPointer("independent"), SenderID: textPointer("+456"), Secrets: map[string]string{"auth_token": "fixture-sms"}})
+		_, err = s.UpdateConnection(ctx, envID, 0, channelconnection.Patch{AppID: "a", Channel: notification.ChannelSMS, Provider: textPointer("vonage"), CredentialSource: textPointer("byoc"), AccountID: textPointer("independent"), SenderID: textPointer("+456"), Secrets: map[string]string{"api_secret": "fixture-sms"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -206,15 +208,14 @@ func TestChannelConnectionCompatibility(t *testing.T) {
 }
 func TestChannelConnectionOnboardingLegacySecretRetention(t *testing.T) {
 	s := connectionTestService()
-	ctx := context.Background()
-	provider, source, account, sender := "twilio", "byoc", "legacy", "+456"
-	_, err := s.UpdateConnection(ctx, channelconnection.ID("a", "default", notification.ChannelWhatsApp), 0, channelconnection.Patch{AppID: "a", Channel: notification.ChannelWhatsApp, Provider: &provider, CredentialSource: &source, AccountID: &account, SenderID: &sender})
-	if err != nil {
-		t.Fatal(err)
+	before, _ := json.Marshal(s.Apps.(*connectionApps).app)
+	_, err := s.UpdateConnection(context.Background(), channelconnection.ID("a", "default", notification.ChannelWhatsApp), 0, channelconnection.Patch{AppID: "a", Channel: notification.ChannelWhatsApp, Provider: textPointer("twilio")})
+	if err == nil {
+		t.Fatal("retired connection onboarding remained active")
 	}
-	snap, err := s.ResolveDeliveryConnection(ctx, "a", "default", notification.ChannelWhatsApp)
-	if err != nil || snap.Credentials["auth_token"] != "fixture-legacy" {
-		t.Fatal("blank new connection form erased legacy credential", err)
+	after, _ := json.Marshal(s.Apps.(*connectionApps).app)
+	if string(before) != string(after) {
+		t.Fatal("historical credentials changed")
 	}
 }
 func TestChannelConnectionMigrationUnconfiguredChannel(t *testing.T) {

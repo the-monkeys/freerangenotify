@@ -44,6 +44,7 @@ func TestPhase3ReviewStaleWorkerCannotChangeWinner(t *testing.T) {
 	repo.notifications["n"] = &notification.Notification{NotificationID: "n", AppID: "app-1", UserID: "user-1", Channel: notification.ChannelSMS, Status: notification.StatusQueued}
 	p := newProcessorForTest(repo.stubNotifRepo, nil, map[string]*user.User{"user-1": makeUser()}, nil, nil, nil)
 	p.notifRepo = repo
+	addWorkerMessagingFixture(repo.notifications["n"])
 	p.processNotification(context.Background(), makeQueueItem("n"), zap.NewNop())
 	if !repo.claimed || repo.statusWrites != 0 || repo.notifications["n"].Status != notification.StatusSent {
 		t.Fatalf("stale worker rewrote winner: claim=%v writes=%d status=%s", repo.claimed, repo.statusWrites, repo.notifications["n"].Status)
@@ -52,7 +53,7 @@ func TestPhase3ReviewStaleWorkerCannotChangeWinner(t *testing.T) {
 func TestPhase3ReviewRecurringEnvironment(t *testing.T) {
 	repo := newStubNotifRepo()
 	p := newProcessorForTest(repo, nil, nil, nil, nil, nil)
-	n := &notification.Notification{NotificationID: "n", AppID: "app-1", EnvironmentID: "staging", Channel: notification.ChannelSMS, Recurrence: &notification.Recurrence{CronExpression: "@hourly"}, CreatedAt: time.Now()}
+	n := &notification.Notification{NotificationID: "n", AppID: "app-1", EnvironmentID: "staging", Channel: notification.ChannelEmail, Recurrence: &notification.Recurrence{CronExpression: "@hourly"}, CreatedAt: time.Now()}
 	p.handleRecurrence(context.Background(), n)
 	if len(repo.created) != 1 || repo.created[0].EnvironmentID != "staging" {
 		t.Fatal("recurrence lost its environment")
@@ -73,6 +74,7 @@ func TestPhase3ReviewExpiredMessageWithProcessingClaim(t *testing.T) {
 	repo.notifications[n.NotificationID] = n
 	p := newProcessorForTest(repo.stubNotifRepo, nil, nil, nil, nil, nil)
 	p.notifRepo = repo
+	addWorkerMessagingFixture(n)
 	p.processNotification(context.Background(), makeQueueItem(n.NotificationID), zap.NewNop())
 	if n.Status != notification.StatusFailed || n.Metadata["failure_code"] != "notification_expired" {
 		t.Fatal("expired message stuck before processing claim")
@@ -136,7 +138,7 @@ func TestPhase3ReviewInboxRepairAndFailures(t *testing.T) {
 	for _, terminal := range []bool{false, true} {
 		t.Run(fmt.Sprint(terminal), func(t *testing.T) {
 			repo := newStubNotifRepo()
-			n := &notification.Notification{NotificationID: "n", AppID: "app-1", UserID: "missing", Channel: notification.ChannelWhatsApp, Status: notification.StatusQueued, Metadata: map[string]interface{}{channelconnection.DeliveryMetadataKey: channelconnection.Snapshot{AppID: "app-1", Provider: "twilio", AccountID: "account", SenderID: "sender"}, "channel_destination": "+919876543210"}}
+			n := &notification.Notification{NotificationID: "n", AppID: "app-1", UserID: "missing", Channel: notification.ChannelWhatsApp, Status: notification.StatusQueued, Metadata: map[string]interface{}{channelconnection.DeliveryMetadataKey: channelconnection.Snapshot{AppID: "app-1", ConnectionID: "fixture", Channel: notification.ChannelWhatsApp, Provider: "meta", AccountID: "account", SenderID: "sender"}, "channel_destination": "+919876543210"}}
 			if terminal {
 				n.Status = notification.StatusSent
 			}
@@ -174,6 +176,7 @@ func TestPhase3ReviewMissingBoundReservationDoesNotAdmit(t *testing.T) {
 	p := newProcessorForTest(repo, nil, map[string]*user.User{"user-1": makeUser()}, nil, nil, nil)
 	balance := &reviewBalance{deliveryTestBalanceRepo: deliveryTestBalanceRepo{balance: &billing.CreditBalance{ID: "sub", TenantID: "app-1", CreditsTotal: 100, CreditsRemaining: 100}}}
 	p.creditService = services.NewCreditService(balance, &deliveryTestLedger{}, &deliveryTestSubscriptionRepo{sub: &license.Subscription{Plan: "standard", Metadata: map[string]interface{}{"billing_model": "credits"}}}, nil, nil, nil, nil, zap.NewNop(), true)
+	addWorkerMessagingFixture(n)
 	p.processNotification(context.Background(), makeQueueItem("n"), zap.NewNop())
 	if balance.reserves != 0 || n.Status != notification.StatusFailed {
 		t.Fatal("missing financial admission silently replaced")
@@ -199,6 +202,7 @@ func TestPhase3ReviewLosingLeaseReleasesUnusedCompatibilityHold(t *testing.T) {
 	p.notifRepo = repo
 	balance := &reviewBalance{deliveryTestBalanceRepo: deliveryTestBalanceRepo{balance: &billing.CreditBalance{ID: "sub", TenantID: "app-1", CreditsTotal: 100, CreditsRemaining: 100}}}
 	p.creditService = services.NewCreditService(balance, &deliveryTestLedger{}, &deliveryTestSubscriptionRepo{sub: &license.Subscription{Plan: "standard", Metadata: map[string]interface{}{"billing_model": "credits"}}}, nil, nil, nil, nil, zap.NewNop(), true)
+	addWorkerMessagingFixture(n)
 	p.processNotification(context.Background(), makeQueueItem("n"), zap.NewNop())
 	if balance.reserves != 1 || balance.releases != 1 || balance.commits != 0 {
 		t.Fatalf("unused losing hold not compensated: reserve=%d release=%d commits=%d", balance.reserves, balance.releases, balance.commits)
@@ -218,6 +222,7 @@ func TestPhase3ReviewLosingLeaseDoesNotReleaseReusedHold(t *testing.T) {
 		t.Fatal(e)
 	}
 	n.Metadata = map[string]interface{}{"reservation_id": old.ID}
+	addWorkerMessagingFixture(n)
 	p.processNotification(context.Background(), makeQueueItem("n"), zap.NewNop())
 	if balance.reserves != 1 || balance.releases != 0 || balance.commits != 0 {
 		t.Fatal("losing worker released a shared prior hold")

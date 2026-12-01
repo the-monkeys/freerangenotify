@@ -59,7 +59,13 @@ func TestChannelDispatchRouting(t *testing.T) {
 			} else {
 				n.Content.Data["whatsapp_template"] = map[string]interface{}{"name": "hello", "language": "en_US"}
 			}
-			d, err := service.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"})
+			d, err := service.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"})
+			if provider == "twilio" {
+				if err == nil {
+					t.Fatal("retired provider admitted")
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -73,7 +79,7 @@ func TestChannelDispatchRouting(t *testing.T) {
 			}
 			wa.AccountSID = "other"
 			wa.MetaWABAID = "other" // queued identity must fail closed
-			if _, err = service.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"}); err == nil {
+			if _, err = service.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"}); err == nil {
 				t.Fatal("queued account silently changed")
 			}
 		})
@@ -85,16 +91,16 @@ func TestChannelDispatchRejectsMissingSenderAndCSW(t *testing.T) {
 	s.Apps.(*connectionApps).app.Settings.WhatsApp.FromNumber = ""
 	service := &ChannelDispatchService{Connections: s, Logger: zap.NewNop()}
 	n := &notification.Notification{AppID: "a", Channel: notification.ChannelWhatsApp, Content: notification.Content{Body: "text"}}
-	if _, err := service.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"}); err == nil {
+	if _, err := service.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"}); err == nil {
 		t.Fatal("missing sender accepted")
 	}
 	s.Apps.(*connectionApps).app.Settings.WhatsApp.FromNumber = "+123"
-	if _, err := service.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"}); err == nil {
+	if _, err := service.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"}); err == nil {
 		t.Fatal("closed window accepted free form")
 	}
 	s.Apps.(*connectionApps).app.Settings.WhatsApp.ConnectionStatus = "disconnected"
 	n.Content.Data = map[string]interface{}{"content_sid": "HXfixture"}
-	if _, err := service.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"}); err == nil {
+	if _, err := service.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"}); err == nil {
 		t.Fatal("disconnected accepted")
 	}
 }
@@ -104,8 +110,9 @@ func TestChannelDispatchLostResponseNeverFallsBack(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; fmt.Fprint(w, `{}`) }))
 	defer server.Close()
 	s := &ChannelDispatchService{Connections: connectionTestService(), Client: &http.Client{Transport: dispatchTransport{server.URL}}, Logger: zap.NewNop()}
-	n := &notification.Notification{AppID: "a", Channel: notification.ChannelWhatsApp, Content: notification.Content{Data: map[string]interface{}{"content_sid": "HXfixture"}}}
-	d, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"})
+	s.Connections.Apps.(*connectionApps).app.Settings.WhatsApp = &application.WhatsAppAppConfig{Provider: "meta", MetaWABAID: "waba", MetaPhoneNumberID: "phone", MetaAccessToken: "fixture-token"}
+	n := &notification.Notification{AppID: "a", Channel: notification.ChannelWhatsApp, Content: notification.Content{Data: map[string]interface{}{"whatsapp_template": map[string]interface{}{"name": "approved", "language": "en_US"}}}}
+	d, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,22 +134,13 @@ func TestChannelDispatchLostResponseNeverFallsBack(t *testing.T) {
 }
 
 func TestChannelDispatchProviderTimestamp(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		a, _, _ := r.BasicAuth()
-		if a != "ACfixture" || r.URL.Path != "/2010-04-01/Accounts/ACfixture/Messages/SMfixture.json" {
-			t.Error("foreign timestamp query")
-		}
-		fmt.Fprintf(w, `{"account_sid":"ACfixture","sid":"SMfixture","to":"whatsapp:+123","from":"whatsapp:+456","date_created":%q}`, time.Now().UTC().Format(time.RFC1123Z))
-	}))
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++ }))
 	defer server.Close()
-	s := &ChannelDispatchService{Client: &http.Client{Transport: dispatchTransport{server.URL}}}
-	binding := &InboundSenderBinding{Provider: "twilio", AccountID: "ACfixture", SenderID: "+123", SigningSecret: "fixture-token"}
-	if _, err := s.ResolveTwilioInboundTimestamp(context.Background(), binding, "SMfixture", "+456"); err != nil {
-		t.Fatal(err)
-	}
-	binding.SenderID = "+789"
-	if _, err := s.ResolveTwilioInboundTimestamp(context.Background(), binding, "SMfixture", "+456"); err == nil {
-		t.Fatal("wrong sender opened conversation window")
+	service := &ChannelDispatchService{Client: &http.Client{Transport: dispatchTransport{server.URL}}}
+	_, err := service.ResolveTwilioInboundTimestamp(context.Background(), &InboundSenderBinding{Provider: "twilio"}, "old", "old")
+	if err == nil || calls != 0 {
+		t.Fatal("retired callback queried provider")
 	}
 }
 
@@ -170,7 +168,13 @@ func TestChannelDispatchSMSProviderSelection(t *testing.T) {
 			cs.System = map[notification.Channel]*channelconnection.Snapshot{notification.ChannelSMS: {Provider: provider, AccountID: "fixture-account", SenderID: "+123", Credentials: map[string]string{"auth_token": "fixture-token", "api_secret": "fixture-secret"}}}
 			s := &ChannelDispatchService{Connections: cs, Client: &http.Client{Transport: dispatchTransport{server.URL}}, VerifySystemOwner: func(context.Context, string) error { return nil }}
 			n := &notification.Notification{AppID: "a", Channel: notification.ChannelSMS, Content: notification.Content{Body: "exact text"}}
-			d, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"})
+			d, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"})
+			if provider == "twilio" {
+				if err == nil {
+					t.Fatal("retired provider admitted")
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

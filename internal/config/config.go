@@ -39,8 +39,6 @@ type MessagingConfig struct {
 	MetaSignupConfigID string `mapstructure:"meta_signup_config_id"`
 	MetaGraphVersion   string `mapstructure:"meta_graph_version"`
 	MetaAppSecret      string `mapstructure:"meta_app_secret"`
-	TwilioAccountSID   string `mapstructure:"twilio_account_sid"`
-	TwilioAuthToken    string `mapstructure:"twilio_auth_token"`
 }
 
 type PhoneVerificationConfig struct {
@@ -227,13 +225,11 @@ type ProvidersConfig struct {
 	FCM      FCMConfig      `mapstructure:"fcm"`
 	APNS     APNSConfig     `mapstructure:"apns"`
 	SendGrid SendGridConfig `mapstructure:"sendgrid"`
-	Twilio   TwilioConfig   `mapstructure:"twilio"`
 	SMTP     SMTPConfig     `mapstructure:"smtp"`
 	Webhook  WebhookConfig  `mapstructure:"webhook"`
 	// Phase 3
 	Slack        SlackProviderConfig        `mapstructure:"slack"`
 	Discord      DiscordProviderConfig      `mapstructure:"discord"`
-	WhatsApp     WhatsAppProviderConfig     `mapstructure:"whatsapp"`
 	MetaWhatsApp MetaWhatsAppProviderConfig `mapstructure:"meta_whatsapp"`
 	Resend       ResendProviderConfig       `mapstructure:"resend"`
 	Postmark     PostmarkProviderConfig     `mapstructure:"postmark"`
@@ -278,16 +274,6 @@ type DiscordProviderConfig struct {
 	DefaultWebhookURL string `mapstructure:"default_webhook_url"`
 	Timeout           int    `mapstructure:"timeout"`
 	MaxRetries        int    `mapstructure:"max_retries"`
-}
-
-// WhatsAppProviderConfig contains WhatsApp provider configuration (Phase 3, Twilio-backed)
-type WhatsAppProviderConfig struct {
-	Enabled    bool   `mapstructure:"enabled"`
-	AccountSID string `mapstructure:"account_sid"`
-	AuthToken  string `mapstructure:"auth_token"`
-	FromNumber string `mapstructure:"from_number"`
-	Timeout    int    `mapstructure:"timeout"`
-	MaxRetries int    `mapstructure:"max_retries"`
 }
 
 // MetaWhatsAppProviderConfig contains Meta Cloud API WhatsApp provider configuration.
@@ -369,15 +355,6 @@ type SendGridConfig struct {
 	APIKey     string `mapstructure:"api_key"`
 	FromEmail  string `mapstructure:"from_email"`
 	FromName   string `mapstructure:"from_name"`
-	Timeout    int    `mapstructure:"timeout"`
-	MaxRetries int    `mapstructure:"max_retries"`
-}
-
-// TwilioConfig contains Twilio configuration
-type TwilioConfig struct {
-	AccountSID string `mapstructure:"account_sid"`
-	AuthToken  string `mapstructure:"auth_token"`
-	FromNumber string `mapstructure:"from_number"`
 	Timeout    int    `mapstructure:"timeout"`
 	MaxRetries int    `mapstructure:"max_retries"`
 }

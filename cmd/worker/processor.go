@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"strings"
 	"sync"
 	stdtemplate "text/template"
@@ -344,6 +345,17 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 		logger.Error("Failed to get notification", zap.Error(err))
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "failed_to_get_notification")
+		return
+	}
+	// Quarantine legacy messaging before claims, status changes, billing,
+	// conversation projections or provider selection. Keep the item recoverable.
+	if err := channelconnection.CheckStoredAdmission(notif); err != nil {
+		switch notif.Status {
+		case notification.StatusCancelled, notification.StatusSent, notification.StatusDelivered, notification.StatusRead:
+			return
+		}
+		retainNotificationProcessingItem(ctx)
+		logger.Warn("Messaging delivery requires reconciliation", zap.Error(err))
 		return
 	}
 	defer func() {
@@ -1066,6 +1078,9 @@ func (p *NotificationProcessor) sendNotification(ctx context.Context, notif *not
 		}
 		return nil
 	}
+	if notif.Channel == notification.ChannelSMS || notif.Channel == notification.ChannelWhatsApp {
+		return channelconnection.ErrAdmissionReconciliation
+	}
 	// Use provider manager to route and send
 	if p.providerManager == nil {
 		// Fallback: simulate sending if no provider manager (for testing)
@@ -1106,78 +1121,6 @@ func (p *NotificationProcessor) sendNotification(ctx context.Context, notif *not
 		}
 	}
 
-	// If it's WhatsApp, inject app-specific credentials (Twilio or Meta) when configured.
-	if notif.Channel == notification.ChannelWhatsApp {
-		app, err := p.appRepo.GetByID(ctx, notif.AppID)
-		isByoc := false
-		if err == nil && app != nil && app.Settings.WhatsApp != nil {
-			waCfg := app.Settings.WhatsApp
-			// Twilio BYOC: has AccountSID + AuthToken
-			if waCfg.AccountSID != "" && waCfg.AuthToken != "" {
-				ctx = context.WithValue(ctx, providers.WhatsAppConfigKey, waCfg)
-				p.logger.Debug("Using app WhatsApp config (Twilio BYOC)",
-					zap.String("app_id", notif.AppID))
-				isByoc = true
-			}
-			// Meta BYOC: provider explicitly set to "meta" with Meta credentials
-			if !isByoc && waCfg.Provider == "meta" && waCfg.MetaPhoneNumberID != "" && waCfg.MetaAccessToken != "" {
-				ctx = context.WithValue(ctx, providers.WhatsAppConfigKey, waCfg)
-				p.logger.Debug("Using app WhatsApp config (Meta BYOC)",
-					zap.String("app_id", notif.AppID),
-					zap.String("phone_number_id", waCfg.MetaPhoneNumberID))
-				isByoc = true
-			}
-		}
-
-		// Phone verification gate for system credentials (non-BYOC only)
-		if !isByoc && app != nil {
-			adminUser, err := p.authService.GetCurrentUser(ctx, app.AdminUserID)
-			if err != nil {
-				p.logger.Error("Failed to fetch admin user for WhatsApp phone verification check",
-					zap.String("admin_id", app.AdminUserID), zap.Error(err))
-				return fmt.Errorf("phone verification check failed")
-			}
-			if !adminUser.PhoneVerified {
-				p.logger.Warn("Blocked system WhatsApp send due to unverified phone",
-					zap.String("app_id", app.AppID),
-					zap.String("admin_id", app.AdminUserID))
-				return fmt.Errorf("phone_verification_required")
-			}
-		}
-	}
-
-	// If it's SMS, inject app-specific Twilio credentials when configured.
-	if notif.Channel == notification.ChannelSMS {
-		app, err := p.appRepo.GetByID(ctx, notif.AppID)
-		isByoc := false
-		if err == nil && app != nil && app.Settings.SMS != nil {
-			smsCfg := app.Settings.SMS
-			if smsCfg.AccountSID != "" && smsCfg.AuthToken != "" {
-				ctx = context.WithValue(ctx, providers.SMSConfigKey, smsCfg)
-				p.logger.Debug("Using app SMS config",
-					zap.String("app_id", notif.AppID))
-				isByoc = true
-			}
-		}
-
-		// Phase 3 block for SMS: Phone verification gate for system credentials
-		if !isByoc && app != nil {
-			adminUser, err := p.authService.GetCurrentUser(ctx, app.AdminUserID)
-			if err != nil {
-				p.logger.Error("Failed to fetch admin user for SMS phone verification check",
-					zap.String("admin_id", app.AdminUserID), zap.Error(err))
-				return fmt.Errorf("phone verification check failed")
-			}
-			if !adminUser.PhoneVerified {
-				p.logger.Warn("Blocked system SMS send due to unverified phone",
-					zap.String("app_id", app.AppID),
-					zap.String("admin_id", app.AdminUserID))
-				return fmt.Errorf("phone_verification_required")
-			}
-		}
-	}
-
-	// Check for provider fallback chains
 	app, err := p.appRepo.GetByID(ctx, notif.AppID)
 	if err == nil && app != nil {
 		// Checkout and usage APIs fund the owner's personal wallet;
@@ -1263,64 +1206,6 @@ func (p *NotificationProcessor) sendNotification(ctx context.Context, notif *not
 				return nil
 			}
 		}
-	}
-
-	// Explicit WhatsApp provider routing: the provider-manager default is map-iteration-order
-	// dependent (see local/TWILIO_META_PRODUCTION_PLAN.md). Route deterministically based on
-	// payload shape and app BYOC configuration:
-	//   1. content_sid in data => Twilio Content API (Twilio-only concept) - force "whatsapp"
-	//   2. app.Settings.WhatsApp.Provider == "meta" => "meta_whatsapp"
-	//   3. otherwise => Twilio "whatsapp" (system credentials or Twilio BYOC)
-	if notif.Channel == notification.ChannelWhatsApp {
-		// Resolve FRN rich-template runtime payload BEFORE provider routing.
-		// When whatsapp_rich.template_id is present, expand it into the
-		// provider-specific wire shape so the chosen provider's renderer
-		// has everything it needs. See WHATSAPP_RICH_INTERACTIVE_PLAN §4.2.
-		if p.richTplService != nil {
-			p.resolveWhatsAppRich(ctx, notif, app)
-		}
-		waProviderChain := []string{"whatsapp", "meta_whatsapp"}
-		if notif.Content.Data != nil {
-			if sid, _ := notif.Content.Data["content_sid"].(string); sid != "" {
-				waProviderChain = []string{"whatsapp"}
-				p.logger.Info("Forcing Twilio WhatsApp provider (content_sid present)",
-					zap.String("notification_id", notif.NotificationID),
-					zap.String("content_sid", sid))
-				// Strip any Meta BYOC config that was injected earlier; content_sid requires Twilio.
-				ctx = context.WithValue(ctx, providers.WhatsAppConfigKey, nil)
-			} else if _, hasMetaTemplate := notif.Content.Data["whatsapp_template"]; hasMetaTemplate {
-				waProviderChain = []string{"meta_whatsapp"}
-				p.logger.Info("Forcing Meta WhatsApp provider (whatsapp_template present)",
-					zap.String("notification_id", notif.NotificationID))
-			}
-		}
-		if len(waProviderChain) > 1 && app != nil && app.Settings.WhatsApp != nil {
-			if app.Settings.WhatsApp.Provider == "meta" {
-				waProviderChain = []string{"meta_whatsapp", "whatsapp"}
-			}
-		}
-		result, waErr := p.providerManager.SendWithFallback(ctx, notif, usr, waProviderChain)
-		if waErr != nil {
-			p.logger.Error("WhatsApp provider send failed",
-				zap.String("notification_id", notif.NotificationID),
-				zap.Strings("chain", waProviderChain),
-				zap.Error(waErr))
-			return fmt.Errorf("whatsapp send failed: %w", waErr)
-		}
-		if result == nil || !result.Success {
-			errType := ""
-			if result != nil {
-				errType = result.ErrorType
-			}
-			return fmt.Errorf("whatsapp delivery failed: %s", errType)
-		}
-		if result.ProviderMessageID != "" {
-			if notif.Metadata == nil {
-				notif.Metadata = make(map[string]interface{})
-			}
-			notif.Metadata["provider_message_id"] = result.ProviderMessageID
-		}
-		return nil
 	}
 
 	// Phase 3 silent-fallback fix:
@@ -1690,6 +1575,14 @@ func (p *NotificationProcessor) metricsUpdater(ctx context.Context) {
 
 // handleRecurrence schedules the next instance of a recurring notification
 func (p *NotificationProcessor) handleRecurrence(ctx context.Context, notif *notification.Notification) {
+	if err := channelconnection.CheckStoredAdmission(notif); err != nil {
+		p.logger.Warn("Recurring messaging requires reconciliation", zap.Error(err))
+		return
+	}
+	if (notif.Channel == notification.ChannelSMS || notif.Channel == notification.ChannelWhatsApp) && p.channelDispatch == nil {
+		p.logger.Warn("Recurring messaging dispatcher unavailable")
+		return
+	}
 	// Calculate next run time
 	lastRun := time.Now()
 	if notif.ScheduledAt != nil {
@@ -1742,7 +1635,7 @@ func (p *NotificationProcessor) handleRecurrence(ctx context.Context, notif *not
 			p.logger.Error("Cannot admit recurring recipient")
 			return
 		}
-		if _, e = p.channelDispatch.PrepareChannelDelivery(ctx, newNotif, usr); e != nil {
+		if _, e = p.channelDispatch.PrepareRecurringChannelDelivery(ctx, notif, newNotif, usr); e != nil {
 			p.logger.Error("Cannot admit recurring message", zap.Error(e))
 			return
 		}
@@ -1805,8 +1698,7 @@ func (p *NotificationProcessor) renderTemplate(tmplStr string, data map[string]i
 //
 //   - Meta path: replaces "whatsapp_rich" with a resolved interactive/template
 //     payload that meta_whatsapp_provider.buildRichMessage understands.
-//   - Twilio path: lifts content_sid + content_variables into Content.Data
-//     and removes "whatsapp_rich" so the existing Twilio code path renders.
+//   - Other providers are unavailable; legacy payloads are never rerouted.
 //
 // This runs once per notification, just before WhatsApp provider chain
 // selection. Errors are logged but non-fatal: the provider will surface a
@@ -1862,22 +1754,7 @@ func (p *NotificationProcessor) resolveWhatsAppRich(ctx context.Context, notif *
 		}
 		notif.Content.Data["whatsapp_rich"] = resolved
 	default:
-		// Twilio (or system) — flatten to content_sid + content_variables.
-		resolved, err := p.richTplService.ResolveTwilioSendPayload(ctx, notif.AppID, notif.NotificationID, payload)
-		if err != nil {
-			p.logger.Error("whatsapp_rich: twilio resolution failed",
-				zap.String("notification_id", notif.NotificationID),
-				zap.String("template_id", payload.TemplateID),
-				zap.Error(err))
-			return
-		}
-		if sid, ok := resolved["content_sid"].(string); ok && sid != "" {
-			notif.Content.Data["content_sid"] = sid
-		}
-		if vars, ok := resolved["content_variables"]; ok {
-			notif.Content.Data["content_variables"] = vars
-		}
-		delete(notif.Content.Data, "whatsapp_rich")
+		p.logger.Warn("Rich template requires a supported admitted provider")
 	}
 }
 

@@ -184,7 +184,7 @@ func TestChannelEventRecoveryBoundedRetry(t *testing.T) {
 	svc := &whatsappService{events: events, logger: zap.NewNop(), applyTemplate: func(context.Context, *InboundSenderBinding, *whatsapp.TemplateStatusEvent) error {
 		return fmt.Errorf("unavailable")
 	}}
-	receipt, err := svc.AcceptVerifiedEvent(context.Background(), &InboundSenderBinding{ID: "binding", AppID: "a", Provider: "twilio"}, &whatsapp.VerifiedEvent{Kind: "template", Template: &whatsapp.TemplateStatusEvent{TemplateID: "HX", Status: "approved"}})
+	receipt, err := svc.AcceptVerifiedEvent(context.Background(), &InboundSenderBinding{ID: "binding", AppID: "a", Provider: "meta"}, &whatsapp.VerifiedEvent{Kind: "template", Template: &whatsapp.TemplateStatusEvent{TemplateID: "HX", Status: "approved"}})
 	if err != nil {
 		t.Fatal(err)
 	}

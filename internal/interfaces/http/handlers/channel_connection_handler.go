@@ -65,7 +65,12 @@ func (h *ChannelConnectionHandler) view(c *channelconnection.Connection, inherit
 	for field := range c.Secrets {
 		configured[field] = true
 	}
-	return fiber.Map{"id": c.ID, "app_id": c.AppID, "environment_id": c.EnvironmentID, "channel": c.Channel, "provider": c.Provider, "credential_source": c.CredentialSource, "account_id": c.AccountID, "sender_id": c.SenderID, "revision": revision, "effective_revision": c.Revision, "readiness": c.Readiness, "facts": c.Facts, "secret_configured": configured, "inherited": inherited, "writes_enabled": h.Service.WritesEnabled, "meta_enabled": h.Service.MetaEnabled == nil || *h.Service.MetaEnabled, "exotel": c.Exotel, "exotel_enabled": h.Service.ExotelEnabled}
+	view := fiber.Map{"id": c.ID, "app_id": c.AppID, "environment_id": c.EnvironmentID, "channel": c.Channel, "provider": c.Provider, "credential_source": c.CredentialSource, "account_id": c.AccountID, "sender_id": c.SenderID, "revision": revision, "effective_revision": c.Revision, "readiness": c.Readiness, "facts": c.Facts, "secret_configured": configured, "inherited": inherited, "writes_enabled": h.Service.WritesEnabled, "meta_enabled": h.Service.MetaEnabled == nil || *h.Service.MetaEnabled, "exotel": c.Exotel, "exotel_enabled": h.Service.ExotelEnabled}
+	if channelconnection.IsRetiredProvider(c.Provider) {
+		view["readiness"] = "retired"
+		view["retired"] = true
+	}
+	return view
 }
 
 // @Summary Get
@@ -93,6 +98,18 @@ func (h *ChannelConnectionHandler) Get(c *fiber.Ctx) error {
 		return pkgerrors.New(pkgerrors.ErrCodeInternal, "Connection unavailable")
 	}
 	snap, err := h.Service.ResolveDeliveryConnection(c.Context(), app.AppID, env, ch)
+	if errors.Is(err, channelconnection.ErrProviderRetired) {
+		if env != "default" {
+			parent, e := h.Service.Repo.Get(c.Context(), channelconnection.ID(app.AppID, "default", ch))
+			if e == nil && channelconnection.IsRetiredProvider(parent.Provider) {
+				return c.JSON(fiber.Map{"success": true, "data": h.view(parent, true, 0)})
+			}
+			if e != nil && !errors.Is(e, channelconnection.ErrNotFound) {
+				return pkgerrors.New(pkgerrors.ErrCodeInternal, "Connection unavailable")
+			}
+		}
+		snap, err = h.Service.LegacySnapshot(c.Context(), app.AppID, env, ch)
+	}
 	row = &channelconnection.Connection{ID: id, AppID: app.AppID, EnvironmentID: env, Channel: ch, Readiness: "unconfigured", CredentialSource: "byoc", Secrets: map[string]channelconnection.EncryptedSecret{}}
 	if err == nil {
 		row.Exotel = snap.Exotel

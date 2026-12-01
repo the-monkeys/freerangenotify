@@ -109,18 +109,6 @@ func setupPublicRoutes(v1 fiber.Router, c *container.Container) {
 		metaWH.Post("/whatsapp", c.MetaWebhookHandler.HandleWebhook)
 	}
 
-	// Twilio Content API approval status webhook (public; should be guarded
-	// by X-Twilio-Signature middleware in production deployments).
-	if c.TwilioContentStatusHandler != nil {
-		v1.Post("/webhooks/twilio/content-status", c.TwilioContentStatusHandler.Handle)
-	}
-
-	// Twilio inbound WhatsApp webhook (replies, button taps, list selects).
-	// Signature is verified inside the handler using the Twilio auth token.
-	if c.TwilioInboundWebhookHandler != nil {
-		v1.Post("/webhooks/twilio/whatsapp", c.TwilioInboundWebhookHandler.Handle)
-	}
-
 	// Click attribution redirect (public, signed payload). Intentionally
 	// outside any auth group so WhatsApp recipients can tap the link.
 	if c.ClickRedirectHandler != nil {
@@ -378,20 +366,12 @@ func setupProtectedRoutes(v1 fiber.Router, c *container.Container) {
 		waRich.Post("/:id/preview", c.WhatsAppRichTemplateHandler.Preview)
 	}
 
-	// ── Twilio Content Template Management ──
-	if c.TwilioTemplateHandler != nil {
-		twilioTpl := v1.Group("/twilio/templates")
-		applyAuth(twilioTpl)
-		twilioTpl.Post("/", c.TwilioTemplateHandler.CreateTemplate)
-		twilioTpl.Get("/", c.TwilioTemplateHandler.ListTemplates)
-		twilioTpl.Get("/:content_sid", c.TwilioTemplateHandler.GetTemplate)
-		twilioTpl.Put("/:content_sid", c.TwilioTemplateHandler.UpdateTemplate)
-		twilioTpl.Delete("/:content_sid", c.TwilioTemplateHandler.DeleteTemplate)
-		twilioTpl.Post("/:content_sid/approve", c.TwilioTemplateHandler.SubmitApproval)
-		twilioTpl.Get("/:content_sid/approval", c.TwilioTemplateHandler.GetApprovalStatus)
-		twilioTpl.Post("/:content_sid/sync", c.TwilioTemplateHandler.SyncTemplate)
-		twilioTpl.Post("/:content_sid/preview", c.TwilioTemplateHandler.PreviewTemplate)
-	}
+	// Retired API URLs never resolve credentials, mutate records or call Twilio.
+	retiredTemplates := v1.Group("/twilio/templates")
+	applyAuth(retiredTemplates)
+	retiredHandler := &handlers.TwilioTemplateHandler{}
+	retiredTemplates.All("/", retiredHandler.ListTemplates)
+	retiredTemplates.All("/*", retiredHandler.GetTemplate)
 
 	// ── WhatsApp Conversation Inbox (feature-gated) ──
 	if c.WhatsAppConversationHandler != nil {

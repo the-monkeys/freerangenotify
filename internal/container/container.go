@@ -201,16 +201,9 @@ type Container struct {
 	// Phase 1 of WHATSAPP_RICH_INTERACTIVE_PLAN.md — typed rich templates.
 	WhatsAppRichTemplateService services.WhatsAppRichTemplateService
 	WhatsAppRichTemplateHandler *handlers.WhatsAppRichTemplateHandler
-	// Phase 2 — Twilio Content API approval webhook.
-	TwilioContentStatusHandler *handlers.TwilioContentStatusHandler
-	// Phase 6 — Twilio inbound WhatsApp (replies / button taps) webhook.
-	TwilioInboundWebhookHandler *handlers.TwilioInboundWebhookHandler
 	// Phase 3 — click attribution.
 	ClickSigner          *whatsapp.ClickSigner
 	ClickRedirectHandler *handlers.ClickRedirectHandler
-
-	// Twilio Content Templates
-	TwilioTemplateHandler *handlers.TwilioTemplateHandler
 
 	// Tenant/Organization (Phase C1)
 	TenantService tenant.Service
@@ -271,10 +264,7 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 	if err != nil {
 		return nil, err
 	}
-	container.ChannelConnections = &services.ChannelConnectionService{MetaEnabled: &cfg.Features.WhatsAppMetaEnabled, Apps: repos.Application, Repo: repository.NewChannelConnectionRepository(dbManager.Client.GetClient()), Environments: repository.NewEnvironmentRepository(dbManager.Client.GetClient(), logger), Codec: connectionCodec, WritesEnabled: cfg.Connection.WritesEnabled, ExotelEnabled: cfg.Providers.Exotel.Enabled, System: map[notification.Channel]*channelconnection.Snapshot{
-		notification.ChannelWhatsApp: {Provider: "twilio", AccountID: cfg.Providers.WhatsApp.AccountSID, SenderID: cfg.Providers.WhatsApp.FromNumber, Credentials: map[string]string{"auth_token": cfg.Providers.WhatsApp.AuthToken}},
-		notification.ChannelSMS:      {Provider: "twilio", AccountID: cfg.Providers.Twilio.AccountSID, SenderID: cfg.Providers.Twilio.FromNumber, Credentials: map[string]string{"auth_token": cfg.Providers.Twilio.AuthToken}},
-	}}
+	container.ChannelConnections = &services.ChannelConnectionService{MetaEnabled: &cfg.Features.WhatsAppMetaEnabled, Apps: repos.Application, Repo: repository.NewChannelConnectionRepository(dbManager.Client.GetClient()), Environments: repository.NewEnvironmentRepository(dbManager.Client.GetClient(), logger), Codec: connectionCodec, WritesEnabled: cfg.Connection.WritesEnabled, ExotelEnabled: cfg.Providers.Exotel.Enabled, System: map[notification.Channel]*channelconnection.Snapshot{}}
 
 	{ // Keep original platform credentials readable independently of admissions.
 		account := cfg.Providers.MetaWhatsApp.WABAID
@@ -285,9 +275,6 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 	}
 	// Initialize licensing checker
 	container.ChannelDispatch = &services.ChannelDispatchService{MetaEnabled: &cfg.Providers.MetaWhatsApp.Enabled, ExotelEnabled: cfg.Providers.Exotel.Enabled, PublicURL: cfg.Server.PublicURL, Budget: &services.ChannelDeliveryBudget{Redis: container.RedisClient}, Connections: container.ChannelConnections, Redis: container.RedisClient, Logger: logger, GraphVersion: cfg.Providers.MetaWhatsApp.APIVersion}
-	if cfg.Providers.Twilio.AccountSID == "" && cfg.Providers.Vonage.Enabled {
-		container.ChannelConnections.System[notification.ChannelSMS] = &channelconnection.Snapshot{Provider: "vonage", AccountID: cfg.Providers.Vonage.APIKey, SenderID: cfg.Providers.Vonage.FromNumber, Credentials: map[string]string{"api_secret": cfg.Providers.Vonage.APISecret}}
-	}
 	if cfg.Providers.MSG91.Enabled {
 		bindings, err := cfg.Providers.MSG91.ConnectionConfig()
 		if err != nil {
@@ -295,6 +282,9 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 		}
 		container.ChannelConnections.System[notification.Channel("msg91_sms")] = &channelconnection.Snapshot{Provider: "msg91", AccountID: channelconnection.MSG91AccountID(cfg.Providers.MSG91.AuthKey), SenderID: cfg.Providers.MSG91.SenderID, MSG91: bindings, Credentials: map[string]string{"authkey": cfg.Providers.MSG91.AuthKey}}
 	}
+	container.ChannelConnections.System[notification.ChannelSMS] = container.ChannelConnections.System[notification.Channel("msg91_sms")]
+	container.ChannelConnections.System[notification.ChannelWhatsApp] = container.ChannelConnections.System[notification.Channel("meta_whatsapp")]
+
 	if cfg.Licensing.Enabled {
 		cacheTTL := time.Duration(cfg.Licensing.CacheTTLSeconds) * time.Second
 		grace := time.Duration(cfg.Licensing.GraceWindowSeconds) * time.Second
@@ -1072,8 +1062,6 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 		senderResolver.MetaSecret = cfg.Providers.MetaWhatsApp.AppSecret
 		senderResolver.Connections = container.ChannelConnections
 		senderResolver.Notifications = repos.Notification
-		senderResolver.TwilioAccount = cfg.Providers.WhatsApp.AccountSID
-		senderResolver.TwilioSecret = cfg.Providers.WhatsApp.AuthToken
 		waRepo := repository.NewWhatsAppRepository(dbManager.Client.GetClient(), logger)
 		container.WhatsAppService = services.NewWhatsAppService(
 			waRepo,
@@ -1149,41 +1137,16 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 		}); ok {
 			configurer.SetChannelConnections(container.ChannelConnections)
 		}
-		container.TwilioContentStatusHandler = handlers.NewTwilioContentStatusHandler(
-			container.WhatsAppRichTemplateService,
-			logger,
-		)
-		container.TwilioContentStatusHandler.Connections = container.ChannelConnections
-		// Inbound Twilio WhatsApp webhook (replies, button taps).
-		// Signature validation uses the system-level Twilio auth token; per-app
-		// auth tokens are not currently surfaced to the inbound webhook because
-		// Twilio signs with the account that owns the configured webhook URL,
-		// which in self-hosted FRN is always the system account.
-		if container.WhatsAppService != nil {
-			container.TwilioInboundWebhookHandler = handlers.NewTwilioInboundWebhookHandler(
-				container.WhatsAppService,
-				repos.Application,
-				cfg.Providers.WhatsApp.AuthToken,
-				logger,
-			)
-		}
-		container.TwilioInboundWebhookHandler.SetSenderResolver(senderResolver, cfg.Server.PublicURL)
-		container.TwilioInboundWebhookHandler.Dispatch = container.ChannelDispatch
-		if finder, ok := richTplRepo.(interface {
-			FindByTwilioContentSID(context.Context, string) (*whatsapp.RichTemplate, error)
-		}); ok {
-			container.TwilioContentStatusHandler.SetVerifier(repos.Application, finder, cfg.Providers.WhatsApp.AccountSID, cfg.Providers.WhatsApp.AuthToken, cfg.Server.PublicURL)
-		}
 		if processor, ok := container.WhatsAppService.(whatsapp.EventProcessor); ok {
-			container.TwilioContentStatusHandler.SetEventProcessor(processor)
 			if configurer, ok := container.WhatsAppService.(whatsapp.TemplateEventConfigurer); ok {
 				configurer.SetTemplateStatusApplier(func(ctx context.Context, b *whatsapp.InboundSenderBinding, e *whatsapp.TemplateStatusEvent) error {
 					ctx = context.WithValue(ctx, whatsapp.CallbackAppKey, b.AppID)
 					ctx = channelconnection.WithEnvironment(ctx, b.EnvironmentID)
 					var err error
-					if b.Provider == "twilio" {
-						err = container.WhatsAppRichTemplateService.ApplyTwilioStatus(ctx, e.TemplateID, e.Status, e.Reason)
-					} else {
+					if b.Provider != "meta" {
+						return channelconnection.ErrProviderRetired
+					}
+					{
 						err = container.WhatsAppRichTemplateService.ApplyMetaStatus(ctx, b.AccountID, e.TemplateID, e.Status, e.Reason)
 					}
 					if err != nil {
@@ -1240,28 +1203,9 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 			if cfg.Messaging.MetaEnabled == nil {
 				container.ClickRedirectHandler = nil
 				container.MetaWebhookHandler = nil
-				container.TwilioInboundWebhookHandler = nil
-				container.TwilioContentStatusHandler = nil
 			}
 		}
 		logger.Info("Messaging callback recovery initialized")
-	}
-
-	// ── Twilio Content Templates ──
-	// Twilio Content Templates (WhatsApp message templates) belong to the Twilio
-	// account that owns the WhatsApp Business phone number. That is providers.whatsapp,
-	// NOT providers.twilio (which is the SMS-only account and may be a different
-	// Twilio account entirely). Using the wrong credentials causes 401 from content.twilio.com.
-	if cfg.Providers.WhatsApp.AccountSID != "" && cfg.Providers.WhatsApp.AuthToken != "" {
-		container.TwilioTemplateHandler = handlers.NewTwilioTemplateHandler(
-			repos.Application,
-			container.SSEBroadcaster,
-			cfg.Providers.WhatsApp.AccountSID,
-			cfg.Providers.WhatsApp.AuthToken,
-			logger,
-		)
-		logger.Info("Twilio Content Template management enabled")
-		container.TwilioTemplateHandler.Connections = container.ChannelConnections
 	}
 
 	// ── Phase 6: Multi-Environment (feature-gated) ──

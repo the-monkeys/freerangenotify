@@ -65,15 +65,5 @@ func (c *Config) resolveMessaging() error {
 	if p.MetaAppSecret == "" {
 		p.MetaAppSecret = p.AppSecret
 	}
-	shared := func(account, token *string) {
-		if *account == "" && *token == "" {
-			*account = m.TwilioAccountSID
-			*token = m.TwilioAuthToken
-		} else if *account == m.TwilioAccountSID && *token == "" {
-			*token = m.TwilioAuthToken
-		}
-	}
-	shared(&c.Providers.Twilio.AccountSID, &c.Providers.Twilio.AuthToken)
-	shared(&c.Providers.WhatsApp.AccountSID, &c.Providers.WhatsApp.AuthToken)
 	return nil
 }

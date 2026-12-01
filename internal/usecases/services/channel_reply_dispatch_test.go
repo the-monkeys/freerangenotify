@@ -72,6 +72,12 @@ func TestChannelInboxReplyAccounting(t *testing.T) {
 				name = "approved_hello"
 			}
 			n, err := s.EnqueueReply(context.Background(), "a", "919876543210", "hello", name, "request-one")
+			if provider == "twilio" {
+				if err == nil || len(repo.rows) != 0 || len(inbox.rows) != 0 || len(q.items) != 0 {
+					t.Fatal("retired reply changed history or queue")
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

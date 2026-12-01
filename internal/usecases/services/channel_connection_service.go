@@ -62,9 +62,16 @@ func (s *ChannelConnectionService) ResolveDeliveryConnection(ctx context.Context
 		if c.Readiness == "disconnected" {
 			return nil, channelconnection.ErrDisconnected
 		}
+		if channelconnection.IsRetiredProvider(c.Provider) {
+			return nil, channelconnection.ErrProviderRetired
+		}
 		return s.snapshot(c)
 	}
-	return s.LegacySnapshot(ctx, appID, envID, ch)
+	snap, err := s.LegacySnapshot(ctx, appID, envID, ch)
+	if err == nil && channelconnection.IsRetiredProvider(snap.Provider) {
+		return nil, channelconnection.ErrProviderRetired
+	}
+	return snap, err
 }
 
 // LegacySnapshot is read-only. Customer credentials never borrow missing fields
@@ -74,9 +81,10 @@ func (s *ChannelConnectionService) LegacySnapshot(ctx context.Context, appID, en
 	if err != nil || app == nil {
 		return nil, fmt.Errorf("application unavailable")
 	}
-	snap := &channelconnection.Snapshot{ConnectionID: channelconnection.ID(appID, "default", ch), AppID: appID, EnvironmentID: "default", Channel: ch, Provider: "twilio", CredentialSource: "system", Readiness: "", Credentials: map[string]string{}}
+	snap := &channelconnection.Snapshot{ConnectionID: channelconnection.ID(appID, "default", ch), AppID: appID, EnvironmentID: "default", Channel: ch, CredentialSource: "system", Readiness: "", Credentials: map[string]string{}}
 	switch ch {
 	case notification.ChannelWhatsApp:
+		snap.Provider = "meta"
 		wa := app.Settings.WhatsApp
 		if wa != nil {
 			snap.Readiness = wa.ConnectionStatus
@@ -99,18 +107,21 @@ func (s *ChannelConnectionService) LegacySnapshot(ctx context.Context, appID, en
 				snap.AccountID = wa.AccountSID
 				snap.SenderID = wa.FromNumber
 				snap.Credentials["auth_token"] = wa.AuthToken
-				if wa.AccountSID != "" || wa.AuthToken != "" {
+				if wa.AccountSID != "" || wa.AuthToken != "" || wa.FromNumber != "" || channelconnection.IsRetiredProvider(wa.Provider) {
+					snap.Provider = "twilio"
 					snap.CredentialSource = "byoc"
 				}
 			}
 		}
 	case notification.ChannelSMS:
+		snap.Provider = "msg91"
 		sms := app.Settings.SMS
 		if sms != nil {
 			snap.AccountID = sms.AccountSID
 			snap.SenderID = sms.FromNumber
 			snap.Credentials["auth_token"] = sms.AuthToken
-			if sms.AccountSID != "" || sms.AuthToken != "" {
+			if sms.AccountSID != "" || sms.AuthToken != "" || sms.FromNumber != "" {
+				snap.Provider = "twilio"
 				snap.CredentialSource = "byoc"
 			}
 		}
@@ -198,13 +209,25 @@ func (s *ChannelConnectionService) UpdateConnection(ctx context.Context, id stri
 		return nil, fmt.Errorf("unsupported channel")
 	}
 	old := *c
+	providerChanged := patch.Provider != nil && *patch.Provider != old.Provider
+	if channelconnection.IsRetiredProvider(old.Provider) && (!providerChanged || channelconnection.IsRetiredProvider(*patch.Provider)) {
+		return nil, channelconnection.ErrProviderRetired
+	}
 	credentials := map[string]string{}
 	for field, value := range c.Secrets {
+		if providerChanged {
+			continue
+		}
 		plain, err := s.Codec.Open(value, s.binding(&old, field))
 		if err != nil {
 			return nil, err
 		}
 		credentials[field] = string(plain)
+	}
+	if providerChanged {
+		c.AccountID = ""
+		c.SenderID = ""
+		c.CredentialSource = "byoc"
 	}
 	if patch.Provider != nil {
 		c.Provider = *patch.Provider
@@ -220,10 +243,10 @@ func (s *ChannelConnectionService) UpdateConnection(ctx context.Context, id stri
 	}
 	if creating && !patch.Disconnect {
 		inherited, e := s.ResolveDeliveryConnection(ctx, c.AppID, c.EnvironmentID, c.Channel)
-		if e != nil && !errors.Is(e, channelconnection.ErrUnconfigured) && !errors.Is(e, channelconnection.ErrDisconnected) {
+		if e != nil && !errors.Is(e, channelconnection.ErrUnconfigured) && !errors.Is(e, channelconnection.ErrDisconnected) && !(errors.Is(e, channelconnection.ErrProviderRetired) && patch.Provider != nil && !channelconnection.IsRetiredProvider(*patch.Provider)) {
 			return nil, e
 		}
-		if e == nil {
+		if e == nil && (c.Provider == "" || c.Provider == inherited.Provider) {
 			if c.Provider == "" {
 				c.Provider = inherited.Provider
 			}
@@ -243,12 +266,16 @@ func (s *ChannelConnectionService) UpdateConnection(ctx context.Context, id stri
 		}
 	}
 	if c.Provider == "" && patch.Disconnect {
-		c.Provider = "twilio"
+		if c.Channel == notification.ChannelSMS {
+			c.Provider = "msg91"
+		} else {
+			c.Provider = "meta"
+		}
 	}
-	if c.Channel == notification.ChannelWhatsApp && c.Provider == "twilio" {
-		c.SenderID = strings.TrimPrefix(c.SenderID, "whatsapp:")
+	if channelconnection.IsRetiredProvider(c.Provider) {
+		return nil, channelconnection.ErrProviderRetired
 	}
-	if c.Provider != "meta" && c.Provider != "twilio" && !((c.Provider == "vonage" || c.Provider == "exotel" || c.Provider == "msg91") && c.Channel == notification.ChannelSMS) {
+	if c.Provider != "meta" && !((c.Provider == "vonage" || c.Provider == "exotel" || c.Provider == "msg91") && c.Channel == notification.ChannelSMS) {
 		return nil, fmt.Errorf("unsupported provider")
 	}
 	if c.Provider == "meta" && !patch.Disconnect && s.MetaEnabled != nil && !*s.MetaEnabled {
@@ -342,6 +369,9 @@ func (s *ChannelConnectionService) ResolveRevision(ctx context.Context, id strin
 // SystemProvider selects an explicitly requested platform provider. A BYOC
 // snapshot is never eligible for this compatibility route.
 func (s *ChannelConnectionService) LegacyProviderSnapshot(ctx context.Context, app, env string, ch notification.Channel, provider string) (*channelconnection.Snapshot, error) {
+	if channelconnection.IsRetiredProvider(provider) {
+		return nil, channelconnection.ErrProviderRetired
+	}
 	snap, err := s.LegacySnapshot(ctx, app, env, ch)
 	if err != nil {
 		return nil, err

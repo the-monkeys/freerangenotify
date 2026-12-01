@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"github.com/go-redis/redis/v8"
 	"github.com/the-monkeys/freerangenotify/internal/domain/auth"
-	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/repository"
 	"go.uber.org/zap"
@@ -33,14 +32,17 @@ func phoneFixture(t *testing.T) (*PhoneOTPDispatcher, *atomic.Int32) {
 	calls := new(atomic.Int32)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		r.ParseForm()
-		if !strings.HasPrefix(r.Form.Get("To"), "+91") || !strings.Contains(r.Form.Get("Body"), "verification code") {
-			t.Error("plus-phone or OTP body changed")
+		if r.URL.Path != "/api/v5/otp" || !strings.HasPrefix(r.URL.Query().Get("mobile"), "91") || r.URL.Query().Get("otp") == "" {
+			t.Error("wrong MSG91 OTP request")
 		}
-		fmt.Fprint(w, `{"sid":"SMfixture","status":"queued"}`)
+		fmt.Fprint(w, `{"type":"success","request_id":"phone-bootstrap-fixture"}`)
 	}))
 	t.Cleanup(server.Close)
-	snap := &channelconnection.Snapshot{AppID: "__platform_auth", EnvironmentID: fmt.Sprintf("fixture-%s-%d", t.Name(), time.Now().UnixNano()), Channel: notification.ChannelSMS, Provider: "twilio", CredentialSource: "system", AccountID: "fixture-account", SenderID: "+919000000001", Credentials: map[string]string{"auth_token": "fixture-token"}}
+	snap := msg91ConnectionFixture()
+	snap.AppID = "__platform_auth"
+	snap.EnvironmentID = fmt.Sprintf("fixture-%s-%d", t.Name(), time.Now().UnixNano())
+	snap.Channel = notification.ChannelSMS
+
 	d := &PhoneOTPDispatcher{Dispatch: &ChannelDispatchService{Client: &http.Client{Transport: dispatchTransport{server.URL}}, Logger: zap.NewNop()}, Redis: rc, Pending: repository.NewOTPRepository(rc), Snapshot: snap, Policy: PhoneOTPPolicy{AllowedPrefixes: []string{"+91"}, DailyBudgetMinor: 1000, CostMinorPerSegment: 1, Currency: "INR"}}
 	return d, calls
 }

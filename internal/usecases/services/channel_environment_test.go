@@ -5,6 +5,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
 	"github.com/the-monkeys/freerangenotify/internal/domain/billing"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/license"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
@@ -76,15 +77,15 @@ func TestChannelEnvironmentMetaAdmissionSwitch(t *testing.T) {
 	enabled := false
 	s := &ChannelDispatchService{Connections: connections, MetaEnabled: &enabled}
 	n := &notification.Notification{AppID: "a", NotificationID: "n", Channel: notification.ChannelWhatsApp, Content: notification.Content{Body: "hello", Data: map[string]interface{}{"whatsapp_template": map[string]interface{}{"name": "hello", "language": "en_US"}}}}
-	if _, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"}); err == nil {
+	if _, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"}); err == nil {
 		t.Fatal("explicitly disabled Meta accepted stale credentials")
 	}
 	enabled = true
-	if _, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"}); err != nil {
+	if _, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"}); err != nil {
 		t.Fatal(err)
 	}
 	enabled = false
-	if _, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"}); err != nil {
+	if _, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"}); err != nil {
 		t.Fatalf("admitted snapshot lost on rollback: %v", err)
 	}
 }
