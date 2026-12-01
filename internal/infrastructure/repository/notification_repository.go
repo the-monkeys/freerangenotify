@@ -282,6 +282,9 @@ func (r *NotificationRepository) BulkUpdateStatus(ctx context.Context, notificat
 		documents[id] = updateDoc
 	}
 
+	if status == notification.StatusRead {
+		return r.BaseRepository.BulkUpdateWithRefresh(ctx, documents, RefreshWaitFor)
+	}
 	return r.BaseRepository.BulkUpdate(ctx, documents)
 }
 

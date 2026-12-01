@@ -350,6 +350,11 @@ func (r *BaseRepository) search(ctx context.Context, query map[string]interface{
 
 // BulkUpdate updates multiple documents in a single request (partial update)
 func (r *BaseRepository) BulkUpdate(ctx context.Context, documents map[string]interface{}) error {
+	return r.BulkUpdateWithRefresh(ctx, documents, r.defaultRefresh)
+}
+
+// BulkUpdateWithRefresh overrides search consistency for this call only.
+func (r *BaseRepository) BulkUpdateWithRefresh(ctx context.Context, documents map[string]interface{}, refresh RefreshPolicy) error {
 	if len(documents) == 0 {
 		return nil
 	}
@@ -389,7 +394,7 @@ func (r *BaseRepository) BulkUpdate(ctx context.Context, documents map[string]in
 
 	req := esapi.BulkRequest{
 		Body:    strings.NewReader(body.String()),
-		Refresh: string(r.defaultRefresh),
+		Refresh: string(refresh),
 	}
 
 	res, err := req.Do(ctx, r.client)
