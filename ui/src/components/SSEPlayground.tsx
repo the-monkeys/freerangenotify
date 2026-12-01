@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Radio, Loader2, Trash2, Copy, Check, Shield } from 'lucide-react';
 import { applicationsAPI, usersAPI, sseAPI, buildApiUrl } from '../services/api';
 import type { Application, User } from '../types';
+import { startScopedSSE } from '../lib/scoped-sse-connection';
 
 interface SSEEvent {
     type: string;
@@ -35,144 +36,101 @@ export default function SSEPlayground() {
     const [events, setEvents] = useState<SSEEvent[]>([]);
     const [sseURL, setSSEURL] = useState('');
     const [copied, setCopied] = useState(false);
-    const eventSourceRef = useRef<EventSource | null>(null);
+    const connectionRef = useRef<(() => void) | null>(null);
 
-    // Load apps on mount
+    // Load apps on mount without updating an unmounted receiver.
     useEffect(() => {
+        let active = true;
         (async () => {
             try {
                 const data = await applicationsAPI.list();
-                setApps(Array.isArray(data) ? data : []);
+                if (active) setApps(Array.isArray(data) ? data : []);
             } catch {
-                console.error('Failed to load applications');
+                if (active) console.error('Failed to load applications');
             } finally {
-                setLoadingApps(false);
+                if (active) setLoadingApps(false);
             }
         })();
+        return () => { active = false; };
     }, []);
 
-    // On app change → load users
-    useEffect(() => {
-        if (!selectedAppId) {
-            setUsers([]);
-            setSelectedUserId('');
-            setApiKey('');
-            return;
-        }
-
+    // Invalidate late app/key/user results when the selection changes.
+    const loadApplicationScope = () => {
+        let active = true;
+        setUsers([]);
         setSelectedUserId('');
-        setLoadingUsers(true);
-
-        applicationsAPI.get(selectedAppId)
-            .then((fullApp) => {
-                const key = fullApp.api_key || '';
-                setApiKey(key);
-                if (!key) {
-                    setLoadingUsers(false);
-                    return;
+        setApiKey('');
+        setLoadingUsers(Boolean(selectedAppId));
+        if (selectedAppId) {
+            (async () => {
+                try {
+                    const fullApp = await applicationsAPI.get(selectedAppId);
+                    if (!active) return;
+                    const key = fullApp.api_key || '';
+                    setApiKey(key);
+                    if (key) {
+                        const result = await usersAPI.list(key, 1, 100);
+                        if (active) setUsers(result.users || []);
+                    }
+                } catch {
+                    if (active) { setApiKey(''); setUsers([]); }
+                } finally {
+                    if (active) setLoadingUsers(false);
                 }
-                return usersAPI.list(key, 1, 100).then((res) => {
-                    setUsers(res.users || []);
-                });
-            })
-            .catch(() => {
-                setApiKey('');
-                setUsers([]);
-            })
-            .finally(() => setLoadingUsers(false));
-    }, [selectedAppId]);
+            })();
+        }
+        return () => { active = false; };
+    };
+    useEffect(loadApplicationScope, [selectedAppId]);
 
     const selectedUser = users.find(u => u.user_id === selectedUserId);
 
-    const connectSSE = async () => {
-        if (!selectedUserId) {
+    const connectSSE = () => {
+        if (!selectedUserId || !selectedUser) {
             toast.error('Select a user first');
             return;
         }
-        if (!apiKey) {
-            toast.error('Application has no API key');
+        if (!apiKey || loadingUsers) {
+            toast.error('Wait for the application and its users to load');
             return;
         }
-
-        if (connectMode === 'external_id' && !selectedUser?.external_id) {
-            toast.error('Selected user has no external_id — switch to Internal UUID mode');
+        if (connectMode === 'external_id' && !selectedUser.external_id) {
+            toast.error('Selected user has no external_id - switch to Internal ID mode');
             return;
         }
-
-        // Close existing connection
-        if (eventSourceRef.current) {
-            eventSourceRef.current.close();
-            eventSourceRef.current = null;
-        }
-
-        setConnecting(true);
+        connectionRef.current?.();
         setEvents([]);
-
-        try {
-            // Step 1: Get a short-lived SSE token from the server.
-            // The API key is sent server-side via Authorization header — never in the URL.
-            const userParam = connectMode === 'external_id' && selectedUser?.external_id
-                ? selectedUser.external_id
-                : selectedUserId;
-
-            const tokenResp = await sseAPI.createToken(apiKey, userParam);
-
-            // Step 2: Connect to SSE using only the scoped token.
-            const url = buildApiUrl(`/sse?sse_token=${encodeURIComponent(tokenResp.sse_token)}`);
-            setSSEURL(url);
-
-            const es = new EventSource(url);
-            eventSourceRef.current = es;
-
-            es.addEventListener('connected', (event) => {
+        const userParam = connectMode === 'external_id' ? selectedUser.external_id! : selectedUserId;
+        let announced = false;
+        let reportedError = false;
+        const appendEvent = (type: string, event: MessageEvent) => {
+            let data: unknown = event.data;
+            try { data = JSON.parse(event.data); } catch { /* Show plain-text events too. */ }
+            setEvents(prev => [...prev, { type, data, received_at: new Date().toISOString() }]);
+        };
+        connectionRef.current = startScopedSSE({
+            getToken: () => sseAPI.createToken(apiKey, userParam),
+            urlForToken: token => buildApiUrl(`/sse?sse_token=${encodeURIComponent(token)}`),
+            onConnecting: () => { setConnected(false); setConnecting(true); },
+            onURL: setSSEURL,
+            onConnected: event => {
                 setConnected(true);
                 setConnecting(false);
-                try {
-                    const parsed = JSON.parse(event.data);
-                    setEvents(prev => [...prev, {
-                        type: 'connected',
-                        data: parsed,
-                        received_at: new Date().toISOString(),
-                    }]);
-                } catch {
-                    // ignore
-                }
-                toast.success('SSE connected — listening for notifications');
-            });
-
-            es.addEventListener('notification', (event) => {
-                try {
-                    const parsed = JSON.parse(event.data);
-                    setEvents(prev => [...prev, {
-                        type: 'notification',
-                        data: parsed,
-                        received_at: new Date().toISOString(),
-                    }]);
-                } catch {
-                    setEvents(prev => [...prev, {
-                        type: 'notification',
-                        data: event.data,
-                        received_at: new Date().toISOString(),
-                    }]);
-                }
-            });
-
-            es.onerror = () => {
-                setConnected(false);
-                setConnecting(false);
-            };
-        } catch (err) {
-            setConnecting(false);
-            toast.error('Failed to create SSE token — check API key and user');
-            console.error('SSE token error:', err);
-        }
+                appendEvent('connected', event);
+                if (!announced) toast.success('SSE connected - listening for notifications');
+                announced = true;
+            },
+            onNotification: event => appendEvent('notification', event),
+            onError: () => {
+                if (!reportedError) toast.error('SSE token unavailable - retrying. You can disconnect to stop.');
+                reportedError = true;
+            },
+        });
     };
 
     const disconnect = () => {
-        if (eventSourceRef.current) {
-            eventSourceRef.current.close();
-            eventSourceRef.current = null;
-        }
+        connectionRef.current?.();
+        connectionRef.current = null;
         setConnected(false);
         setConnecting(false);
         setSSEURL('');
@@ -191,9 +149,8 @@ export default function SSEPlayground() {
     // Cleanup on unmount
     useEffect(() => {
         return () => {
-            if (eventSourceRef.current) {
-                eventSourceRef.current.close();
-            }
+            connectionRef.current?.();
+            connectionRef.current = null;
         };
     }, []);
 
@@ -214,7 +171,7 @@ export default function SSEPlayground() {
                 </h3>
                 <p className="mt-1 text-sm text-muted-foreground">
                     Connect as a real user to receive SSE notifications. Uses secure short-lived tokens —
-                    the application API key never leaves the server.
+                    the application API key stays out of the connection URL.
                 </p>
             </div>
 
@@ -227,6 +184,9 @@ export default function SSEPlayground() {
                             value={selectedAppId}
                             onValueChange={(v) => {
                                 disconnect();
+                                setApiKey('');
+                                setUsers([]);
+                                setSelectedUserId('');
                                 setSelectedAppId(v);
                             }}
                             disabled={loadingApps || connected}
@@ -275,7 +235,7 @@ export default function SSEPlayground() {
                         <div className="bg-muted rounded-lg p-3 text-xs space-y-1.5">
                             <p className="font-medium text-sm mb-2">User Identity</p>
                             <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-                                <span className="text-muted-foreground">Internal UUID:</span>
+                                <span className="text-muted-foreground">Internal ID:</span>
                                 <code className="bg-background px-1.5 py-0.5 rounded text-[11px] break-all">{selectedUser.user_id}</code>
                                 {selectedUser.external_id ? (
                                     <>
@@ -308,7 +268,7 @@ export default function SSEPlayground() {
                                     <Button
                                         size="sm"
                                         variant={connectMode === 'external_id' ? 'default' : 'outline'}
-                                        onClick={() => setConnectMode('external_id')}
+                                        onClick={() => { disconnect(); setConnectMode('external_id'); }}
                                         disabled={!selectedUser.external_id}
                                         className="text-xs"
                                     >
@@ -318,15 +278,15 @@ export default function SSEPlayground() {
                                     <Button
                                         size="sm"
                                         variant={connectMode === 'internal_id' ? 'default' : 'outline'}
-                                        onClick={() => setConnectMode('internal_id')}
+                                        onClick={() => { disconnect(); setConnectMode('internal_id'); }}
                                         className="text-xs"
                                     >
-                                        Internal UUID
+                                        Internal ID
                                     </Button>
                                 </div>
                                 {connectMode === 'external_id' && (
                                     <p className="text-[11px] text-muted-foreground">
-                                        Uses <code className="bg-muted px-1 rounded">{selectedUser.external_id}</code> — the server resolves it to the internal UUID when issuing the SSE token.
+                                        Uses <code className="bg-muted px-1 rounded">{selectedUser.external_id}</code> — the server resolves it to the internal ID when issuing the SSE token.
                                     </p>
                                 )}
                             </div>
@@ -335,7 +295,7 @@ export default function SSEPlayground() {
                             <div className="flex items-start gap-2 bg-green-500/10 rounded-md p-2.5">
                                 <Shield className="h-4 w-4 text-green-600 mt-0.5 shrink-0" />
                                 <p className="text-[11px] text-green-700 dark:text-green-400">
-                                    Secure token flow: the API key is used server-side to issue a short-lived SSE token (15 min).
+                                    Secure token flow: this dashboard requests a short-lived SSE token (15 min) using the application API key.
                                     Only the scoped token appears in the connection URL.
                                 </p>
                             </div>
@@ -346,10 +306,10 @@ export default function SSEPlayground() {
                 {/* Connect / Disconnect */}
                 {selectedUser && (
                     <div className="flex gap-2">
-                        {!connected ? (
+                        {!connected && !connecting ? (
                             <Button
                                 onClick={connectSSE}
-                                disabled={!selectedUserId || connecting}
+                                disabled={!selectedUserId || !apiKey || loadingUsers}
                                 className="flex-1"
                             >
                                 {connecting ? (
@@ -392,7 +352,7 @@ export default function SSEPlayground() {
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                             <Badge variant="outline" className="text-[10px]">
-                                Mode: {connectMode === 'external_id' ? 'external_id' : 'internal UUID'}
+                                Mode: {connectMode === 'external_id' ? 'external_id' : 'internal ID'}
                             </Badge>
                             <Badge variant="default" className="text-[10px]">
                                 <Shield className="h-2.5 w-2.5 mr-0.5" />
