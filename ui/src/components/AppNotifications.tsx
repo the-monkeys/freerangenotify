@@ -414,6 +414,19 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
     // Batch send state
     const [showBatchSend, setShowBatchSend] = useState(false);
+    const batchDialogOpener = useRef<HTMLElement | null>(null);
+    const handleBatchOpenAutoFocus = () => {
+        const active = document.activeElement;
+        batchDialogOpener.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    };
+    const handleBatchCloseAutoFocus = (event: Event) => {
+        const opener = batchDialogOpener.current;
+        batchDialogOpener.current = null;
+        if (opener?.isConnected) {
+            event.preventDefault();
+            opener.focus();
+        }
+    };
     const [batchCsvFile, setBatchCsvFile] = useState<File | null>(null);
     const [batchSending, setBatchSending] = useState(false);
     const batchSendInFlight = useRef(false);
@@ -3379,7 +3392,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                         setBatchRows([]);
                     }
                 }}>
-                    <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
+                    <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col"
+                        onOpenAutoFocus={handleBatchOpenAutoFocus} onCloseAutoFocus={handleBatchCloseAutoFocus}>
                         <DialogHeader>
                             <div className="flex items-center justify-between pr-6">
                                 <div>
@@ -3398,7 +3412,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                         <div className="flex-1 overflow-y-auto py-2 space-y-4 pr-1">
                             {!batchCsvFile ? (
                                 <div
-                                    className={`relative rounded-xl border-2 border-dashed transition-all duration-200 p-12 flex flex-col items-center justify-center text-center group cursor-pointer ${dragActive ? 'border-primary bg-primary/5' : 'border-muted-foreground/20 bg-muted/30 hover:bg-muted/50 hover:border-muted-foreground/40'}`}
+                                    className={`relative rounded-xl border-2 border-dashed transition-all duration-200 p-12 flex flex-col items-center justify-center text-center group cursor-pointer focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/50 ${dragActive ? 'border-primary bg-primary/5' : 'border-muted-foreground/20 bg-muted/30 hover:bg-muted/50 hover:border-muted-foreground/40'}`}
                                     onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
                                     onDragLeave={(e) => { e.preventDefault(); setDragActive(false); }}
                                     onDrop={onDrop}
@@ -3407,12 +3421,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                     <Input
                                         id="batch-file-input"
                                         type="file"
+                                        aria-label="Choose CSV file"
                                         accept=".csv"
+                                        onClick={(event) => event.stopPropagation()}
                                         onChange={(e) => {
                                             const file = e.target.files?.[0];
                                             if (file) handleFile(file);
                                         }}
-                                        className="hidden"
+                                        className="sr-only"
                                     />
                                     <div className="w-16 h-16 rounded-full bg-background border border-border flex items-center justify-center mb-4 group-hover:scale-110 transition-transform duration-200">
                                         <UploadCloud className={`h-8 w-8 ${dragActive ? 'text-primary' : 'text-muted-foreground'}`} />
