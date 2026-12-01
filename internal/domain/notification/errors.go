@@ -43,6 +43,10 @@ var (
 
 // IsValidationError checks if an error is a validation error
 func IsValidationError(err error) bool {
+	var admission *AdmissionError
+	if errors.As(err, &admission) {
+		return true
+	}
 	return errors.Is(err, ErrInvalidAppID) ||
 		errors.Is(err, ErrInvalidUserID) ||
 		errors.Is(err, ErrInvalidChannel) ||

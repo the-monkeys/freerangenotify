@@ -29,7 +29,8 @@ type ChannelDispatchService struct {
 	Logger        *zap.Logger
 	GraphVersion  string
 	RichTemplates WhatsAppRichTemplateService
-	// System-gateway sends retain the existing verified-owner requirement.
+	// Customer SMS requires the verified application owner for every provider
+	// and credential source. System WhatsApp keeps its compatibility gate.
 	VerifySystemOwner func(context.Context, string) error
 }
 
@@ -94,12 +95,6 @@ func (s *ChannelDispatchService) PrepareChannelDelivery(ctx context.Context, n *
 		if n.Channel != notification.ChannelSMS || !channelconnection.ValidMSG91AuthKey(snap.Credentials["authkey"]) || snap.AccountID != channelconnection.MSG91AccountID(snap.Credentials["authkey"]) || snap.MSG91 == nil || snap.MSG91.Validate() != nil {
 			return nil, fmt.Errorf("MSG91 connection unavailable")
 		}
-		if s.VerifySystemOwner == nil {
-			return nil, fmt.Errorf("sending application owner verification unavailable")
-		}
-		if err := s.VerifySystemOwner(ctx, n.AppID); err != nil {
-			return nil, err
-		}
 		copy := *u
 		copy.Phone = notification.NormalizePhone(u.Phone)
 		u = &copy
@@ -128,7 +123,14 @@ func (s *ChannelDispatchService) PrepareChannelDelivery(ctx context.Context, n *
 	default:
 		return nil, fmt.Errorf("unsupported messaging provider")
 	}
-	if snap.Provider != "msg91" && snap.CredentialSource == "system" && s.VerifySystemOwner != nil {
+	if n.Channel == notification.ChannelSMS {
+		if s.VerifySystemOwner == nil {
+			return nil, &notification.AdmissionError{Message: "phone_verification_required: application owner verification unavailable"}
+		}
+		if err := s.VerifySystemOwner(ctx, n.AppID); err != nil {
+			return nil, &notification.AdmissionError{Message: "phone_verification_required: verify the application owner's phone before sending SMS", Cause: err}
+		}
+	} else if snap.CredentialSource == "system" && s.VerifySystemOwner != nil {
 		if err := s.VerifySystemOwner(ctx, n.AppID); err != nil {
 			return nil, err
 		}
@@ -268,6 +270,14 @@ func (s *ChannelDispatchService) DispatchPrepared(ctx context.Context, d *channe
 		if e != nil || payload.Phone != d.User.Phone || snap.AccountID != channelconnection.MSG91AccountID(snap.Credentials["authkey"]) {
 			return nil, fmt.Errorf("MSG91 admitted delivery unavailable")
 		}
+		if payload.Purpose == "otp" {
+			if payload.OTPExpiresAt.IsZero() || !payload.OTPExpiresAt.After(time.Now()) {
+				return nil, &providers.DeliveryError{Provider: "msg91", Stage: "configuration", ErrorType: providers.ErrorTypeConfiguration, Err: fmt.Errorf("MSG91 OTP expired or deadline unavailable")}
+			}
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(ctx, payload.OTPExpiresAt)
+			defer cancel()
+		}
 		_, units, e := billing.SMSUnits(payload.Body)
 		if e != nil {
 			return nil, e
@@ -302,13 +312,17 @@ func (s *ChannelDispatchService) DispatchPrepared(ctx context.Context, d *channe
 	if err != nil {
 		return nil, &providers.DeliveryError{Provider: snap.Provider, Stage: "configuration", ErrorType: providers.ErrorTypeConfiguration, CredentialSource: snap.CredentialSource, Err: err}
 	}
+	return s.sendBoundProvider(ctx, p, snap, d.Notification, d.User)
+}
+
+func (s *ChannelDispatchService) sendBoundProvider(ctx context.Context, p providers.Provider, snap *channelconnection.Snapshot, n *notification.Notification, u *user.User) (*providers.Result, error) {
 	defer p.Close()
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return nil, &providers.DeliveryError{Provider: snap.Provider, Stage: "send", ErrorType: providers.ErrorTypeNetwork, Err: err}
 	}
-	result, err := p.Send(ctx, d.Notification, d.User)
+	result, err := p.Send(ctx, n, u)
 	if err == nil && result != nil && !result.Success {
 		err = result.Error
 	}

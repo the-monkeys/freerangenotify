@@ -46,8 +46,15 @@ func (d *PhoneOTPDispatcher) DispatchPhoneVerificationOTP(ctx context.Context, u
 	if d.Dispatch == nil || d.Redis == nil || d.Pending == nil || d.Snapshot == nil || d.Policy.DailyBudgetMinor <= 0 || d.Policy.DailyBudgetMinor > 9007199254740991 || d.Policy.CostMinorPerSegment <= 0 || len(d.Policy.Currency) != 3 || len(d.Policy.AllowedPrefixes) == 0 {
 		return unavailable()
 	}
+	proofs, ok := d.Pending.(interface {
+		ReplacePhoneOTP(context.Context, string, *auth.PendingRegistration) (*auth.PendingRegistration, time.Time, error)
+		RestorePhoneOTP(context.Context, string, *auth.PendingRegistration, *auth.PendingRegistration, time.Time) error
+	})
+	if !ok {
+		return unavailable()
+	}
 	snap := *d.Snapshot
-	if snap.AppID != "__platform_auth" || snap.Channel != notification.ChannelSMS || snap.CredentialSource != "system" || snap.AccountID == "" || snap.SenderID == "" || snap.Provider != "twilio" && snap.Provider != "vonage" || snap.Provider == "twilio" && snap.Credentials["auth_token"] == "" || snap.Provider == "vonage" && snap.Credentials["api_secret"] == "" {
+	if snap.AppID != "__platform_auth" || snap.Channel != notification.ChannelSMS || snap.CredentialSource != "system" || snap.AccountID == "" || snap.SenderID == "" || snap.Provider != "twilio" && snap.Provider != "vonage" && snap.Provider != "msg91" || snap.Provider == "twilio" && snap.Credentials["auth_token"] == "" || snap.Provider == "vonage" && snap.Credentials["api_secret"] == "" {
 		return unavailable()
 	}
 	if uid == "" || !regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`).MatchString(phone) || !regexp.MustCompile(`^[0-9]{6}$`).MatchString(code) {
@@ -66,17 +73,46 @@ func (d *PhoneOTPDispatcher) DispatchPhoneVerificationOTP(ctx context.Context, u
 	if net.ParseIP(ip) == nil {
 		return apperrors.BadRequest("Phone verification client address required")
 	}
+	digest := func(v string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(v))) }
+	id := digest(uid + "\x00" + phone + "\x00" + code)
+	now := time.Now().UTC()
 	body := fmt.Sprintf("Your FreeRange Notify verification code is: %s. It expires in 10 minutes.", code)
+	n := &notification.Notification{NotificationID: "phone-otp:" + id, AppID: "__platform_auth", EnvironmentID: snap.EnvironmentID, Channel: notification.ChannelSMS, Content: notification.Content{Body: body}}
+	recipient := &user.User{UserID: uid, Phone: phone}
+	var bootstrapProvider providers.Provider
+	if snap.Provider == "msg91" {
+		if !channelconnection.ValidMSG91AuthKey(snap.Credentials["authkey"]) || snap.AccountID != channelconnection.MSG91AccountID(snap.Credentials["authkey"]) || snap.MSG91 == nil || snap.MSG91.Validate() != nil {
+			return unavailable()
+		}
+		var binding *channelconnection.MSG91TemplateBinding
+		for i := range snap.MSG91.Templates {
+			candidate := &snap.MSG91.Templates[i]
+			if candidate.Purpose == "otp" && candidate.FRNTemplateID == "" && len(candidate.Variables) == 0 {
+				binding = candidate
+				break
+			}
+		}
+		if binding == nil {
+			return unavailable()
+		}
+		n.Content.Body = strings.ReplaceAll(binding.Body, "##OTP##", code)
+		payload, err := snap.MSG91.Resolve(n, recipient, &channelconnection.MSG91OTPProof{Code: code, ExpiresAt: now.Add(10 * time.Minute)})
+		if err != nil {
+			return unavailable()
+		}
+		bootstrapProvider, err = providers.NewMSG91Provider(providers.MSG91Config{Config: providers.Config{Timeout: 15 * time.Second, HTTPClient: d.Dispatch.Client}, AuthKey: snap.Credentials["authkey"], Payload: *payload, CredentialSource: "system"}, d.Dispatch.Logger)
+		if err != nil {
+			return unavailable()
+		}
+		body = payload.Body
+	}
 	_, units, err := billing.SMSUnits(body)
 	if err != nil || d.Policy.CostMinorPerSegment > d.Policy.DailyBudgetMinor/units {
 		return apperrors.New(apperrors.ErrCodeRateLimitExceeded, "Phone verification spend budget exceeded")
 	}
 	charge := d.Policy.CostMinorPerSegment * units
-	digest := func(v string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(v))) }
 	scope := digest(snap.EnvironmentID)
 	root := "frn:auth:phone-otp:" + scope + ":"
-	id := digest(uid + "\x00" + phone + "\x00" + code)
-	now := time.Now().UTC()
 	day := now.Format("20060102")
 	until := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, time.UTC).Unix()
 	keys := []string{root + "user:" + digest(uid), root + "destination:" + digest(phone), root + "ip:" + digest(ip), root + "spend:" + day, root + "receipt:" + id, root + "user-lock:" + digest(uid)}
@@ -112,21 +148,28 @@ func (d *PhoneOTPDispatcher) DispatchPhoneVerificationOTP(ctx context.Context, u
 	}
 	// Budget admission precedes replacing the active verification proof.
 	pending := &auth.PendingRegistration{Email: phone, OTPCode: code, CreatedAt: now, Attempts: 0}
-	if err := d.Pending.StorePhoneOTP(ctx, uid, pending); err != nil {
+	previous, previousExpiry, err := proofs.ReplacePhoneOTP(ctx, uid, pending)
+	if err != nil {
 		_ = finish("failed", true)
 		return apperrors.New(apperrors.ErrCodeServiceUnavailable, "Phone verification proof storage unavailable")
 	}
-	n := &notification.Notification{NotificationID: "phone-otp:" + id, AppID: "__platform_auth", Channel: notification.ChannelSMS, Content: notification.Content{Body: body}}
-	result, err := d.Dispatch.DispatchPrepared(ctx, &channelconnection.PreparedDelivery{Snapshot: &snap, Notification: n, User: &user.User{UserID: uid, Phone: phone}, PayloadKind: "text"})
+	var result *providers.Result
+	if bootstrapProvider != nil {
+		// This private bootstrap path uses the phone proof/rate/spend gate above;
+		// it cannot be selected by a customer admission or borrow its budget.
+		result, err = d.Dispatch.sendBoundProvider(ctx, bootstrapProvider, &snap, n, recipient)
+	} else {
+		result, err = d.Dispatch.DispatchPrepared(ctx, &channelconnection.PreparedDelivery{Snapshot: &snap, Notification: n, User: recipient, PayloadKind: "text"})
+	}
 	if err != nil {
 		definite := providers.IsDefinitiveDeliveryFailure(err)
 		if definite {
-			if cleaner, ok := d.Pending.(interface {
-				DeletePhoneOTPIfCodeMatches(context.Context, string, string) error
-			}); ok {
-				cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				_ = cleaner.DeletePhoneOTPIfCodeMatches(cleanup, uid, code)
-				stop()
+			cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			restoreErr := proofs.RestorePhoneOTP(cleanup, uid, pending, previous, previousExpiry)
+			stop()
+			if restoreErr != nil {
+				_ = finish("failed", true)
+				return apperrors.New(apperrors.ErrCodeServiceUnavailable, "Phone verification proof restoration unavailable")
 			}
 		}
 		outcome := "unknown"

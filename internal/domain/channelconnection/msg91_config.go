@@ -42,8 +42,9 @@ func MSG91AccountID(authKey string) string {
 }
 
 type MSG91OTPProof struct {
-	Code      string
-	ExpiresAt time.Time
+	Code              string
+	ExpiresAt         time.Time
+	UseRegisteredBody bool
 }
 
 type msg91AdmissionKey struct{}
@@ -65,6 +66,16 @@ func MSG91OTPFromContext(ctx context.Context) *MSG91OTPProof {
 		return nil
 	}
 	return &proof
+}
+
+// Only the trusted OTP service may delegate an omitted body to its registered
+// provider template. An explicit customer body still must match exactly.
+func WithMSG91DefaultOTPBody(ctx context.Context) context.Context {
+	if proof := MSG91OTPFromContext(ctx); proof != nil {
+		proof.UseRegisteredBody = true
+		return context.WithValue(ctx, msg91OTPKey{}, *proof)
+	}
+	return ctx
 }
 
 func (c *MSG91ConnectionConfig) Clone() *MSG91ConnectionConfig {
@@ -194,13 +205,14 @@ func (c *MSG91ConnectionConfig) Resolve(n *notification.Notification, u *user.Us
 	}
 	if proof != nil {
 		payload.OTP = proof.Code
+		payload.OTPExpiresAt = proof.ExpiresAt.UTC()
 		payload.OTPExpiryMinutes = int(math.Ceil(time.Until(proof.ExpiresAt).Minutes()))
 		values["OTP"] = proof.Code
 	}
 	payload.Body = msg91Placeholders.ReplaceAllStringFunc(selected.Body, func(match string) string {
 		return values[match[2:len(match)-2]]
 	})
-	if payload.Body != n.Content.Body {
+	if payload.Body != n.Content.Body && (proof == nil || !proof.UseRegisteredBody) {
 		return nil, fmt.Errorf("SMS text differs from the registered MSG91 template")
 	}
 	if err := payload.Validate(); err != nil {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -18,6 +19,7 @@ type MSG91Payload struct {
 	Variables        map[string]string `json:"variables"`
 	OTP              string            `json:"otp,omitempty"`
 	OTPExpiryMinutes int               `json:"otp_expiry_minutes,omitempty"`
+	OTPExpiresAt     time.Time         `json:"otp_expires_at,omitempty"`
 }
 
 func (p MSG91Payload) Validate() error {
@@ -43,7 +45,7 @@ func (p MSG91Payload) Validate() error {
 		if !regexp.MustCompile(`^[0-9]{4,9}$`).MatchString(p.OTP) || p.OTPExpiryMinutes < 1 || p.OTPExpiryMinutes > 10080 || !strings.Contains(p.Body, p.OTP) {
 			return fmt.Errorf("MSG91 numeric OTP, expiry and canonical message required")
 		}
-	} else if p.OTP != "" || p.OTPExpiryMinutes != 0 {
+	} else if p.OTP != "" || p.OTPExpiryMinutes != 0 || !p.OTPExpiresAt.IsZero() {
 		return fmt.Errorf("MSG91 OTP fields require OTP purpose")
 	}
 	return nil

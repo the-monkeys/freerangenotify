@@ -177,7 +177,7 @@ type NotificationResponse struct {
 
 // FromNotification converts domain Notification to response DTO
 func FromNotification(n *notification.Notification) *NotificationResponse {
-	return &NotificationResponse{
+	out := &NotificationResponse{
 		NotificationID: n.NotificationID,
 		AppID:          n.AppID,
 		UserID:         n.UserID,
@@ -207,6 +207,13 @@ func FromNotification(n *notification.Notification) *NotificationResponse {
 		CreatedAt:    n.CreatedAt,
 		UpdatedAt:    n.UpdatedAt,
 	}
+	if n.Metadata["otp_request_id"] != nil {
+		out.Content = &NotificationContentResponse{Title: "Verification code", Body: "[Verification code hidden]"}
+		if out.ErrorMessage != "" {
+			out.ErrorMessage = "OTP delivery failed"
+		}
+	}
+	return out
 }
 
 // NotificationListResponse represents the API response for a list of notifications

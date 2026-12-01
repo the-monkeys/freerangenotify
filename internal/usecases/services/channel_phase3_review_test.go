@@ -23,7 +23,7 @@ import (
 func TestPhase3ReviewDestinationWithoutBilling(t *testing.T) {
 	c := connectionTestService()
 	c.Apps.(*connectionApps).app.Settings.SMS = &application.SMSAppConfig{AccountSID: "account", AuthToken: "fixture", FromNumber: "+123"}
-	s := &ChannelDispatchService{Connections: c}
+	s := &ChannelDispatchService{Connections: c, VerifySystemOwner: func(context.Context, string) error { return nil }}
 	n := &notification.Notification{AppID: "a", Channel: notification.ChannelSMS, Content: notification.Content{Body: "hello"}}
 	if _, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"}); err != nil {
 		t.Fatal(err)

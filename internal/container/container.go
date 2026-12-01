@@ -410,6 +410,9 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 	)
 
 	platformSMS := *container.ChannelConnections.System[notification.ChannelSMS]
+	if msg91 := container.ChannelConnections.System[notification.Channel("msg91_sms")]; msg91 != nil {
+		platformSMS = *msg91
+	}
 	platformSMS.AppID = "__platform_auth"
 	platformSMS.EnvironmentID = cfg.App.Environment
 	platformSMS.Channel = notification.ChannelSMS

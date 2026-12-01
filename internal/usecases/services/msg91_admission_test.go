@@ -362,9 +362,11 @@ func TestMSG91AdmissionRejectsChangedContentAndOwnerFailure(t *testing.T) {
 			repo := s.Connections.Repo.(*connectionMemory)
 			repo.rows[c.ID][c.Revision].Readiness = "ready"
 		}
-		s.VerifySystemOwner = func(context.Context, string) error { return fmt.Errorf("owner unverified") }
+		ownerErr := fmt.Errorf("owner unverified")
+		s.VerifySystemOwner = func(context.Context, string) error { return ownerErr }
 		_, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, u)
-		require.ErrorContains(t, err, "owner unverified")
+		require.ErrorIs(t, err, ownerErr)
+		require.NotContains(t, err.Error(), "owner unverified")
 		s.VerifySystemOwner = nil
 		_, err = s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, u)
 		require.Error(t, err)

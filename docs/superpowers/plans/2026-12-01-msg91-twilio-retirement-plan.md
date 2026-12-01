@@ -57,10 +57,12 @@ Verified2026-12-01: full affected usecases/services/config/providers/repository/
 
 **Interfaces:** Introduce private `WithMSG91OTP(context.Context, code string, expiresAt time.Time)` for trusted OTP-service use. Customer OTP uses the encrypted admitted Task 2 payload. Bootstrap dispatches the dedicated platform OTP binding directly and retains existing internal phone proof/atomic verification contracts. Backend owner verification applies to customer SMS/OTP with either credential source.
 
-- [ ] Test numeric 4–9 SMS codes, reject length 10/alphanumeric before active proof change/enqueue, and retain all existing email OTP cases. Test wrong/expired/replayed code, resend/concurrent admission, unknown acceptance and worker expiry.
-- [ ] Test phone bootstrap without prior verification, missing platform template/credentials, prefix/rate/spend limits and valid/invalid proof. Existing pending proofs remain locally verifiable without migration.
-- [ ] Test owner verification with system/customer credentials and direct HTTP calls. Test no raw new MSG91 code in notification body/data/DTO/logs or URL-bearing errors; private ciphertext opens only in bound worker context.
-- [ ] Observe RED, implement using Tasks 1/2, then run OTP/auth/repository/worker regressions and appropriate race checks; expect PASS. Independently review and commit.
+- [x] Test numeric 4–9 SMS codes, reject length 10/alphanumeric before active proof change/enqueue, and retain all existing email OTP cases. Test wrong/expired/replayed code, resend/concurrent admission, unknown acceptance and worker expiry.
+- [x] Test phone bootstrap without prior verification, missing platform template/credentials, prefix/rate/spend limits and valid/invalid proof. Existing pending proofs remain locally verifiable without migration.
+- [x] Test owner verification with system/customer credentials and direct HTTP calls. Test no raw new MSG91 code in notification body/data/DTO/logs or URL-bearing errors; private ciphertext opens only in bound worker context.
+- [x] Observe RED, implement using Tasks 1/2, then run OTP/auth/repository/worker regressions and appropriate race checks; expect PASS. Independently review and commit.
+
+Verified2026-12-01: full affected packages including HTTP/DTO and existing phone Redis fixtures passed. OTP service race1.116s; concurrent phone proof rollback race1.053s; targeted expired-proof plus rollback race1.072s; sender budget race also passed. Independent rejected-resend proof-loss finding reproduced and fixed. Customer Verify remains idempotent for the same verified code; bootstrap consumes proof once. Trusted default OTP uses registered body, computed SMS ttl and private absolute expiry. Email behavior retained; unsupported new SMS formats reject before proof/rate/send state. Source still awaits Twilio retirement/UI/runtime acceptance. See results/ledger for exact scope and known live-provider blockers.
 
 ## Task 4: Retire active Twilio integrations
 

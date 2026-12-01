@@ -168,7 +168,7 @@ func TestChannelDispatchSMSProviderSelection(t *testing.T) {
 			defer server.Close()
 			cs := connectionTestService()
 			cs.System = map[notification.Channel]*channelconnection.Snapshot{notification.ChannelSMS: {Provider: provider, AccountID: "fixture-account", SenderID: "+123", Credentials: map[string]string{"auth_token": "fixture-token", "api_secret": "fixture-secret"}}}
-			s := &ChannelDispatchService{Connections: cs, Client: &http.Client{Transport: dispatchTransport{server.URL}}}
+			s := &ChannelDispatchService{Connections: cs, Client: &http.Client{Transport: dispatchTransport{server.URL}}, VerifySystemOwner: func(context.Context, string) error { return nil }}
 			n := &notification.Notification{AppID: "a", Channel: notification.ChannelSMS, Content: notification.Content{Body: "exact text"}}
 			d, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"})
 			if err != nil {

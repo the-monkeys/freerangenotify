@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -78,6 +79,15 @@ func (p *MSG91Provider) Send(ctx context.Context, n *notification.Notification, 
 	}
 	start := time.Now()
 	payload := p.payload
+	if payload.Purpose == "otp" && !payload.OTPExpiresAt.IsZero() {
+		if !payload.OTPExpiresAt.After(time.Now()) {
+			return msg91Rejected("MSG91 OTP expired", ErrorTypeInvalid), nil
+		}
+		payload.OTPExpiryMinutes = int(math.Ceil(time.Until(payload.OTPExpiresAt).Minutes()))
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, payload.OTPExpiresAt)
+		defer cancel()
+	}
 	endpoint := "https://control.msg91.com/api/v5/flow"
 	var body interface{}
 	if payload.Purpose == "otp" {
