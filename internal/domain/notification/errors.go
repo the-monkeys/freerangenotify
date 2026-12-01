@@ -66,5 +66,8 @@ func IsValidationError(err error) bool {
 		errors.Is(err, ErrAttachmentTooLarge) ||
 		errors.Is(err, ErrInvalidFileID) ||
 		errors.Is(err, ErrTooManyActions) ||
-		errors.Is(err, ErrInvalidAction)
+		errors.Is(err, ErrInvalidAction) ||
+		errors.Is(err, ErrTooManyFields) ||
+		errors.Is(err, ErrInvalidField) ||
+		errors.Is(err, ErrInvalidPoll)
 }
