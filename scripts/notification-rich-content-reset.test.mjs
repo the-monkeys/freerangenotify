@@ -35,7 +35,7 @@ function exercise(send=async()=>{}) {
  state.handler=(to='recipient-a',extra={})=>loadUIHandler('components/AppNotifications.tsx','handleQuickSend',{
   ...setters,apiKey:'dashboard:owned-app',isFreeformWhatsApp:false,isTwilioSelection:()=>false,isMetaSelection:()=>false,
   quickTemplateId:template.id,templates:[template],quickSelectedTemplate:template,quickTo:to,WEBHOOK_LIKE_CHANNELS:[],
-  quickWebhookTarget:'',quickScheduledAt:'',quickDigestRuleId:'',quickPriority:'normal',quickData:{customer_name:'Local'},quickMedia:null,
+  quickWebhookTarget:'',quickScheduleEnabled:false,quickScheduledAt:'',quickDigestRuleId:'',quickPriority:'normal',quickData:{customer_name:'Local'},quickMedia:null,
   checkVerificationAndBlock:()=>false,digestRules:[],quickRichContent:state.rich,quickRichContentEpoch:state.epoch,
   isRichContentEmpty:rich.isRichContentEmpty,richContentToPayload:rich.richContentToPayload,emptyRichContent:rich.emptyRichContent,
   setQuickSending:value=>state.sending.push(value),setQuickRichContent:value=>state.rich=value,

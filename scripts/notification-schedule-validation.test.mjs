@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {loadUI,loadUIHandler} from './ui-render-helper.mjs';
+const path='components/AppNotifications.tsx';
+const timezone=loadUI('lib/timezone.ts');
+function exercise(mode,enabled,time){
+ const state={requests:[],errors:[],busy:[],resets:0};
+ const capture=async(_key,payload)=>{state.requests.push(JSON.parse(JSON.stringify(payload)));throw Error('captured request');};
+ const template={id:'owned-template',name:'owned-template',channel:'email'};
+ const globals={apiKey:'owned-app',formData:{channel:'email',priority:'normal',template_id:template.id,scheduled_at:time},
+  advScheduleEnabled:enabled,broadcastScheduleEnabled:enabled,quickScheduleEnabled:enabled,
+  advSendInFlight:{current:false},selectedUsers:['recipient-a','recipient-b'],selectedTargets:[],formSelectedTemplate:template,
+  quickTemplateId:template.id,quickSelectedTemplate:template,templates:[template],quickTo:'recipient-a',quickData:{},quickPriority:'normal',
+  quickScheduledAt:time||'',scheduleTimezone:'Asia/Calcutta',isFreeformWhatsApp:false,isMetaSelection:()=>false,
+  checkVerificationAndBlock:()=>false,WEBHOOK_LIKE_CHANNELS:['webhook'],quickWebhookTarget:'',
+  nowInTimezone:timezone.nowInTimezone,scheduleToISO:timezone.localInTimezoneToISO,
+  setQuickSending:v=>state.busy.push(v),setAdvSending:v=>state.busy.push(v),setIsSubmitting:v=>state.busy.push(v),setConfirmingBroadcast(){},
+  parseCustomData:JSON.parse,dataInput:'{}',quickDigestRuleId:'',advDigestRuleId:'',broadcastDigestRuleId:'',digestRules:[],
+  broadcastWorkflowTriggerId:'',broadcastTopicKey:'',broadcastAttempt:{current:{body:'',key:'owned-key'}},setBroadcastOutcome(){},
+  advRichContent:{},quickRichContent:{},isRichContentEmpty:()=>true,quickMedia:null,
+  notificationsAPI:{send:capture,sendBulk:capture,broadcast:capture},quickSendAPI:{send:capture},
+  toast:{error:m=>state.errors.push(m)},extractErrorMessage:e=>e.message,console:{error(){}},
+  setFormData:()=>state.resets++,setDataInput:()=>state.resets++};
+ const handler=loadUIHandler(path,{quick:'handleQuickSend',bulk:'handleSendNotification',broadcast:'executeBroadcast'}[mode],globals);
+ state.run=()=>handler({preventDefault(){}});return state;
+}
+for(const mode of ['quick','bulk','broadcast']){
+ for(const [name,time] of [['missing',undefined],['blank',''],['invalid','not-a-time'],['past',mode==='quick'?'2000-01-01T12:00':'2000-01-01T06:30:00Z']]){
+  test(`${mode} scheduled ${name} time never reaches delivery`,async()=>{
+   const state=exercise(mode,true,time);await state.run();
+   assert.equal(state.requests.length,0,'enabled scheduling must not degrade to immediate delivery');
+   assert.equal(state.errors.length,1);assert.match(state.errors[0],/time/i);assert.equal(state.resets,0);
+   assert.deepEqual(state.busy,[],'invalid schedule must be rejected before submission begins');
+  });
+ }
+ test(`${mode} retains a future schedule in the API request`,async()=>{
+  const state=exercise(mode,true,mode==='quick'?'2030-12-15T12:00':'2030-12-15T06:30:00.000Z');await state.run();
+  assert.equal(state.requests.length,1);assert.equal(state.requests[0].scheduled_at,'2030-12-15T06:30:00.000Z');
+ });
+ test(`${mode} still supports deliberately immediate delivery`,async()=>{
+  const state=exercise(mode,false,undefined);await state.run();assert.equal(state.requests.length,1);assert.equal(state.requests[0].scheduled_at,undefined);
+ });
+}

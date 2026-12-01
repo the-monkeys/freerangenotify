@@ -999,7 +999,16 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             return;
         }
 
-        if (quickScheduledAt && quickScheduledAt < nowInTimezone(scheduleTimezone)) {
+        if (quickScheduleEnabled && !quickScheduledAt) {
+            toast.error('Choose a send time before scheduling.');
+            return;
+        }
+        const scheduledAt = quickScheduledAt ? scheduleToISO(quickScheduledAt, scheduleTimezone) : undefined;
+        if (quickScheduledAt && (!scheduledAt || !Number.isFinite(new Date(scheduledAt).getTime()))) {
+            toast.error('Scheduled time must be a valid date and time.');
+            return;
+        }
+        if (scheduledAt && new Date(scheduledAt) <= new Date()) {
             toast.error('Scheduled time must be in the future.');
             return;
         }
@@ -1007,7 +1016,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         setQuickSending(true);
         try {
             const selectedDigestRule = quickDigestRuleId ? digestRules.find(r => r.id === quickDigestRuleId) : null;
-            const scheduledAt = quickScheduledAt ? scheduleToISO(quickScheduledAt, scheduleTimezone) : undefined;
 
             const metaTpl = isMeta ? findMetaTemplate(quickTemplateId) : undefined;
             if (isMeta && metaTpl) {
@@ -1104,6 +1112,16 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     };
 
     const executeBroadcast = async () => {
+        if (broadcastScheduleEnabled && !formData.scheduled_at) {
+            toast.error('Choose a send time before scheduling.');
+            setConfirmingBroadcast(false);
+            return;
+        }
+        if (formData.scheduled_at && !Number.isFinite(new Date(formData.scheduled_at).getTime())) {
+            toast.error('Scheduled time must be a valid date and time.');
+            setConfirmingBroadcast(false);
+            return;
+        }
         if (formData.scheduled_at && new Date(formData.scheduled_at) <= new Date()) {
             toast.error('Scheduled time must be in the future.');
             setConfirmingBroadcast(false);
@@ -1239,6 +1257,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         e.preventDefault();
         if (advSendInFlight.current) return;
 
+        if (advScheduleEnabled && !formData.scheduled_at) {
+            toast.error('Choose a send time before scheduling.');
+            return;
+        }
+        if (formData.scheduled_at && !Number.isFinite(new Date(formData.scheduled_at).getTime())) {
+            toast.error('Scheduled time must be a valid date and time.');
+            return;
+        }
         if (formData.scheduled_at && new Date(formData.scheduled_at) <= new Date()) {
             toast.error('Scheduled time must be in the future.');
             return;
@@ -1836,9 +1862,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                     </button>
                                     {quickScheduleEnabled && (
                                         <div className="px-4 pb-4 pt-1 space-y-2">
+                                            <Label htmlFor="quickScheduledAt">Send at</Label>
                                             <Input
                                                 id="quickScheduledAt"
                                                 type="datetime-local"
+                                                required
                                                 min={nowInTimezone(scheduleTimezone)}
                                                 value={quickScheduledAt}
                                                 onChange={e => setQuickScheduledAt(e.target.value)}
@@ -1904,7 +1932,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         </Button>
                                     )}
                                     <Button onClick={handleQuickSend} disabled={quickSending || (!isQuickWebhookLike && !quickTo) || !quickTemplateId}>
-                                        {quickSending ? 'Sending...' : quickScheduledAt ? 'Schedule Notification' : 'Send Notification'}
+                                        {quickSending ? 'Sending...' : quickScheduleEnabled ? 'Schedule Notification' : 'Send Notification'}
                                     </Button>
                                 </div>
                                 <CostEstimate
@@ -2301,6 +2329,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 <Input
                                                     id="scheduledAt"
                                                     type="datetime-local"
+                                                    required
                                                     min={nowInTimezone(scheduleTimezone)}
                                                     value={formData.scheduled_at ? (() => {
                                                         try {
@@ -2468,7 +2497,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             Reset
                                         </Button>
                                         <Button type="submit" className="min-h-11" disabled={advSending} aria-busy={advSending}>
-                                            {advSending ? 'Sending...' : advScheduleEnabled && formData.scheduled_at ? 'Schedule Notification' : 'Send Notification'}
+                                            {advSending ? 'Sending...' : advScheduleEnabled ? 'Schedule Notification' : 'Send Notification'}
                                         </Button>
                                     </div>
                                 </div>
@@ -2820,9 +2849,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             </button>
                                             {broadcastScheduleEnabled && (
                                                 <div className="px-4 pb-4 pt-1 space-y-2">
+                                                    <Label htmlFor="broadcastScheduled">Send at</Label>
                                                     <Input
                                                         id="broadcastScheduled"
                                                         type="datetime-local"
+                                                        required
                                                         min={nowInTimezone(scheduleTimezone)}
                                                         value={formData.scheduled_at ? (() => {
                                                             try {
@@ -2890,7 +2921,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     className="bg-orange-600 hover:bg-orange-700 text-white"
                                                     disabled={isSubmitting}
                                                 >
-                                                    {isSubmitting ? 'Processing...' : 'Send Broadcast'}
+                                                    {isSubmitting ? 'Processing...' : broadcastScheduleEnabled ? 'Schedule Broadcast' : 'Send Broadcast'}
                                                 </Button>
                                             </div>
                                         </div>

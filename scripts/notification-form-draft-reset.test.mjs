@@ -30,7 +30,7 @@ function exercise(mode,send=async()=>({})) {
  const setters=Object.fromEntries(['FormData','DataInput','SelectedUsers','SelectedTargets','AdvDigestRuleId','FormTwilioVars','FormTwilioPreviewOpen','FormMetaVars','FormMetaPreviewOpen','BroadcastWorkflowTriggerId','BroadcastTopicKey','BroadcastDigestRuleId','ShowSendForm','ConfirmingBroadcast','IsSubmitting','BroadcastOutcome'].map(name=>['set'+name,()=>{}]));
  state.handler=(extra={})=>{
   const globals={...setters,advSendInFlight:state.inFlight,setAdvSending:value=>state.sending.push(value),apiKey:'owned-app',formData:{channel:'email',priority:'normal',template_id:'template-a'},selectedUsers:['recipient-a','recipient-b'],selectedTargets:[],formSelectedTemplate:{id:'template-a'},dataInput:'{}',parseCustomData:JSON.parse,checkVerificationAndBlock:()=>false,
-   WEBHOOK_LIKE_CHANNELS:['webhook','discord','slack','teams'],advDigestRuleId:'',digestRules:[],isTwilioSelection:()=>false,isMetaSelection:()=>false,
+   WEBHOOK_LIKE_CHANNELS:['webhook','discord','slack','teams'],advScheduleEnabled:false,broadcastScheduleEnabled:false,advDigestRuleId:'',digestRules:[],isTwilioSelection:()=>false,isMetaSelection:()=>false,
    advRichContent:state.rich,advRichContentEpoch:state.epoch,emptyRichContent:rich.emptyRichContent,isRichContentEmpty:rich.isRichContentEmpty,richContentToPayload:rich.richContentToPayload,
    setAdvRichContent:value=>state.rich=value,broadcastWorkflowTriggerId:'',broadcastTopicKey:'',broadcastDigestRuleId:'',broadcastAttempt:{current:null},
    notificationsAPI:Object.fromEntries(['send','sendBulk','broadcast'].map(method=>[method,async(key,payload)=>{state.requests.push(plain(payload));return send();}])),
