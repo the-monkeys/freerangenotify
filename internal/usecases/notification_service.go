@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -1424,12 +1425,18 @@ func (s *NotificationService) GetUnreadCount(ctx context.Context, userID, appID 
 
 // MarkRead marks multiple notifications as read after verifying ownership.
 func (s *NotificationService) MarkRead(ctx context.Context, notificationIDs []string, appID, userID string) error {
+	validatedIDs := make([]string, 0, len(notificationIDs))
 	for _, id := range notificationIDs {
 		notif, err := s.notificationRepo.GetByID(ctx, id)
 		if err != nil {
-			s.logger.Warn("MarkRead: notification not found, skipping",
-				zap.String("notification_id", id), zap.Error(err))
-			continue
+			appErr, typed := errors.AsAppError(err)
+			if (typed && appErr.Category == errors.CategoryNotFound) || stderrors.Is(err, notification.ErrNotificationNotFound) {
+				continue
+			}
+			return errors.Internal("Notification lookup unavailable", nil)
+		}
+		if notif == nil {
+			return errors.Internal("Notification lookup unavailable", nil)
 		}
 		if notif.AppID != appID || notif.UserID != userID {
 			s.logger.Warn("MarkRead ownership check failed",
@@ -1438,8 +1445,12 @@ func (s *NotificationService) MarkRead(ctx context.Context, notificationIDs []st
 				zap.String("actual_user", notif.UserID))
 			return fmt.Errorf("notification %s does not belong to user %s", id, userID)
 		}
+		validatedIDs = append(validatedIDs, id)
 	}
-	return s.notificationRepo.BulkUpdateStatus(ctx, notificationIDs, notification.StatusRead)
+	if len(validatedIDs) == 0 {
+		return nil
+	}
+	return s.notificationRepo.BulkUpdateStatus(ctx, validatedIDs, notification.StatusRead)
 }
 
 // ListUnread returns unread notifications for a user

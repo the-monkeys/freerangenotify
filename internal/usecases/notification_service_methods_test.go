@@ -12,6 +12,7 @@ import (
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	notifqueue "github.com/the-monkeys/freerangenotify/internal/infrastructure/queue"
+	pkgerrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 	"go.uber.org/zap"
 )
 
@@ -66,7 +67,7 @@ func (m *fullMockNotifRepo) GetByID(ctx context.Context, id string) (*notificati
 	if n, ok := m.notifications[id]; ok {
 		return n, nil
 	}
-	return nil, fmt.Errorf("not found")
+	return nil, pkgerrors.NotFound("notifications", id)
 }
 
 func (m *fullMockNotifRepo) UpdateStatus(ctx context.Context, id string, status notification.Status) error {
