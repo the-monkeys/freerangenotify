@@ -1511,14 +1511,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
                     <CardTitle>Notifications</CardTitle>
                     <div className="flex items-center gap-2 flex-wrap">
-                        <Button variant="outline" size="sm" onClick={handleMarkAllRead} disabled={bulkActing || notifications.length === 0} title="Mark all notifications as read">
+                        <Button variant="outline" size="sm" className="min-h-11" onClick={handleMarkAllRead} disabled={bulkActing || notifications.length === 0} title="Mark all notifications as read">
                             <CheckSquare className="h-3.5 w-3.5 mr-1.5" />Mark All Read
                         </Button>
-                        <Button variant="outline" size="sm" onClick={() => setShowBatchSend(true)} title="Upload CSV to send batch notifications">
+                        <Button variant="outline" size="sm" className="min-h-11" onClick={() => setShowBatchSend(true)} title="Upload CSV to send batch notifications">
                             <Send className="h-3.5 w-3.5 mr-1.5" />Batch CSV Upload
                         </Button>
                         <Button
                             size="sm"
+                            className="min-h-11"
                             variant={showSendForm ? "outline" : "default"}
                             onClick={() => setShowSendForm(!showSendForm)}
                         >
@@ -3252,8 +3253,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                     </Tabs>
                 )}
 
-                <div className="flex items-center justify-between mt-6 mb-3">
-                    <div>
+                <div className="flex flex-col items-start gap-3 mt-6 mb-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
                         <h3 className="text-lg font-semibold">Notification History</h3>
                         <p className="text-xs text-muted-foreground mt-0.5">
                             Scheduled broadcasts appear here. Each recipient gets a row. Use <strong>Scheduled</strong> to see items waiting to be sent. Queued means accepted; check delivery status. <a href="/docs/notifications" className="underline">API guide</a>.
@@ -3263,9 +3264,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                         value={filters.status === 'pending' ? 'scheduled' : 'all'}
                         onValueChange={v => { setFilters({ ...filters, status: v === 'scheduled' ? 'pending' : undefined }); setPage(1); }}
                     >
-                        <TabsList className="h-8">
-                            <TabsTrigger value="all" className="text-xs">All</TabsTrigger>
-                            <TabsTrigger value="scheduled" className="text-xs flex items-center gap-1">
+                        <TabsList className="h-auto shrink-0">
+                            <TabsTrigger value="all" className="min-h-11 text-xs">All</TabsTrigger>
+                            <TabsTrigger value="scheduled" className="min-h-11 text-xs flex items-center gap-1">
                                 <Clock className="h-3.5 w-3.5" /> Scheduled
                             </TabsTrigger>
                         </TabsList>
@@ -3340,24 +3341,24 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                     ) : (
                         <>
                             {/* Bulk Actions Bar — always visible */}
-                            <div className="flex items-center gap-2 px-3 py-2 mb-2 bg-muted/60 border border-border rounded-lg">
-                                <span className="text-sm font-medium text-foreground mr-2">
+                            <div className="flex flex-wrap items-center gap-2 px-3 py-2 mb-2 bg-muted/60 border border-border rounded-lg">
+                                <span className="w-full text-sm font-medium text-foreground sm:w-auto sm:mr-2">
                                     {selectedIds.size > 0 ? `${selectedIds.size} selected` : 'Select rows to enable bulk actions'}
                                 </span>
-                                <Button variant="outline" size="sm" onClick={handleBulkMarkRead} disabled={bulkActing || selectedIds.size === 0}>
+                                <Button variant="outline" size="sm" className="min-h-11" onClick={handleBulkMarkRead} disabled={bulkActing || selectedIds.size === 0}>
                                     <CheckSquare className="h-3.5 w-3.5 mr-1.5" />
                                     Mark Read
                                 </Button>
-                                <Button variant="outline" size="sm" onClick={handleBulkArchive} disabled={bulkActing || selectedIds.size === 0}>
+                                <Button variant="outline" size="sm" className="min-h-11" onClick={handleBulkArchive} disabled={bulkActing || selectedIds.size === 0}>
                                     <Archive className="h-3.5 w-3.5 mr-1.5" />
                                     Bulk Archive
                                 </Button>
-                                <Button variant="outline" size="sm" onClick={handleCancelSelected} disabled={bulkActing || selectedIds.size === 0} className="text-red-600 hover:text-red-700 hover:bg-red-50">
+                                <Button variant="outline" size="sm" onClick={handleCancelSelected} disabled={bulkActing || selectedIds.size === 0} className="min-h-11 text-red-600 hover:text-red-700 hover:bg-red-50">
                                     <XCircle className="h-3.5 w-3.5 mr-1.5" />
                                     Cancel Batch
                                 </Button>
                                 {selectedIds.size > 0 && (
-                                    <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
+                                    <Button variant="ghost" size="sm" className="min-h-11" onClick={() => setSelectedIds(new Set())}>
                                         <X className="h-3.5 w-3.5 mr-1" />
                                         Clear
                                     </Button>
