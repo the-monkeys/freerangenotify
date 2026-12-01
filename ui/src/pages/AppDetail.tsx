@@ -1,7 +1,7 @@
 import { channelSettingsPatch } from "../lib/channelSettingsPatch";
 import React, { lazy, Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { Navigate, useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { applicationsAPI, providersAPI, workflowsAPI,channelConnectionsAPI,type ChannelConnectionView } from '../services/api';
+import { applicationsAPI, providersAPI, workflowsAPI } from '../services/api';
 import type { Application, ApplicationSettings, Workflow as WorkflowType } from '../types';
 
 import { Button } from '../components/ui/button';
@@ -35,12 +35,7 @@ const TopicsList = lazy(() => import('./topics/TopicsList'));
 const SchedulesList = lazy(() => import('./schedules/SchedulesList'));
 const WorkflowsList = lazy(() => import('./workflows/WorkflowsList'));
 const TemplateLibrary = lazy(() => import('./TemplateLibrary'));
-const WhatsAppConnect = lazy(() => import('../components/whatsapp/WhatsAppConnect'));
-const ChannelConnections = lazy(() => import('../components/whatsapp/ChannelConnections'));
-const WhatsAppTemplates = lazy(() => import('./whatsapp/WhatsAppTemplates'));
-const WhatsAppRichTemplates = lazy(() => import('./whatsapp/WhatsAppRichTemplates'));
-const WhatsAppConversations = lazy(() => import('./whatsapp/WhatsAppConversations'));
-const TwilioWhatsAppTemplates = lazy(() => import('./whatsapp/TwilioWhatsAppTemplates'));
+const SMSConnection = lazy(() => import('../components/whatsapp/ChannelConnections').then(module => ({ default: module.Connection })));
 const AppBizBilling = lazy(() => import('../components/AppBizBilling'));
 
 const AppDetailContent: React.FC = () => {
@@ -62,13 +57,16 @@ const AppDetailContent: React.FC = () => {
 
     const tabParam = searchParams.get('tab') as TabId | null;
     const messagingEnvironment=searchParams.get('environment')||'default';
+	const setMessagingEnvironment = (environmentId: string) => {
+		setSearchParams(previous => {
+			const next = new URLSearchParams(previous);
+			if (environmentId === 'default') next.delete('environment');
+			else next.set('environment', environmentId);
+			return next;
+		});
+	};
 	const messagingScope=`${id}:${messagingEnvironment}`;
-	const [messagingBinding,setMessagingBinding]=useState<{scope:string;key:string}|null>(null);
-	const captureMessagingBinding=useCallback((view:ChannelConnectionView)=>setMessagingBinding({scope:messagingScope,key:[view.id,view.effective_revision??view.revision,view.provider,view.account_id,view.sender_id,view.environment_id].join(':')}),[messagingScope]);
-	const messagingBindingKey=messagingBinding?.scope===messagingScope?messagingBinding.key:null;
-	const refreshMessaging=async()=>{setMessagingBinding(null);await fetchAppDetails();if(id){const view=await channelConnectionsAPI.get(id,'whatsapp',messagingEnvironment);captureMessagingBinding(view);}};
     const messagingApiKey=messagingEnvironment==='default' ? app?.api_key||'' : `dashboard:${id}:${messagingEnvironment}`;
-    const setMessagingEnvironment=(environment:string)=>{const next=new URLSearchParams(searchParams);next.set('environment',environment);setSearchParams(next,{replace:true});};
     const activeTab: TabId = tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'overview';
 
     // Local state for editing
@@ -366,21 +364,7 @@ const AppDetailContent: React.FC = () => {
                 )}
 
                 {app && activeTab === 'whatsapp' && (
-                    <div className="space-y-8">
-                        <Card>
-                            <CardHeader><CardTitle role="heading" aria-level={2}>WhatsApp — Upcoming</CardTitle></CardHeader>
-                            <CardContent><p className="text-sm text-muted-foreground">The WhatsApp experience is planned for a future release. Existing connections and messaging continue to work.</p></CardContent>
-                        </Card>
-                        <ChannelConnections appId={app.app_id} environmentId={messagingEnvironment} onEnvironmentChange={setMessagingEnvironment} onChanged={refreshMessaging} onWhatsAppLoaded={captureMessagingBinding}/>
-                        {messagingEnvironment==='default'&&<WhatsAppConnect appId={app.app_id} onChanged={refreshMessaging}/>}
-                        {messagingBindingKey!==null&&<React.Fragment key={messagingBindingKey}>
-                        <TwilioWhatsAppTemplates apiKey={messagingApiKey} appId={app.app_id} bindingKey={messagingBindingKey}/>
-                        <WhatsAppTemplates apiKey={messagingApiKey} appId={app.app_id} bindingKey={messagingBindingKey}/>
-                        <WhatsAppRichTemplates apiKey={messagingApiKey} appId={app.app_id} bindingKey={messagingBindingKey}/>
-                        <WhatsAppConversations apiKey={messagingApiKey} appId={app.app_id} />
-                        </React.Fragment>}
-						<p className="text-sm text-muted-foreground">Automatic WhatsApp replies are currently unavailable. Configure an inbound workflow or use the inbox to reply.</p>
-                    </div>
+                    <Card><CardHeader><CardTitle role="heading" aria-level={2}>WhatsApp — Upcoming</CardTitle></CardHeader><CardContent><p className="text-sm text-muted-foreground">The WhatsApp interface is planned for a future release. Historical messages remain available in Notifications.</p></CardContent></Card>
                 )}
 
                 {activeTab === 'settings' && (
@@ -419,7 +403,7 @@ const AppDetailContent: React.FC = () => {
                                 }}
                                 className="space-y-4"
                             >
-                                <Accordion type="multiple" defaultValue={["core-settings", "auth-security", "email-channel", "whatsapp-channel"]} className="w-full space-y-4">
+                                <Accordion type="multiple" defaultValue={["core-settings", "auth-security", "email-channel", "sms-channel"]} className="w-full space-y-4">
                                     <AccordionItem value="core-settings" className="border bg-card rounded-lg px-4">
                                         <AccordionTrigger className="text-base font-semibold hover:no-underline">Core Settings</AccordionTrigger>
                                         <AccordionContent className="pt-4 pb-4">
@@ -921,141 +905,10 @@ const AppDetailContent: React.FC = () => {
                                         </AccordionContent>
                                     </AccordionItem>
 
-                                    <AccordionItem value="whatsapp-channel" className="border bg-card rounded-lg px-4">
-                                        <AccordionTrigger className="text-base font-semibold hover:no-underline">WhatsApp Channel Configuration</AccordionTrigger>
-                                        <AccordionContent className="pt-4 pb-4">
-                                            <div className="mb-4 p-3 rounded-lg bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800">
-                                                <p className="text-sm text-blue-800 dark:text-blue-200">
-                                                    Meta WhatsApp Business setup is an upcoming feature: <button type="button" disabled aria-disabled="true" className="cursor-not-allowed font-medium">WhatsApp tab (Upcoming)</button>.
-                                                    The settings below are for Twilio WhatsApp only.
-                                                </p>
-                                            </div>
-                                            <div className="p-4 border border-border rounded bg-muted mb-8 space-y-6">
-                                                <p className="text-sm text-muted-foreground">
-                                                    Configure per-app Twilio WhatsApp credentials. Leave empty to use system defaults.
-                                                </p>
-                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                                    <div className="space-y-2">
-                                                        <Label htmlFor="waAccountSid">Twilio Account SID</Label>
-                                                        <Input
-                                                            id="waAccountSid"
-                                                            type="password"
-                                                            className="text-sm"
-                                                            value={settings.whatsapp_config?.account_sid || ''}
-                                                            onChange={(e) => setSettings({
-                                                                ...settings,
-                                                                whatsapp_config: {
-                                                                    ...settings.whatsapp_config,
-                                                                    account_sid: e.target.value
-                                                                } as any
-                                                            })}
-                                                            placeholder="ACxxxxxxxxxxxxx"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-2">
-                                                        <Label htmlFor="waAuthToken">Twilio Auth Token</Label>
-                                                        <Input
-                                                            id="waAuthToken"
-                                                            type="password"
-                                                            className="text-sm"
-                                                            value={settings.whatsapp_config?.auth_token || ''}
-                                                            placeholder={settings.secret_configured?.["whatsapp_config.auth_token"] ? "Configured — leave blank to keep" : "Enter auth token"}
-                                                            onChange={(e) => setSettings({
-                                                                ...settings,
-                                                                whatsapp_config: {
-                                                                    ...settings.whatsapp_config,
-                                                                    auth_token: e.target.value
-                                                                } as any
-                                                            })}
-                                                        />
-                                                    </div>
-                                                </div>
-                                                <div className="space-y-2">
-                                                    <Label htmlFor="waFromNumber">WhatsApp From Number</Label>
-                                                    <Input
-                                                        id="waFromNumber"
-                                                        className="text-sm"
-                                                        value={settings.whatsapp_config?.from_number || ''}
-                                                        onChange={(e) => setSettings({
-                                                            ...settings,
-                                                            whatsapp_config: {
-                                                                ...settings.whatsapp_config,
-                                                                from_number: e.target.value
-                                                            } as any
-                                                        })}
-                                                        placeholder="+14155238886"
-                                                    />
-                                                    <p className="text-xs text-muted-foreground">
-                                                        Your Twilio WhatsApp-enabled number. The &quot;whatsapp:&quot; prefix is added automatically.
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        </AccordionContent>
-                                    </AccordionItem>
-
                                     <AccordionItem value="sms-channel" className="border bg-card rounded-lg px-4">
-                                        <AccordionTrigger className="text-base font-semibold hover:no-underline">SMS Channel Configuration</AccordionTrigger>
-                                        <AccordionContent className="pt-4 pb-4">
-                                            <div className="p-4 border border-border rounded bg-muted mb-8 space-y-6">
-                                                <p className="text-sm text-muted-foreground">
-                                                    Configure per-app Twilio SMS credentials. Leave empty to use system defaults.
-                                                </p>
-                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                                    <div className="space-y-2">
-                                                        <Label htmlFor="smsAccountSid">Twilio Account SID</Label>
-                                                        <Input
-                                                            id="smsAccountSid"
-                                                            type="password"
-                                                            className="text-sm"
-                                                            value={settings.sms_config?.account_sid || ''}
-                                                            onChange={(e) => setSettings({
-                                                                ...settings,
-                                                                sms_config: {
-                                                                    ...settings.sms_config,
-                                                                    account_sid: e.target.value
-                                                                } as any
-                                                            })}
-                                                            placeholder="ACxxxxxxxxxxxxx"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-2">
-                                                        <Label htmlFor="smsAuthToken">Twilio Auth Token</Label>
-                                                        <Input
-                                                            id="smsAuthToken"
-                                                            type="password"
-                                                            className="text-sm"
-                                                            value={settings.sms_config?.auth_token || ''}
-                                                            placeholder={settings.secret_configured?.["sms_config.auth_token"] ? "Configured — leave blank to keep" : "Enter auth token"}
-                                                            onChange={(e) => setSettings({
-                                                                ...settings,
-                                                                sms_config: {
-                                                                    ...settings.sms_config,
-                                                                    auth_token: e.target.value
-                                                                } as any
-                                                            })}
-                                                        />
-                                                    </div>
-                                                </div>
-                                                <div className="space-y-2">
-                                                    <Label htmlFor="smsFromNumber">SMS From Number</Label>
-                                                    <Input
-                                                        id="smsFromNumber"
-                                                        className="text-sm"
-                                                        value={settings.sms_config?.from_number || ''}
-                                                        onChange={(e) => setSettings({
-                                                            ...settings,
-                                                            sms_config: {
-                                                                ...settings.sms_config,
-                                                                from_number: e.target.value
-                                                            } as any
-                                                        })}
-                                                        placeholder="+1234567890"
-                                                    />
-                                                    <p className="text-xs text-muted-foreground">
-                                                        Your Twilio SMS-enabled phone number.
-                                                    </p>
-                                                </div>
-                                            </div>
+                                        <AccordionTrigger className="text-base font-semibold hover:no-underline">SMS and OTP — MSG91</AccordionTrigger>
+                                        <AccordionContent className="min-w-0 pt-4 pb-4">
+                                            {app && <SMSConnection key={messagingScope} appId={app.app_id} channel="sms" environmentId={messagingEnvironment} onChanged={async () => {}} />}
                                         </AccordionContent>
                                     </AccordionItem>
 

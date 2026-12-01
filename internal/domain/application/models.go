@@ -120,12 +120,12 @@ type DiscordAppConfig struct {
 	WebhookURL string `json:"webhook_url,omitempty" es:"webhook_url"`
 }
 
-// WhatsAppAppConfig holds per-app WhatsApp credentials (Phase 3).
-// Provider field selects "twilio" (default) or "meta".
+// WhatsAppAppConfig retains the legacy per-app wire/storage representation.
+// Twilio values are historical only; active Meta connections use revisioned setup.
 type WhatsAppAppConfig struct {
-	Provider string `json:"provider,omitempty" es:"provider"` // "twilio" (default) or "meta"
+	Provider string `json:"provider,omitempty" es:"provider"` // Legacy provider identity; Twilio is retired.
 
-	// Twilio fields (used when Provider == "" or "twilio")
+	// Retired Twilio fields are retained for historical reads, never new delivery.
 	AccountSID string `json:"account_sid,omitempty" es:"account_sid"`
 	AuthToken  string `json:"auth_token,omitempty" es:"auth_token"`
 	FromNumber string `json:"from_number,omitempty" es:"from_number"`
@@ -144,7 +144,7 @@ type WhatsAppAppConfig struct {
 	QualityRating      string `json:"quality_rating,omitempty" es:"quality_rating"`
 }
 
-// SMSAppConfig holds per-app Twilio SMS credentials
+// SMSAppConfig preserves retired Twilio SMS data. Use channel connections for MSG91.
 type SMSAppConfig struct {
 	AccountSID string `json:"account_sid" es:"account_sid"`
 	AuthToken  string `json:"auth_token" es:"auth_token"`

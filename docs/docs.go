@@ -625,7 +625,7 @@ const docTemplate = `{
         "application.WhatsAppAppConfig": {
             "properties": {
                 "account_sid": {
-                    "description": "Twilio fields (used when Provider == \"\" or \"twilio\")",
+                    "description": "Retired Twilio fields are retained for historical reads, never new delivery.",
                     "type": "string"
                 },
                 "auth_token": {
@@ -662,7 +662,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "provider": {
-                    "description": "\"twilio\" (default) or \"meta\"",
+                    "description": "Legacy provider identity; Twilio is retired.",
                     "type": "string"
                 },
                 "quality_rating": {
@@ -2590,6 +2590,43 @@ const docTemplate = `{
             },
             "type": "object"
         },
+        "channelconnection.MSG91ConnectionConfig": {
+            "properties": {
+                "limits": {
+                    "$ref": "#/definitions/channelconnection.DeliveryLimits"
+                },
+                "templates": {
+                    "items": {
+                        "$ref": "#/definitions/channelconnection.MSG91TemplateBinding"
+                    },
+                    "type": "array"
+                }
+            },
+            "type": "object"
+        },
+        "channelconnection.MSG91TemplateBinding": {
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "frn_template_id": {
+                    "type": "string"
+                },
+                "purpose": {
+                    "type": "string"
+                },
+                "template_id": {
+                    "type": "string"
+                },
+                "variables": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object"
+                }
+            },
+            "type": "object"
+        },
         "digest.CreateRequest": {
             "properties": {
                 "channel": {
@@ -3148,36 +3185,6 @@ const docTemplate = `{
             ],
             "type": "object"
         },
-        "dto.CreateTwilioTemplateRequest": {
-            "properties": {
-                "friendly_name": {
-                    "maxLength": 100,
-                    "minLength": 3,
-                    "type": "string"
-                },
-                "language": {
-                    "maxLength": 5,
-                    "minLength": 2,
-                    "type": "string"
-                },
-                "types": {
-                    "additionalProperties": true,
-                    "type": "object"
-                },
-                "variables": {
-                    "additionalProperties": {
-                        "type": "string"
-                    },
-                    "type": "object"
-                }
-            },
-            "required": [
-                "friendly_name",
-                "language",
-                "types"
-            ],
-            "type": "object"
-        },
         "dto.CreateUserRequest": {
             "properties": {
                 "balance_paisa": {
@@ -3635,20 +3642,6 @@ const docTemplate = `{
             ],
             "type": "object"
         },
-        "dto.PreviewTwilioTemplateRequest": {
-            "properties": {
-                "variables": {
-                    "additionalProperties": {
-                        "type": "string"
-                    },
-                    "type": "object"
-                }
-            },
-            "required": [
-                "variables"
-            ],
-            "type": "object"
-        },
         "dto.QuickSendRequest": {
             "properties": {
                 "actions": {
@@ -4008,28 +4001,6 @@ const docTemplate = `{
                     "type": "string"
                 }
             },
-            "type": "object"
-        },
-        "dto.SubmitTwilioApprovalRequest": {
-            "properties": {
-                "category": {
-                    "enum": [
-                        "UTILITY",
-                        "MARKETING",
-                        "AUTHENTICATION"
-                    ],
-                    "type": "string"
-                },
-                "name": {
-                    "maxLength": 512,
-                    "minLength": 1,
-                    "type": "string"
-                }
-            },
-            "required": [
-                "category",
-                "name"
-            ],
             "type": "object"
         },
         "dto.TokenPairResponse": {
@@ -4409,6 +4380,9 @@ const docTemplate = `{
                 },
                 "exotel": {
                     "$ref": "#/definitions/channelconnection.DomesticSMSConfig"
+                },
+                "msg91": {
+                    "$ref": "#/definitions/channelconnection.MSG91ConnectionConfig"
                 },
                 "provider": {
                     "type": "string"
@@ -22956,497 +22930,6 @@ const docTemplate = `{
                 "x-feature-prerequisites": "Requires this deployment's optional topics feature and its configured service/provider."
             }
         },
-        "/v1/twilio/templates": {
-            "get": {
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "List Templates",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            },
-            "post": {
-                "consumes": [
-                    "application/json"
-                ],
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "Request",
-                        "in": "body",
-                        "name": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/dto.CreateTwilioTemplateRequest"
-                        }
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "201": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Create Template",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            }
-        },
-        "/v1/twilio/templates/{content_sid}": {
-            "delete": {
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Delete Template",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            },
-            "get": {
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Get Template",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            },
-            "put": {
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Update Template",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            }
-        },
-        "/v1/twilio/templates/{content_sid}/approval": {
-            "get": {
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Get Approval Status",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            }
-        },
-        "/v1/twilio/templates/{content_sid}/approve": {
-            "post": {
-                "consumes": [
-                    "application/json"
-                ],
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    },
-                    {
-                        "description": "Request",
-                        "in": "body",
-                        "name": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/dto.SubmitTwilioApprovalRequest"
-                        }
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "201": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Submit Approval",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            }
-        },
-        "/v1/twilio/templates/{content_sid}/preview": {
-            "post": {
-                "consumes": [
-                    "application/json"
-                ],
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    },
-                    {
-                        "description": "Request",
-                        "in": "body",
-                        "name": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/dto.PreviewTwilioTemplateRequest"
-                        }
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Preview Template",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            }
-        },
-        "/v1/twilio/templates/{content_sid}/sync": {
-            "post": {
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Sync Template",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            }
-        },
         "/v1/users": {
             "get": {
                 "description": "List users for the authenticated application with pagination and filtering",
@@ -24645,78 +24128,6 @@ const docTemplate = `{
                 "summary": "Handle Webhook",
                 "tags": [
                     "MetaWebhook"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional webhooks feature and its configured service/provider."
-            }
-        },
-        "/v1/webhooks/twilio/content-status": {
-            "post": {
-                "description": "Inbound provider callback. Requires the configured provider signature or handshake verification; application API keys are not callback credentials.",
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "summary": "Handle",
-                "tags": [
-                    "TwilioContentStatus"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional webhooks feature and its configured service/provider."
-            }
-        },
-        "/v1/webhooks/twilio/whatsapp": {
-            "post": {
-                "description": "Inbound provider callback. Requires the configured provider signature or handshake verification; application API keys are not callback credentials.",
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "summary": "Handle",
-                "tags": [
-                    "TwilioInboundWebhook"
                 ],
                 "x-feature-prerequisites": "Requires this deployment's optional webhooks feature and its configured service/provider."
             }

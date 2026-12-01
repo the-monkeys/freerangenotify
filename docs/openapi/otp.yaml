@@ -414,7 +414,7 @@ components:
         application.WhatsAppAppConfig:
             properties:
                 account_sid:
-                    description: Twilio fields (used when Provider == "" or "twilio")
+                    description: Retired Twilio fields are retained for historical reads, never new delivery.
                     type: string
                 auth_token:
                     type: string
@@ -440,7 +440,7 @@ components:
                 meta_waba_id:
                     type: string
                 provider:
-                    description: '"twilio" (default) or "meta"'
+                    description: Legacy provider identity; Twilio is retired.
                     type: string
                 quality_rating:
                     type: string
@@ -1745,6 +1745,30 @@ components:
                 verification_message_id:
                     type: string
             type: object
+        channelconnection.MSG91ConnectionConfig:
+            properties:
+                limits:
+                    $ref: '#/components/schemas/channelconnection.DeliveryLimits'
+                templates:
+                    items:
+                        $ref: '#/components/schemas/channelconnection.MSG91TemplateBinding'
+                    type: array
+            type: object
+        channelconnection.MSG91TemplateBinding:
+            properties:
+                body:
+                    type: string
+                frn_template_id:
+                    type: string
+                purpose:
+                    type: string
+                template_id:
+                    type: string
+                variables:
+                    additionalProperties:
+                        type: string
+                    type: object
+            type: object
         digest.CreateRequest:
             properties:
                 channel:
@@ -2135,28 +2159,6 @@ components:
             required:
                 - app_name
             type: object
-        dto.CreateTwilioTemplateRequest:
-            properties:
-                friendly_name:
-                    maxLength: 100
-                    minLength: 3
-                    type: string
-                language:
-                    maxLength: 5
-                    minLength: 2
-                    type: string
-                types:
-                    additionalProperties: true
-                    type: object
-                variables:
-                    additionalProperties:
-                        type: string
-                    type: object
-            required:
-                - friendly_name
-                - language
-                - types
-            type: object
         dto.CreateUserRequest:
             properties:
                 balance_paisa:
@@ -2463,15 +2465,6 @@ components:
                 - otp_code
                 - phone
             type: object
-        dto.PreviewTwilioTemplateRequest:
-            properties:
-                variables:
-                    additionalProperties:
-                        type: string
-                    type: object
-            required:
-                - variables
-            type: object
         dto.QuickSendRequest:
             properties:
                 actions:
@@ -2747,22 +2740,6 @@ components:
                 until:
                     type: string
             type: object
-        dto.SubmitTwilioApprovalRequest:
-            properties:
-                category:
-                    enum:
-                        - UTILITY
-                        - MARKETING
-                        - AUTHENTICATION
-                    type: string
-                name:
-                    maxLength: 512
-                    minLength: 1
-                    type: string
-            required:
-                - category
-                - name
-            type: object
         dto.TokenPairResponse:
             properties:
                 access_token:
@@ -3020,6 +2997,8 @@ components:
                     type: boolean
                 exotel:
                     $ref: '#/components/schemas/channelconnection.DomesticSMSConfig'
+                msg91:
+                    $ref: '#/components/schemas/channelconnection.MSG91ConnectionConfig'
                 provider:
                     type: string
                 revision:

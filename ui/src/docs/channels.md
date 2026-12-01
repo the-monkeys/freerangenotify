@@ -6,17 +6,19 @@ Create an application in the dashboard, then use its API key from your backend. 
 
 In your application's Settings, configure Email with the SMTP host, port, username, password and sender required by your mail service. TLS and verified senders must match that service. Credentials belong to that application; another application's SMTP configuration does not configure yours. A provider authentication failure requires correcting credentials; retrying will not repair them. The operator can also configure shared email providers. [Attachments](/docs/file-attachments) describes ordinary files and inline CID images supported by the email adapters.
 
-## SMS
+## SMS and OTP — MSG91
 
-Add a phone number in E.164 format (for example `+14155551234`) to the recipient. Configure an SMS connection in application Settings using an enabled provider such as Twilio or Exotel, including its sender and account credentials. The operator must enable that provider. Country registration, sender approval, destination restrictions and provider balance still apply. Long or Unicode texts can use multiple billable segments. Use your deployment's billing rates and the provider's current charges; there is no universal per-message price. OTP can use a direct phone recipient; ordinary sends use the registered user.
+The application's owner must have a verified phone before any customer SMS or SMS OTP send, with either platform or business credentials. A member's verified phone does not substitute. Add the ordinary SMS recipient's E.164 phone to their subscriber record. OTP also accepts a direct E.164 recipient.
 
-## WhatsApp
+In application Settings, open **SMS and OTP — MSG91**. For My business account, enter a fresh MSG91 authkey and approved sender header, and add registered template mappings for each purpose you need. Ordinary SMS uses MSG91 Flow; SMS OTP uses its separate OTP API. A local FreeRange template does not register a template with MSG91. Map the exact registered template ID, approved message body and case-sensitive variable names to notification data keys. Map each named FreeRange template ID explicitly; an entry with no FreeRange ID is only the default for sends without an FRN template ID.
 
-Choose Meta Cloud API or Twilio in the application's WhatsApp connection. Meta requires the business/WhatsApp account, phone-number ID, token, callback setup and approved templates. Twilio requires the account credentials, approved WhatsApp sender and applicable ContentSid. Saving a connection does not grant provider approval.
+Set verified per-segment cost, currency, rate reference, maximum segments and capacity/daily spend limits. Long or Unicode messages can use multiple billable segments. These limits and estimated vendor spend are separate from FreeRange credits. No universal per-message price is supplied. The platform account's key, sender, templates and limits are configured by the operator, and customer fields cannot override them. Check configuration sends no message and does not prove approval, balance or handset delivery.
 
-Free-form text, media and lists require an open customer-service window. Outside that window use an approved template with the matching language and parameters. Stored rich templates must belong to the same app/environment and selected provider account. Approved CTA and quick-reply delivery preserves authored text/image/video/document headers; numbered runtime variables also fill text header parameters. Lists remain window-bound; carousel/coupon authoring and approval are provider-specific. A generic notification `poll` does not implement WhatsApp voting.
+See [OTP](/docs/otp) for numeric SMS codes. Phone verification bootstrap uses a dedicated platform OTP template and its own limits so an unverified owner can verify their account. An unconfigured deployment cannot send that proof. Source integration and a local capture are distinct from real MSG91 acceptance and handset delivery.
 
-For Meta template delivery, pass `data.whatsapp_template` with `name`, `language`, and `components`. Runtime media and interactions use the existing `whatsapp_media` and `whatsapp_interactive` data fields; they are not email attachment arrays. Use the WhatsApp dashboard to create/submit supported rich templates and inspect approval state before sending. [OTP](/docs/otp) shows an approved authentication-template request.
+## WhatsApp — Upcoming
+
+WhatsApp composition is unavailable in this release. Twilio SMS and WhatsApp integrations are retired. Historical messages, template bindings, connection revisions and stored credentials remain preserved; old queued work is not silently rerouted through MSG91 or Meta. Old authenticated Twilio remote-template URLs return HTTP410 without a provider request. The retained Meta backend contract is not a release UI activation path.
 
 ## Webhooks, push, inbox and real-time
 

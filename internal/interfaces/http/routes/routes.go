@@ -370,8 +370,15 @@ func setupProtectedRoutes(v1 fiber.Router, c *container.Container) {
 	retiredTemplates := v1.Group("/twilio/templates")
 	applyAuth(retiredTemplates)
 	retiredHandler := &handlers.TwilioTemplateHandler{}
-	retiredTemplates.All("/", retiredHandler.ListTemplates)
-	retiredTemplates.All("/*", retiredHandler.GetTemplate)
+	retiredTemplates.Get("/", retiredHandler.ListTemplates)
+	retiredTemplates.Post("/", retiredHandler.CreateTemplate)
+	retiredTemplates.Get("/:contentSid", retiredHandler.GetTemplate)
+	retiredTemplates.Put("/:contentSid", retiredHandler.UpdateTemplate)
+	retiredTemplates.Delete("/:contentSid", retiredHandler.DeleteTemplate)
+	retiredTemplates.Post("/:contentSid/approve", retiredHandler.SubmitApproval)
+	retiredTemplates.Get("/:contentSid/approval", retiredHandler.GetApprovalStatus)
+	retiredTemplates.Post("/:contentSid/sync", retiredHandler.SyncTemplate)
+	retiredTemplates.Post("/:contentSid/preview", retiredHandler.PreviewTemplate)
 
 	// ── WhatsApp Conversation Inbox (feature-gated) ──
 	if c.WhatsAppConversationHandler != nil {

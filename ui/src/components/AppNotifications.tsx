@@ -1,9 +1,7 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
 import { useBillingState } from '../hooks/use-billing-state';
-import { billingAPI, notificationsAPI, usersAPI, templatesAPI, quickSendAPI, workflowsAPI, topicsAPI, digestRulesAPI, mediaAPI, twilioTemplatesAPI, whatsappTemplatesAPI } from '../services/api';
-import type { TwilioContentTemplate } from '../types';
-import { applyUserAutoFillVars } from '../lib/templateAutofill';
+import { billingAPI, notificationsAPI, usersAPI, templatesAPI, quickSendAPI, workflowsAPI, topicsAPI, digestRulesAPI, mediaAPI } from '../services/api';
 import type { Notification, NotificationRequest, Template, BroadcastNotificationRequest } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import VerifyPhoneDialog from './VerifyPhoneDialog';
@@ -68,34 +66,6 @@ const parseCustomData = (raw: string) => {
         return null;
     }
 };
-
-/** Custom JSON must not override Twilio Content API fields; those always come from the variable inputs. */
-function mergeTwilioData(
-    customData: Record<string, unknown>,
-    twilioPayload: { content_sid: string; content_variables: string } | null
-): Record<string, unknown> {
-    if (!twilioPayload) {
-        return { ...customData };
-    }
-    const { content_sid: _cs, content_variables: _cv, ...rest } = customData;
-    return { ...rest, ...twilioPayload };
-}
-
-function twilioVariablesIncompleteMessage(
-    template: TwilioContentTemplate,
-    vars: Record<string, string>
-): string | null {
-    const keys =
-        template.variables && Object.keys(template.variables).length > 0
-            ? Object.keys(template.variables)
-            : [];
-    for (const k of keys) {
-        if (String(vars[k] ?? '').trim() === '') {
-            return `Fill every Twilio template variable. Missing value for {{${k}}}.`;
-        }
-    }
-    return null;
-}
 
 // Format YYYY-MM-DD → "10 Feb 2026" for template display
 function formatDateForTemplate(isoDate: string): string {
@@ -168,31 +138,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         { cacheKey: `templates-list-${apiKey}`, staleTime: 60000 }
     );
     const templates = useMemo(() => templatesData?.templates || [], [templatesData]);
-
-    // 3b. Twilio Content Templates (for WhatsApp)
-    const { data: twilioData } = useApiQuery(
-        () => twilioTemplatesAPI.list(apiKey),
-        [apiKey],
-        { cacheKey: `twilio-templates-${apiKey}`, staleTime: 60000 }
-    );
-    const twilioApproved = useMemo<TwilioContentTemplate[]>(() => {
-        const all: TwilioContentTemplate[] = twilioData?.contents || [];
-        return all.filter(t => {
-            const status = (t.whatsapp?.status || t.approval_requests?.status || '').toLowerCase();
-            return status === 'approved';
-        });
-    }, [twilioData]);
-
-    // 3c. Meta WhatsApp Templates
-    const { data: metaTemplatesData } = useApiQuery(
-        () => whatsappTemplatesAPI.list(apiKey),
-        [apiKey],
-        { cacheKey: `meta-whatsapp-templates-${apiKey}`, staleTime: 60000 }
-    );
-    const metaApproved = useMemo<any[]>(() => {
-        const all = metaTemplatesData?.data || [];
-        return all.filter((t: any) => t.status === 'APPROVED');
-    }, [metaTemplatesData]);
+    // WhatsApp is Upcoming; never discover remote templates for composition.
+    const metaApproved: any[] = [];
 
     // 4. Workflows
     const { data: workflowsData } = useApiQuery(
@@ -601,11 +548,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     // Filtered templates by channel
     const filteredTemplates = useMemo(() => (templates || []).filter(t => t.channel === formData.channel), [templates, formData.channel]);
 
-    // Helper: check if a template selection is a Twilio Content Template
-    const isTwilioSelection = (id: string) => id.startsWith('twilio:');
-    const extractTwilioSid = (id: string) => id.slice('twilio:'.length);
-    const findTwilioTemplate = (id: string) => twilioApproved.find(t => t.sid === extractTwilioSid(id));
-
     // Helper: check if a template selection is a Meta WhatsApp Template
     const isMetaSelection = (id: string) => id.startsWith('meta:');
     const extractMetaName = (id: string) => id.slice('meta:'.length);
@@ -676,26 +618,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         return null;
     }
 
-    // Selected Twilio template (memoised) — used to drive variable inputs and preview
-    const quickSelectedTwilioTemplate = useMemo<TwilioContentTemplate | undefined>(() => {
-        if (!isTwilioSelection(quickTemplateId)) return undefined;
-        return findTwilioTemplate(quickTemplateId);
-    }, [quickTemplateId, twilioApproved]);
-
-    // Ordered list of Twilio variable keys for the selected template
-    const quickTwilioVariableKeys = useMemo<string[]>(() => {
-        if (!quickSelectedTwilioTemplate?.variables) return [];
-        // Sort numeric keys ascending, keep non-numeric in insertion order after
-        const keys = Object.keys(quickSelectedTwilioTemplate.variables);
-        const numeric = keys.filter(k => /^\d+$/.test(k)).sort((a, b) => Number(a) - Number(b));
-        const named = keys.filter(k => !/^\d+$/.test(k));
-        return [...numeric, ...named];
-    }, [quickSelectedTwilioTemplate]);
-
-    // Inline Twilio preview toggle (does not reuse EditablePreviewPanel since Twilio
-    // content lives locally and doesn't need a server render call)
-    const [twilioPreviewOpen, setTwilioPreviewOpen] = useState(false);
-
     // Selected Meta template (memoised) — used to drive variable inputs and preview
     const quickSelectedMetaTemplate = useMemo(() => {
         if (!isMetaSelection(quickTemplateId)) return undefined;
@@ -709,26 +631,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
     const [quickMetaPreviewOpen, setQuickMetaPreviewOpen] = useState(false);
 
-    // Form tabs (Bulk Send + Broadcast) share formData.template_id. Twilio/Meta vars live
-    // in separate records so they can drive both variable inputs and the inline preview
-    const [formTwilioVars, setFormTwilioVars] = useState<Record<string, string>>({});
-    const [formTwilioPreviewOpen, setFormTwilioPreviewOpen] = useState(false);
-
     const [formMetaVars, setFormMetaVars] = useState<Record<string, string>>({});
     const [formMetaPreviewOpen, setFormMetaPreviewOpen] = useState(false);
-
-    const formSelectedTwilioTemplate = useMemo<TwilioContentTemplate | undefined>(() => {
-        if (!isTwilioSelection(formData.template_id || '')) return undefined;
-        return findTwilioTemplate(formData.template_id!);
-    }, [formData.template_id, twilioApproved]);
-
-    const formTwilioVariableKeys = useMemo<string[]>(() => {
-        if (!formSelectedTwilioTemplate?.variables) return [];
-        const keys = Object.keys(formSelectedTwilioTemplate.variables);
-        const numeric = keys.filter(k => /^\d+$/.test(k)).sort((a, b) => Number(a) - Number(b));
-        const named = keys.filter(k => !/^\d+$/.test(k));
-        return [...numeric, ...named];
-    }, [formSelectedTwilioTemplate]);
 
     const formSelectedMetaTemplate = useMemo(() => {
         if (!isMetaSelection(formData.template_id || '')) return undefined;
@@ -746,25 +650,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         }
     }, [users, quickTo, quickToManual]);
 
-    // Auto-fill name-style Twilio variables ({{first_name}}, {{last_name}},
-    // {{full_name}}, {{user_name}}, {{name}}) from the selected user. Twilio
-    // Content templates are rendered by Twilio's servers, so the backend
-    // ApplyUserAutoFill helper never sees them — this is the matching client-
-    // side pass. Numeric placeholders ({{1}}, {{2}}) are intentionally left
-    // alone; their semantics are template-specific.
-    useEffect(() => {
-        if (quickTwilioVariableKeys.length === 0) return;
-        const selectedUser = users.find(u => u.user_id === quickTo);
-        setQuickData(prev => applyUserAutoFillVars(quickTwilioVariableKeys, prev, selectedUser));
-    }, [quickTwilioVariableKeys, quickTo, users]);
-
-    useEffect(() => {
-        if (formTwilioVariableKeys.length === 0) return;
-        const selectedUser = users.find(u => u.user_id === formData.user_id);
-        setFormTwilioVars(prev => applyUserAutoFillVars(formTwilioVariableKeys, prev, selectedUser));
-    }, [formTwilioVariableKeys, formData.user_id, users]);
-
-    // Twilio variables now drive content_variables through quickData / formTwilioVars
     // directly at send time — no helper needed.
 
     // Channels that deliver to an endpoint, not a user — recipient is irrelevant.
@@ -1055,9 +940,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
     const handleQuickSend = async () => {
         const isFreeform = isFreeformWhatsApp;
-        const isTwilioCheck = !isFreeform && isTwilioSelection(quickTemplateId);
         const isMetaCheck = !isFreeform && isMetaSelection(quickTemplateId);
-        const selTpl = (isTwilioCheck || isMetaCheck || isFreeform) ? undefined : templates.find(t => t.id === quickTemplateId);
+        const selTpl = (isMetaCheck || isFreeform) ? undefined : templates.find(t => t.id === quickTemplateId);
         const isWebhookLike = selTpl ? WEBHOOK_LIKE_CHANNELS.includes(selTpl.channel) : false;
         if (!quickTemplateId || (!isWebhookLike && !isFreeform && !quickTo)) return;
         if (isFreeform && !quickTo) return;
@@ -1065,11 +949,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             toast.error('Message body is required for free-form WhatsApp messages.');
             return;
         }
-
-        const isTwilio = isTwilioCheck;
         const isMeta = isMetaCheck;
-        const selectedTemplate = (isTwilio || isMeta || isFreeform) ? undefined : templates.find(t => t.id === quickTemplateId);
-        const channel = (isTwilio || isMeta || isFreeform) ? 'whatsapp' : (selectedTemplate?.channel || 'email');
+        const selectedTemplate = (isMeta || isFreeform) ? undefined : templates.find(t => t.id === quickTemplateId);
+        const channel = (isMeta || isFreeform) ? 'whatsapp' : (selectedTemplate?.channel || 'email');
         if (checkVerificationAndBlock(channel)) return;
 
         // Webhook routing: MUST resolve a destination endpoint. If the template
@@ -1094,17 +976,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             const selectedDigestRule = quickDigestRuleId ? digestRules.find(r => r.id === quickDigestRuleId) : null;
             const scheduledAt = quickScheduledAt ? scheduleToISO(quickScheduledAt, scheduleTimezone) : undefined;
 
-            // Build send payload — Twilio Content Template sends content_sid via data
-            const twilioTpl = isTwilio ? findTwilioTemplate(quickTemplateId) : undefined;
-            if (isTwilio && twilioTpl) {
-                const vErr = twilioVariablesIncompleteMessage(twilioTpl, quickData);
-                if (vErr) {
-                    toast.error(vErr);
-                    setQuickSending(false);
-                    return;
-                }
-            }
-
             const metaTpl = isMeta ? findMetaTemplate(quickTemplateId) : undefined;
             if (isMeta && metaTpl) {
                 const vErr = metaVariablesIncompleteMessage(metaTpl, quickData);
@@ -1115,16 +986,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 }
             }
 
-            // For Twilio: quickData contains user-typed variable values keyed by variable name
-            // (e.g. "1", "2"). Bundle them into content_variables JSON string and attach
-            // content_sid. Do NOT pass the raw variable keys at the top level — the provider
-            // only reads content_sid + content_variables.
-            const sendData = isTwilio && twilioTpl
-                ? {
-                    content_sid: twilioTpl.sid,
-                    content_variables: JSON.stringify(quickData || {}),
-                }
-                : isMeta && metaTpl
+            const sendData = isMeta && metaTpl
                     ? buildMetaWhatsappTemplateData(
                         metaTpl.name,
                         metaTpl.language || 'en_US',
@@ -1150,8 +1012,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
             await quickSendAPI.send(apiKey, {
                 to: isWebhookLike ? '' : quickTo,
-                template: (isTwilio || isMeta || isFreeform) ? undefined : (quickSelectedTemplate?.name || quickTemplateId),
-                channel: (isTwilio || isMeta || isFreeform) ? 'whatsapp' : undefined,
+                template: (isMeta || isFreeform) ? undefined : (quickSelectedTemplate?.name || quickTemplateId),
+                channel: (isMeta || isFreeform) ? 'whatsapp' : undefined,
                 subject: isFreeform && quickFreeformTitle ? quickFreeformTitle : undefined,
                 body: isFreeform ? quickFreeformBody : undefined,
                 data: sendData,
@@ -1165,9 +1027,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             prependOptimisticNotifications([
                 buildOptimisticNotification({
                     userId: quickTo,
-                    channel: (isMeta || isTwilio || isFreeform) ? 'whatsapp' : ((quickSelectedTemplate?.channel || 'email') as Notification['channel']),
+                    channel: (isMeta || isFreeform) ? 'whatsapp' : ((quickSelectedTemplate?.channel || 'email') as Notification['channel']),
                     priority: (quickPriority || 'normal') as Notification['priority'],
-                    templateId: (isMeta || isTwilio || isFreeform) ? quickTemplateId : quickSelectedTemplate?.id,
+                    templateId: (isMeta || isFreeform) ? quickTemplateId : quickSelectedTemplate?.id,
                     data: Object.keys(quickData).length > 0 ? quickData : undefined,
                     scheduledAt,
                     metadata: selectedDigestRule ? { digest_key: selectedDigestRule.digest_key } : undefined,
@@ -1194,7 +1056,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         } catch (error) {
             const msg = extractErrorMessage(error, 'Quick-send failed');
             if (msg.includes('phone_verification_required')) {
-                toast.error(`${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} failed: Please verify your phone number in the Profile menu (top left) to use system credentials.`);
+                toast.error(`${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} failed: The application owner must verify their phone before sending SMS.`);
             } else {
                 toast.error(msg);
             }
@@ -1202,8 +1064,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             setQuickSending(false);
         }
     };
-
-
 
     const handleBroadcastSubmit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -1231,30 +1091,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             }
 
             const useWorkflow = !!broadcastWorkflowTriggerId;
-            const isTwilio = isTwilioSelection(formData.template_id || '');
             const isMeta = isMetaSelection(formData.template_id || '');
             if (!useWorkflow && !formData.template_id) {
                 toast.error('Select a template or a workflow to trigger');
                 setIsSubmitting(false);
                 return;
             }
-
-            const twilioTpl = isTwilio ? findTwilioTemplate(formData.template_id!) : undefined;
             const metaTpl = isMeta ? findMetaTemplate(formData.template_id!) : undefined;
             const broadcastDigestRule = broadcastDigestRuleId ? digestRules.find(r => r.id === broadcastDigestRuleId) : null;
-            
-            const twilioPayload = isTwilio && twilioTpl ? {
-                content_sid: twilioTpl.sid,
-                content_variables: JSON.stringify(formTwilioVars || {}),
-            } : null;
-            if (isTwilio && twilioTpl) {
-                const vErr = twilioVariablesIncompleteMessage(twilioTpl, formTwilioVars);
-                if (vErr) {
-                    toast.error(vErr);
-                    setIsSubmitting(false);
-                    return;
-                }
-            }
 
             const metaPayload = isMeta && metaTpl ? buildMetaWhatsappTemplateData(
                 metaTpl.name,
@@ -1272,9 +1116,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             }
 
             let mergedData = customData as Record<string, unknown>;
-            if (isTwilio && twilioPayload) {
-                mergedData = mergeTwilioData(mergedData, twilioPayload);
-            } else if (isMeta && metaPayload) {
+            if (isMeta && metaPayload) {
                 mergedData = mergeMetaData(mergedData, metaPayload);
             }
 
@@ -1282,7 +1124,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             const payload: BroadcastNotificationRequest = {
                 channel: formData.channel,
                 priority: formData.priority,
-                template_id: (useWorkflow || isTwilio || isMeta) ? undefined : formData.template_id,
+                template_id: (useWorkflow || isMeta) ? undefined : formData.template_id,
                 data: mergedData,
                 scheduled_at: formData.scheduled_at,
                 workflow_trigger_id: broadcastWorkflowTriggerId || undefined,
@@ -1341,8 +1183,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             setBroadcastWorkflowTriggerId('');
             setBroadcastTopicKey('');
             setBroadcastDigestRuleId('');
-            setFormTwilioVars({});
-            setFormTwilioPreviewOpen(false);
             setFormMetaVars({});
             setFormMetaPreviewOpen(false);
             clearFormMedia();
@@ -1353,7 +1193,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 			if (broadcastAttempt.current) setBroadcastOutcome('Broadcast response unavailable. Retry this same attempt to check its receipt; review the outcome before starting another broadcast.');
             const msg = extractErrorMessage(error, 'Failed to broadcast notification');
             if (msg.includes('phone_verification_required')) {
-                toast.error(`${formData.channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} failed: Please verify your phone number in the Profile menu (top left) to use system credentials.`);
+                toast.error(`${formData.channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} failed: The application owner must verify their phone before sending SMS.`);
             } else {
                 toast.error(msg);
             }
@@ -1391,22 +1231,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             }
 
             const advDigestRule = advDigestRuleId ? digestRules.find(r => r.id === advDigestRuleId) : null;
-            const isTwilio = isTwilioSelection(formData.template_id || '');
             const isMeta = isMetaSelection(formData.template_id || '');
-            const twilioTpl = isTwilio ? findTwilioTemplate(formData.template_id!) : undefined;
             const metaTpl = isMeta ? findMetaTemplate(formData.template_id!) : undefined;
-            
-            const twilioPayload = isTwilio && twilioTpl ? {
-                content_sid: twilioTpl.sid,
-                content_variables: JSON.stringify(formTwilioVars || {}),
-            } : null;
-            if (isTwilio && twilioTpl) {
-                const vErr = twilioVariablesIncompleteMessage(twilioTpl, formTwilioVars);
-                if (vErr) {
-                    toast.error(vErr);
-                    return;
-                }
-            }
 
             const metaPayload = isMeta && metaTpl ? buildMetaWhatsappTemplateData(
                 metaTpl.name,
@@ -1423,9 +1249,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             }
 
             let finalData = customData as Record<string, unknown>;
-            if (isTwilio && twilioPayload) {
-                finalData = mergeTwilioData(finalData, twilioPayload);
-            } else if (isMeta && metaPayload) {
+            if (isMeta && metaPayload) {
                 finalData = mergeMetaData(finalData, metaPayload);
             }
 
@@ -1434,7 +1258,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 user_id: '',
                 channel: formData.channel,
                 priority: formData.priority,
-                template_id: (isTwilio || isMeta) ? undefined : (formData.template_id || undefined),
+                template_id: (isMeta) ? undefined : (formData.template_id || undefined),
                 data: finalData,
                 scheduled_at: formData.scheduled_at,
                 recurrence: formData.recurrence,
@@ -1517,15 +1341,13 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             setSelectedTargets([]);
             setDataInput('');
             setAdvDigestRuleId('');
-            setFormTwilioVars({});
-            setFormTwilioPreviewOpen(false);
             clearFormMedia();
             toast.success('Notification(s) sent successfully!');
         } catch (error) {
             console.error('Failed to send notification:', error);
             const msg = extractErrorMessage(error, 'Failed to send notification');
             if (msg.includes('phone_verification_required')) {
-                toast.error(`${formData.channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} failed: Please verify your phone number in the Profile menu (top left) to use system credentials.`);
+                toast.error(`${formData.channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} failed: The application owner must verify their phone before sending SMS.`);
             } else {
                 toast.error(msg);
             }
@@ -1632,21 +1454,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                                              <Select value={quickTemplateId} onValueChange={(value) => {
 
                                             setQuickTemplateId(value);
-                                            setTwilioPreviewOpen(false);
                                             setQuickMetaPreviewOpen(false);
-                                            if (isTwilioSelection(value)) {
-                                                const tpl = findTwilioTemplate(value);
-                                                // Seed quickData with one empty entry per Twilio variable key
-                                                // so the variable-input grid picks them up. content_sid is
-                                                // injected at send time in handleQuickSend.
-                                                if (tpl?.variables) {
-                                                    const seed: Record<string, string> = {};
-                                                    for (const k of Object.keys(tpl.variables)) seed[k] = '';
-                                                    setQuickData(seed);
-                                                } else {
-                                                    setQuickData({});
-                                                }
-                                            } else if (isMetaSelection(value)) {
+                                            if (isMetaSelection(value)) {
                                                 const tpl = findMetaTemplate(value);
                                                 const keys = extractVariablesFromMetaTemplate(tpl);
                                                 const seed: Record<string, string> = {};
@@ -1680,18 +1489,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             </SelectTrigger>
                                             <SelectContent>
                                                 {(templates || []).map(t => (
-                                                    <SelectItem key={t.id} value={t.id}>{t.name} ({t.channel})</SelectItem>
+                                                    <SelectItem key={t.id} value={t.id} disabled={t.channel === 'whatsapp'}>{t.name} ({t.channel}{t.channel === 'whatsapp' ? ' — Upcoming' : ''})</SelectItem>
                                                 ))}
-                                                {twilioApproved.length > 0 && (
-                                                    <>
-                                                        <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Twilio WhatsApp Templates</div>
-                                                        {twilioApproved.map(t => (
-                                                            <SelectItem key={t.sid} value={`twilio:${t.sid}`}>
-                                                                 {t.friendly_name} (whatsapp)
-                                                            </SelectItem>
-                                                        ))}
-                                                    </>
-                                                )}
+
                                                 {metaApproved.length > 0 && (
                                                     <>
                                                         <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Meta WhatsApp Templates</div>
@@ -1703,8 +1503,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     </>
                                                 )}
                                                 <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">WhatsApp Direct</div>
-                                                <SelectItem value="freeform:whatsapp">
-                                                    Free-form message (24h window)
+                                                <SelectItem value="freeform:whatsapp" disabled>
+                                                    WhatsApp — Upcoming
                                                 </SelectItem>
                                             </SelectContent>
                                         </Select>
@@ -1758,54 +1558,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             <p className="text-xs text-muted-foreground">
                                                 Fill variable values through the preview panel.
                                             </p>
-                                        )}
-                                    </div>
-                                )}
-
-                                {/* Twilio Content Template variables + inline WhatsApp preview */}
-                                {quickSelectedTwilioTemplate && (
-                                    <div className={`${SEND_FORM_SECTION_CLASS} p-4 space-y-3`}>
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-sm font-medium flex items-center gap-2">
-                                                Template Variables
-                                                {quickTwilioVariableKeys.length > 0 && (
-                                                    <Badge variant="secondary" className="text-xs">{quickTwilioVariableKeys.length}</Badge>
-                                                )}
-                                                <span className="text-xs text-muted-foreground font-normal">• Twilio content template</span>
-                                            </span>
-                                        </div>
-                                        {quickTwilioVariableKeys.length === 0 ? (
-                                            <p className="text-xs text-muted-foreground">This template has no variables.</p>
-                                        ) : (
-                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                                {quickTwilioVariableKeys.map((k) => {
-                                                    const label = quickSelectedTwilioTemplate.variables?.[k] || k;
-                                                    const currentVal = quickData[k] || '';
-                                                    return (
-                                                        <div key={k} className="space-y-1">
-                                                            <Label className="text-xs text-muted-foreground">
-                                                                <code className="bg-muted px-1 rounded mr-1">{`{{${k}}}`}</code>
-                                                                {label !== k && <span>{label}</span>}
-                                                            </Label>
-                                                            <Input
-                                                                value={currentVal}
-                                                                onChange={(e) => setQuickData((d) => ({ ...d, [k]: e.target.value }))}
-                                                                placeholder={`Value for {{${k}}}`}
-                                                                className={currentVal ? '' : 'text-muted-foreground'}
-                                                            />
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        )}
-                                        {twilioPreviewOpen && (
-                                            <div className="pt-2 flex justify-center">
-                                                <WhatsAppPreview
-                                                    template={quickSelectedTwilioTemplate}
-                                                    variables={quickData}
-                                                    header={quickSelectedTwilioTemplate.friendly_name}
-                                                />
-                                            </div>
                                         )}
                                     </div>
                                 )}
@@ -1887,7 +1639,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         </div>
                                     </div>
                                 )}
-                                {/* Media attachment for free-form WhatsApp or non-Twilio WhatsApp templates */}
+
                                 {(isFreeformWhatsApp || quickSelectedTemplate?.channel === 'whatsapp') && (
                                     <div className="space-y-2 border-t border-border/50 pt-4 mt-2">
                                         <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Image Attachment (optional)</Label>
@@ -2061,13 +1813,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                     )}
                                 </div>
 
-                                {/* Rich Content Editor — reused for FRN templates, Twilio WhatsApp
-                                    Content templates, and freeform WhatsApp. The Twilio and freeform
-                                    paths target the whatsapp channel, which the worker's
-                                    AttachmentResolver supports. */}
                                 {(() => {
                                     const quickEffectiveChannel: string | undefined =
-                                        (quickSelectedTwilioTemplate || isFreeformWhatsApp)
+                                        (isFreeformWhatsApp)
                                             ? 'whatsapp'
                                             : quickSelectedTemplate?.channel;
                                     if (!quickEffectiveChannel || !ATTACHMENT_CAPABLE_CHANNELS.includes(quickEffectiveChannel)) {
@@ -2095,13 +1843,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         <Button
                                             variant="outline"
                                             disabled={
-                                                !quickSelectedTwilioTemplate && !quickSelectedMetaTemplate &&
+                                                !quickSelectedMetaTemplate &&
                                                 (!!activePreviews[quickTemplateId]?.loading || !quickTemplateId)
                                             }
                                             onClick={() => {
-                                                if (quickSelectedTwilioTemplate) {
-                                                    setTwilioPreviewOpen((v) => !v);
-                                                } else if (quickSelectedMetaTemplate) {
+                                                if (quickSelectedMetaTemplate) {
                                                     setQuickMetaPreviewOpen((v) => !v);
                                                 } else {
                                                     renderQuickPreview();
@@ -2109,9 +1855,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             }}
                                         >
                                             <Eye className="w-4 h-4 mr-1" />
-                                            {quickSelectedTwilioTemplate
-                                                ? (twilioPreviewOpen ? 'Hide Preview' : 'Preview')
-                                                : quickSelectedMetaTemplate
+                                            {quickSelectedMetaTemplate
                                                     ? (quickMetaPreviewOpen ? 'Hide Preview' : 'Preview')
                                                     : (activePreviews[quickTemplateId]?.loading ? 'Rendering...' : 'Preview')}
                                         </Button>
@@ -2122,7 +1866,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                 </div>
                                 <CostEstimate
                                     rates={ratesError ? null : billingRates} usage={billingUsage} billingEnabled={billingEnabled} loading={ratesLoading || billingLoading}
-                                    channel={quickSelectedTemplate?.channel || (quickSelectedTwilioTemplate || quickSelectedMetaTemplate || isFreeformWhatsApp ? 'whatsapp' : undefined)}
+                                    channel={quickSelectedTemplate?.channel || (quickSelectedMetaTemplate || isFreeformWhatsApp ? 'whatsapp' : undefined)}
                                     recipientCount={isQuickWebhookLike ? 1 : quickTo.trim() ? 1 : 0}
                                 />
                             </div>
@@ -2184,7 +1928,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 {/* <SelectItem value="push">Push</SelectItem>
                                                 */}
                                                 <SelectItem value="sms">SMS</SelectItem>
-                                                <SelectItem value="whatsapp">WhatsApp</SelectItem>
+                                                <SelectItem value="whatsapp" disabled>WhatsApp — Upcoming</SelectItem>
                                                 <SelectItem value="webhook">Webhook</SelectItem>
                                                 <SelectItem value="discord">Discord</SelectItem>
                                                 <SelectItem value="slack">Slack</SelectItem>
@@ -2199,20 +1943,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         <Select
                                             value={formData.template_id || ''}
                                             onValueChange={(value) => {
-                                                if (isTwilioSelection(value)) {
-                                                    const tpl = findTwilioTemplate(value);
-                                                    setFormData({ ...formData, template_id: value });
-                                                    // Seed Twilio var inputs; clear JSON data block
-                                                    const seed: Record<string, string> = {};
-                                                    if (tpl?.variables) {
-                                                        for (const k of Object.keys(tpl.variables)) seed[k] = '';
-                                                    }
-                                                    setFormTwilioVars(seed);
-                                                    setFormTwilioPreviewOpen(false);
-                                                    setFormMetaVars({});
-                                                    setFormMetaPreviewOpen(false);
-                                                    setDataInput('');
-                                                } else if (isMetaSelection(value)) {
+                                                if (isMetaSelection(value)) {
                                                     const tpl = findMetaTemplate(value);
                                                     setFormData({ ...formData, template_id: value });
                                                     // Seed Meta var inputs; clear JSON data block
@@ -2220,14 +1951,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     const keys = extractVariablesFromMetaTemplate(tpl);
                                                     for (const k of keys) seed[k] = '';
                                                     setFormMetaVars(seed);
-                                                    setFormTwilioVars({});
-                                                    setFormTwilioPreviewOpen(false);
                                                     setFormMetaPreviewOpen(false);
                                                     setDataInput('');
                                                 } else {
                                                     setFormData({ ...formData, template_id: value });
-                                                    setFormTwilioVars({});
-                                                    setFormTwilioPreviewOpen(false);
                                                     setFormMetaVars({});
                                                     setFormMetaPreviewOpen(false);
                                                     const selected = templates.find(t => t.id === value);
@@ -2247,21 +1974,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 {filteredTemplates.map(t => (
                                                     <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
                                                 ))}
-                                                {formData.channel === 'whatsapp' && twilioApproved.length > 0 && (
-                                                    <>
-                                                        {filteredTemplates.length > 0 && <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Twilio Content Templates</div>}
-                                                        {filteredTemplates.length === 0 && <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">Twilio Content Templates</div>}
-                                                        {twilioApproved.map(t => (
-                                                            <SelectItem key={t.sid} value={`twilio:${t.sid}`}>
-                                                                {t.friendly_name} (Twilio)
-                                                            </SelectItem>
-                                                        ))}
-                                                    </>
-                                                )}
+
                                                 {formData.channel === 'whatsapp' && metaApproved.length > 0 && (
                                                     <>
-                                                        {(filteredTemplates.length > 0 || twilioApproved.length > 0) && <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Meta WhatsApp Templates</div>}
-                                                        {(filteredTemplates.length === 0 && twilioApproved.length === 0) && <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">Meta WhatsApp Templates</div>}
+                                                        {(filteredTemplates.length > 0) && <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Meta WhatsApp Templates</div>}
+                                                        {(filteredTemplates.length === 0 && true) && <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">Meta WhatsApp Templates</div>}
                                                         {metaApproved.map(t => (
                                                             <SelectItem key={t.name} value={`meta:${t.name}`}>
                                                                 {t.name} (Meta)
@@ -2269,12 +1986,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                         ))}
                                                     </>
                                                 )}
-                                                {filteredTemplates.length === 0 && (formData.channel !== 'whatsapp' || (twilioApproved.length === 0 && metaApproved.length === 0)) && (
+                                                {filteredTemplates.length === 0 && (formData.channel !== 'whatsapp' || (metaApproved.length === 0)) && (
                                                     <div className="px-2 py-3 text-sm text-muted-foreground text-center">No templates for {formData.channel}</div>
                                                 )}
                                             </SelectContent>
                                         </Select>
-                                        {filteredTemplates.length === 0 && (formData.channel !== 'whatsapp' || (twilioApproved.length === 0 && metaApproved.length === 0)) && (
+                                        {filteredTemplates.length === 0 && (formData.channel !== 'whatsapp' || (metaApproved.length === 0)) && (
                                             <p className="text-xs text-amber-600">No templates found for the &quot;{formData.channel}&quot; channel. Create one in the Templates tab.</p>
                                         )}
                                     </div>
@@ -2316,56 +2033,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     </>
                                                 ) : (
                                                     <p className="text-xs text-muted-foreground">This template has more than 2 variables. Fill values through the <strong>Preview</strong> panel.</p>
-                                                )}
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {/* Twilio Content Template variables + inline WhatsApp preview */}
-                                    {formSelectedTwilioTemplate && (
-                                        <div className="space-y-2 md:col-span-2">
-                                            <div className={`${SEND_FORM_SECTION_CLASS} p-4 space-y-3`}>
-                                                <div className="flex items-center justify-between">
-                                                    <span className="text-sm font-medium flex items-center gap-2">
-                                                        Template Variables
-                                                        {formTwilioVariableKeys.length > 0 && (
-                                                            <Badge variant="secondary" className="text-xs">{formTwilioVariableKeys.length}</Badge>
-                                                        )}
-                                                        <span className="text-xs text-muted-foreground font-normal">• Twilio content template</span>
-                                                    </span>
-                                                </div>
-                                                {formTwilioVariableKeys.length === 0 ? (
-                                                    <p className="text-xs text-muted-foreground">This template has no variables.</p>
-                                                ) : (
-                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                                        {formTwilioVariableKeys.map((k) => {
-                                                            const label = formSelectedTwilioTemplate.variables?.[k] || k;
-                                                            const currentVal = formTwilioVars[k] || '';
-                                                            return (
-                                                                <div key={k} className="space-y-1">
-                                                                    <Label className="text-xs text-muted-foreground">
-                                                                        <code className="bg-muted px-1 rounded mr-1">{`{{${k}}}`}</code>
-                                                                        {label !== k && <span>{label}</span>}
-                                                                    </Label>
-                                                                    <Input
-                                                                        value={currentVal}
-                                                                        onChange={(e) => setFormTwilioVars((d) => ({ ...d, [k]: e.target.value }))}
-                                                                        placeholder={`Value for {{${k}}}`}
-                                                                        className={currentVal ? '' : 'text-muted-foreground'}
-                                                                    />
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                )}
-                                                {formTwilioPreviewOpen && (
-                                                    <div className="pt-2 flex justify-center">
-                                                        <WhatsAppPreview
-                                                            template={formSelectedTwilioTemplate}
-                                                            variables={formTwilioVars}
-                                                            header={formSelectedTwilioTemplate.friendly_name}
-                                                        />
-                                                    </div>
                                                 )}
                                             </div>
                                         </div>
@@ -2727,23 +2394,19 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             type="button"
                                             variant="outline"
                                             onClick={() => {
-                                                if (formSelectedTwilioTemplate) {
-                                                    setFormTwilioPreviewOpen((v) => !v);
-                                                } else if (formSelectedMetaTemplate) {
+                                                if (formSelectedMetaTemplate) {
                                                     setFormMetaPreviewOpen((v) => !v);
                                                 } else {
                                                     renderSendPreview('advanced');
                                                 }
                                             }}
                                             disabled={
-                                                !formSelectedTwilioTemplate && !formSelectedMetaTemplate &&
+                                                !formSelectedMetaTemplate &&
                                                 (!!activePreviews[formData.template_id || '']?.loading || !formData.template_id)
                                             }
                                         >
                                             <Eye className="h-4 w-4 mr-1" />
-                                            {formSelectedTwilioTemplate
-                                                ? (formTwilioPreviewOpen ? 'Hide Preview' : 'Preview')
-                                                : formSelectedMetaTemplate
+                                            {formSelectedMetaTemplate
                                                     ? (formMetaPreviewOpen ? 'Hide Preview' : 'Preview')
                                                     : ((formData.template_id && activePreviews[formData.template_id]?.loading) ? 'Rendering...' : 'Preview')}
                                         </Button>
@@ -2756,8 +2419,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 setSelectedUsers([]);
                                                 setSelectedTargets([]);
                                                 setDataInput('');
-                                                setFormTwilioVars({});
-                                                setFormTwilioPreviewOpen(false);
                                                 clearFormMedia();
                                             }}
                                         >
@@ -2812,7 +2473,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                         {/* <SelectItem value="push">Push</SelectItem>
                                                         */}
                                                         <SelectItem value="sms">SMS</SelectItem>
-                                                        <SelectItem value="whatsapp">WhatsApp</SelectItem>
+                                                        <SelectItem value="whatsapp" disabled>WhatsApp — Upcoming</SelectItem>
                                                         <SelectItem value="in_app">In-App</SelectItem>
                                                         <SelectItem value="sse">SSE</SelectItem>
                                                     </SelectContent>
@@ -2823,20 +2484,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 <Select
                                                     value={formData.template_id || ''}
                                                     onValueChange={(val) => {
-                                                        if (isTwilioSelection(val)) {
-                                                            const tpl = findTwilioTemplate(val);
-                                                            setFormData({ ...formData, template_id: val });
-                                                            const seed: Record<string, string> = {};
-                                                            if (tpl?.variables) {
-                                                                for (const k of Object.keys(tpl.variables)) seed[k] = '';
-                                                            }
-                                                            setFormTwilioVars(seed);
-                                                            setFormTwilioPreviewOpen(false);
-                                                            setFormMetaVars({});
-                                                            setFormMetaPreviewOpen(false);
-                                                            setDataInput('');
-                                                            return;
-                                                        }
+
                                                         if (isMetaSelection(val)) {
                                                             const tpl = findMetaTemplate(val);
                                                             setFormData({ ...formData, template_id: val });
@@ -2844,15 +2492,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                             const keys = extractVariablesFromMetaTemplate(tpl);
                                                             for (const k of keys) seed[k] = '';
                                                             setFormMetaVars(seed);
-                                                            setFormTwilioVars({});
-                                                            setFormTwilioPreviewOpen(false);
                                                             setFormMetaPreviewOpen(false);
                                                             setDataInput('');
                                                             return;
                                                         }
                                                         setFormData({ ...formData, template_id: val });
-                                                        setFormTwilioVars({});
-                                                        setFormTwilioPreviewOpen(false);
                                                         setFormMetaVars({});
                                                         setFormMetaPreviewOpen(false);
                                                         const selected = templates.find(t => t.id === val);
@@ -2868,23 +2512,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                         <SelectValue placeholder="Select a template" />
                                                     </SelectTrigger>
                                                     <SelectContent>
-                                                        {filteredTemplates.length === 0 && !(formData.channel === 'whatsapp' && (twilioApproved.length > 0 || metaApproved.length > 0)) ? (
+                                                        {filteredTemplates.length === 0 && !(formData.channel === 'whatsapp' && (metaApproved.length > 0)) ? (
                                                             <div className="px-2 py-3 text-sm text-muted-foreground text-center">No templates for {formData.channel}</div>
                                                         ) : (
                                                             filteredTemplates.map(t => (
                                                                 <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
                                                             ))
                                                         )}
-                                                        {formData.channel === 'whatsapp' && twilioApproved.length > 0 && (
-                                                            <>
-                                                                <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Twilio WhatsApp Templates</div>
-                                                                {twilioApproved.map(t => (
-                                                                    <SelectItem key={t.sid} value={`twilio:${t.sid}`}>
-                                                                        {t.friendly_name}
-                                                                    </SelectItem>
-                                                                ))}
-                                                            </>
-                                                        )}
+
                                                         {formData.channel === 'whatsapp' && metaApproved.length > 0 && (
                                                             <>
                                                                 <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Meta WhatsApp Templates</div>
@@ -2975,54 +2610,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     </>
                                                 ) : (
                                                     <p className="text-xs text-muted-foreground">This template has more than 2 variables. Fill values through the <strong>Preview</strong> panel.</p>
-                                                )}
-                                            </div>
-                                        )}
-
-                                        {/* Twilio Content Template variables + inline WhatsApp preview */}
-                                        {formSelectedTwilioTemplate && (
-                                            <div className={`${SEND_FORM_SECTION_CLASS} p-4 space-y-3`}>
-                                                <div className="flex items-center justify-between">
-                                                    <span className="text-sm font-medium flex items-center gap-2">
-                                                        Template Variables
-                                                        {formTwilioVariableKeys.length > 0 && (
-                                                            <Badge variant="secondary" className="text-xs">{formTwilioVariableKeys.length}</Badge>
-                                                        )}
-                                                        <span className="text-xs text-muted-foreground font-normal">• Twilio content template</span>
-                                                    </span>
-                                                </div>
-                                                {formTwilioVariableKeys.length === 0 ? (
-                                                    <p className="text-xs text-muted-foreground">This template has no variables.</p>
-                                                ) : (
-                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                                        {formTwilioVariableKeys.map((k) => {
-                                                            const label = formSelectedTwilioTemplate.variables?.[k] || k;
-                                                            const currentVal = formTwilioVars[k] || '';
-                                                            return (
-                                                                <div key={k} className="space-y-1">
-                                                                    <Label className="text-xs text-muted-foreground">
-                                                                        <code className="bg-muted px-1 rounded mr-1">{`{{${k}}}`}</code>
-                                                                        {label !== k && <span>{label}</span>}
-                                                                    </Label>
-                                                                    <Input
-                                                                        value={currentVal}
-                                                                        onChange={(e) => setFormTwilioVars((d) => ({ ...d, [k]: e.target.value }))}
-                                                                        placeholder={`Value for {{${k}}}`}
-                                                                        className={currentVal ? '' : 'text-muted-foreground'}
-                                                                    />
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                )}
-                                                {formTwilioPreviewOpen && (
-                                                    <div className="pt-2 flex justify-center">
-                                                        <WhatsAppPreview
-                                                            template={formSelectedTwilioTemplate}
-                                                            variables={formTwilioVars}
-                                                            header={formSelectedTwilioTemplate.friendly_name}
-                                                        />
-                                                    </div>
                                                 )}
                                             </div>
                                         )}
@@ -3237,23 +2824,19 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     type="button"
                                                     variant="outline"
                                                     onClick={() => {
-                                                        if (formSelectedTwilioTemplate) {
-                                                            setFormTwilioPreviewOpen((v) => !v);
-                                                        } else if (formSelectedMetaTemplate) {
+                                                        if (formSelectedMetaTemplate) {
                                                             setFormMetaPreviewOpen((v) => !v);
                                                         } else {
                                                             renderSendPreview('broadcast');
                                                         }
                                                     }}
                                                     disabled={
-                                                        !formSelectedTwilioTemplate && !formSelectedMetaTemplate &&
+                                                        !formSelectedMetaTemplate &&
                                                         (!!activePreviews[formData.template_id || '']?.loading || !formData.template_id)
                                                     }
                                                 >
                                                     <Eye className="h-4 w-4 mr-1" />
-                                                    {formSelectedTwilioTemplate
-                                                        ? (formTwilioPreviewOpen ? 'Hide Preview' : 'Preview')
-                                                        : formSelectedMetaTemplate
+                                                    {formSelectedMetaTemplate
                                                             ? (formMetaPreviewOpen ? 'Hide Preview' : 'Preview')
                                                             : ((formData.template_id && activePreviews[formData.template_id]?.loading) ? 'Rendering...' : 'Preview')}
                                                 </Button>
@@ -3860,7 +3443,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 };
 
 export default AppNotifications;
-
 
 const WebhookTargetSelect: React.FC<{
     targets: string[];

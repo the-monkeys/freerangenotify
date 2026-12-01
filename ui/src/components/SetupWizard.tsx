@@ -32,7 +32,7 @@ const CHANNELS = [
     { value: 'email' as const, label: 'Email', desc: 'Send via SMTP or SendGrid' },
     { value: 'webhook' as const, label: 'Webhook', desc: 'HTTP callback delivery' },
     { value: 'push' as const, label: 'Push', desc: 'iOS (APNS) / Android (FCM)' },
-    { value: 'sms' as const, label: 'SMS', desc: 'Via Twilio' },
+    { value: 'sms' as const, label: 'SMS', desc: 'MSG91 — registered SMS template required' },
     { value: 'sse' as const, label: 'SSE', desc: 'Real-time browser notifications' },
 ];
 
@@ -220,9 +220,18 @@ export function SetupWizard({ appId, apiKey, onComplete }: SetupWizardProps) {
                                 </button>
                             ))}
                         </div>
-                        <div className="flex justify-end">
+                        {channel === 'sms' ? (
+                            <div className="space-y-3 rounded-lg border p-4">
+                                <p className="text-sm">SMS and OTP require the application owner's verified phone and registered MSG91 templates.</p>
+                                <p className="text-sm text-muted-foreground">Configure the SMS connection in Settings first. Map the approved SMS and OTP templates separately, then select a subscriber with a phone number in Notifications. A new notification template cannot replace a registered MSG91 template.</p>
+                                <div className="flex flex-wrap gap-3">
+                                    <Button asChild className="min-h-11"><Link to={`/apps/${appId}?tab=settings`}>Configure SMS and OTP</Link></Button>
+                                    <Button asChild variant="outline" className="min-h-11"><Link to={`/apps/${appId}?tab=notifications`}>Open Notifications</Link></Button>
+                                </div>
+                            </div>
+                        ) : <div className="flex justify-end">
                             <Button onClick={() => setStep('environment')}>Next →</Button>
-                        </div>
+                        </div>}
                     </div>
                 )}
 

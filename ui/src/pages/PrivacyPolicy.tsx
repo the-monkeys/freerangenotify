@@ -85,7 +85,7 @@ const PrivacyPolicy: React.FC = () => (
             <ul className="list-disc pl-5 space-y-2">
                 <li><strong className="text-foreground">WhatsApp / Meta Platforms, Inc.</strong> — for WhatsApp message delivery via the WhatsApp Cloud API.</li>
                 <li><strong className="text-foreground">Email providers</strong> — SMTP servers, SendGrid, Mailgun, Postmark, Resend, Amazon SES for email delivery.</li>
-                <li><strong className="text-foreground">SMS providers</strong> — Twilio, Vonage for SMS and voice delivery.</li>
+                <li><strong className="text-foreground">SMS providers</strong> — MSG91 for SMS and OTP delivery, plus other explicitly configured supported providers.</li>
                 <li><strong className="text-foreground">Push notification services</strong> — Apple Push Notification service (APNs), Firebase Cloud Messaging (FCM).</li>
                 <li><strong className="text-foreground">Chat platforms</strong> — Slack, Discord, Microsoft Teams for chat-based notifications.</li>
             </ul>

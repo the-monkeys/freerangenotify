@@ -1246,74 +1246,6 @@ export const authExtendedAPI = {
   },
 };
 
-// ============= Twilio Content Template APIs (API-key-protected) =============
-export const twilioTemplatesAPI = {
-  list: async (apiKey: string, search?: string) => {
-    const params = new URLSearchParams();
-    if (search) params.set('search', search);
-    const qs = params.toString() ? `?${params}` : '';
-    const { data } = await api.get<ApiResponse<any>>(`/twilio/templates/${qs}`, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  get: async (apiKey: string, contentSid: string) => {
-    const { data } = await api.get<ApiResponse<any>>(`/twilio/templates/${contentSid}`, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  create: async (apiKey: string, payload: { friendly_name: string; language: string; types: Record<string, any>; variables?: Record<string, string> }) => {
-    const { data } = await api.post<ApiResponse<any>>('/twilio/templates/', payload, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  update: async (apiKey: string, contentSid: string, payload: Record<string, any>) => {
-    const { data } = await api.put<ApiResponse<any>>(`/twilio/templates/${contentSid}`, payload, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  delete: async (apiKey: string, contentSid: string) => {
-    await api.delete(`/twilio/templates/${contentSid}`, {
-      headers: getAuthHeaders(apiKey),
-    });
-  },
-
-  submitApproval: async (apiKey: string, contentSid: string, payload: { name: string; category: string }) => {
-    const { data } = await api.post<ApiResponse<any>>(`/twilio/templates/${contentSid}/approve`, payload, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  getApprovalStatus: async (apiKey: string, contentSid: string) => {
-    const { data } = await api.get<ApiResponse<any>>(`/twilio/templates/${contentSid}/approval`, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  sync: async (apiKey: string, contentSid: string) => {
-    const { data } = await api.post<ApiResponse<any>>(`/twilio/templates/${contentSid}/sync`, {}, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  preview: async (apiKey: string, contentSid: string, variables: Record<string, string>) => {
-    const { data } = await api.post<ApiResponse<any>>(`/twilio/templates/${contentSid}/preview`, { variables }, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-};
-
 export interface ChannelCapabilities {
   meta: { delivery?: boolean; manual: boolean; embedded: boolean; app_id: string; signup_config_id?: string; graph_version: string };
   sms?: { providers: string[]; exotel: boolean };
@@ -1385,12 +1317,21 @@ export interface DomesticSMSConfig {
  limits:{messages_per_minute:number;units_per_minute:number;daily_units:number;daily_spend_minor:number;cost_minor_per_unit:number;currency:string;max_segments:number;rate_reference:string;rate_verified_at:string};
 }
 export interface ChannelConnectionView {
+	msg91?:MSG91ConnectionConfig;retired?:boolean;can_manage?:boolean;
  exotel?:DomesticSMSConfig;exotel_enabled?:boolean;meta_enabled?:boolean;
  id: string; app_id: string; environment_id: string; channel: string;
  provider: string; credential_source: string; account_id: string; sender_id: string;
  revision: number; readiness: string; writes_enabled: boolean; inherited?: boolean;
  effective_revision?:number;
  facts?: Record<string,string>; secret_configured: Record<string,boolean>;
+}
+
+export interface MSG91TemplateBinding {
+ purpose:'sms'|'otp';frn_template_id:string;template_id:string;body:string;variables:Record<string,string>;
+}
+export interface MSG91ConnectionConfig {
+ templates:MSG91TemplateBinding[];
+ limits:DomesticSMSConfig['limits'];
 }
 export const channelConnectionsAPI = {
  get: async (appId:string,channel:string,environmentId='default') => {
@@ -1447,7 +1388,7 @@ export const whatsappTemplatesAPI = {
 // ============= WhatsApp Rich-Template APIs (Phase 1-3 of rich plan) =============
 //
 // Authored carousels / coupons / cta_url / quick_reply / list templates that
-// FRN persists and submits to Meta (and Twilio in parallel when configured).
+// FRN persists and submits to Meta when enabled. WhatsApp UI remains Upcoming.
 // All endpoints are API-key protected and scoped by app via the auth header.
 export const whatsappRichTemplatesAPI = {
   createDraft: async(apiKey:string,payload:Record<string,unknown>)=>{const {data}=await api.post<ApiResponse<any>>('/whatsapp/rich-templates/drafts',payload,{headers:{'X-API-Key':apiKey}});return data.data;},

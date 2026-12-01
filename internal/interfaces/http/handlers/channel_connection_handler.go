@@ -65,7 +65,7 @@ func (h *ChannelConnectionHandler) view(c *channelconnection.Connection, inherit
 	for field := range c.Secrets {
 		configured[field] = true
 	}
-	view := fiber.Map{"id": c.ID, "app_id": c.AppID, "environment_id": c.EnvironmentID, "channel": c.Channel, "provider": c.Provider, "credential_source": c.CredentialSource, "account_id": c.AccountID, "sender_id": c.SenderID, "revision": revision, "effective_revision": c.Revision, "readiness": c.Readiness, "facts": c.Facts, "secret_configured": configured, "inherited": inherited, "writes_enabled": h.Service.WritesEnabled, "meta_enabled": h.Service.MetaEnabled == nil || *h.Service.MetaEnabled, "exotel": c.Exotel, "exotel_enabled": h.Service.ExotelEnabled}
+	view := fiber.Map{"id": c.ID, "app_id": c.AppID, "environment_id": c.EnvironmentID, "channel": c.Channel, "provider": c.Provider, "credential_source": c.CredentialSource, "account_id": c.AccountID, "sender_id": c.SenderID, "revision": revision, "effective_revision": c.Revision, "readiness": c.Readiness, "facts": c.Facts, "secret_configured": configured, "inherited": inherited, "writes_enabled": h.Service.WritesEnabled, "meta_enabled": h.Service.MetaEnabled == nil || *h.Service.MetaEnabled, "msg91": c.MSG91, "exotel": c.Exotel, "exotel_enabled": h.Service.ExotelEnabled}
 	if channelconnection.IsRetiredProvider(c.Provider) {
 		view["readiness"] = "retired"
 		view["retired"] = true
@@ -89,10 +89,18 @@ func (h *ChannelConnectionHandler) Get(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	userID, _ := c.Locals("user_id").(string)
+	_, manageErr := channelAccess(c.Context(), app, userID, h.Members, h.Tenants, true)
+	present := func(row *channelconnection.Connection, inherited bool, revision int64) fiber.Map {
+		view := h.view(row, inherited, revision)
+		view["can_manage"] = manageErr == nil
+		view["writes_enabled"] = h.Service.WritesEnabled && manageErr == nil
+		return view
+	}
 	id := channelconnection.ID(app.AppID, env, ch)
 	row, err := h.Service.Repo.Get(c.Context(), id)
 	if err == nil {
-		return c.JSON(fiber.Map{"success": true, "data": h.view(row, false, row.Revision)})
+		return c.JSON(fiber.Map{"success": true, "data": present(row, false, row.Revision)})
 	}
 	if !errors.Is(err, channelconnection.ErrNotFound) {
 		return pkgerrors.New(pkgerrors.ErrCodeInternal, "Connection unavailable")
@@ -102,7 +110,7 @@ func (h *ChannelConnectionHandler) Get(c *fiber.Ctx) error {
 		if env != "default" {
 			parent, e := h.Service.Repo.Get(c.Context(), channelconnection.ID(app.AppID, "default", ch))
 			if e == nil && channelconnection.IsRetiredProvider(parent.Provider) {
-				return c.JSON(fiber.Map{"success": true, "data": h.view(parent, true, 0)})
+				return c.JSON(fiber.Map{"success": true, "data": present(parent, true, 0)})
 			}
 			if e != nil && !errors.Is(e, channelconnection.ErrNotFound) {
 				return pkgerrors.New(pkgerrors.ErrCodeInternal, "Connection unavailable")
@@ -113,6 +121,7 @@ func (h *ChannelConnectionHandler) Get(c *fiber.Ctx) error {
 	row = &channelconnection.Connection{ID: id, AppID: app.AppID, EnvironmentID: env, Channel: ch, Readiness: "unconfigured", CredentialSource: "byoc", Secrets: map[string]channelconnection.EncryptedSecret{}}
 	if err == nil {
 		row.Exotel = snap.Exotel
+		row.MSG91 = snap.MSG91.Clone()
 		row.Provider = snap.Provider
 		row.AccountID = snap.AccountID
 		row.SenderID = snap.SenderID
@@ -139,7 +148,7 @@ func (h *ChannelConnectionHandler) Get(c *fiber.Ctx) error {
 	} else if !errors.Is(err, channelconnection.ErrUnconfigured) {
 		return pkgerrors.New(pkgerrors.ErrCodeInternal, "Effective connection unavailable")
 	}
-	return c.JSON(fiber.Map{"success": true, "data": h.view(row, env != "default", 0)})
+	return c.JSON(fiber.Map{"success": true, "data": present(row, env != "default", 0)})
 }
 func connectionHTTPError(err error) error {
 	var appErr *pkgerrors.AppError

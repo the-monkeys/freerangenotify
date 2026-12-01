@@ -182,7 +182,7 @@ export interface WhatsAppMessage {
     metadata?: Record<string, any>;
 }
 
-// ============= Twilio Content Template Types =============
+// Retained historical template shape for offline previews; no Twilio API client.
 export interface TwilioContentTemplate {
     sid: string;
     friendly_name: string;
