@@ -535,6 +535,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     const [quickTemplateId, setQuickTemplateId] = useState('');
     const [quickData, setQuickData] = useState<Record<string, string>>({});
     const [quickSending, setQuickSending] = useState(false);
+    const quickSendInFlight = useRef(false);
     const [quickPriority, setQuickPriority] = useState<string>('normal');
     const [quickScheduledAt, setQuickScheduledAt] = useState<string>('');
     const [quickDigestRuleId, setQuickDigestRuleId] = useState<string>('');
@@ -972,6 +973,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     }, [user, ownerPhoneVerified, ownerUserId]);
 
     const handleQuickSend = async () => {
+        if (quickSendInFlight.current) return;
         const isFreeform = isFreeformWhatsApp;
         const isMetaCheck = !isFreeform && isMetaSelection(quickTemplateId);
         const selTpl = (isMetaCheck || isFreeform) ? undefined : templates.find(t => t.id === quickTemplateId);
@@ -1013,6 +1015,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             return;
         }
 
+        quickSendInFlight.current = true;
         setQuickSending(true);
         try {
             const selectedDigestRule = quickDigestRuleId ? digestRules.find(r => r.id === quickDigestRuleId) : null;
@@ -1102,6 +1105,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 toast.error(msg);
             }
         } finally {
+            quickSendInFlight.current = false;
             setQuickSending(false);
         }
     };
@@ -1931,7 +1935,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     : (activePreviews[quickTemplateId]?.loading ? 'Rendering...' : 'Preview')}
                                         </Button>
                                     )}
-                                    <Button onClick={handleQuickSend} disabled={quickSending || (!isQuickWebhookLike && !quickTo) || !quickTemplateId}>
+                                    <Button className="min-h-11" aria-busy={quickSending} onClick={handleQuickSend} disabled={quickSending || (!isQuickWebhookLike && !quickTo) || !quickTemplateId}>
                                         {quickSending ? 'Sending...' : quickScheduleEnabled ? 'Schedule Notification' : 'Send Notification'}
                                     </Button>
                                 </div>

@@ -29,11 +29,11 @@ function quickEditorChange(state) {
 
 function exercise(send=async()=>{}) {
  const original={...rich.emptyRichContent(),attachments:[{type:'file',file_id:'file_private_fixture',name:'recipient-a.txt'}]};
- const state={rich:original,requests:[],errors:[],sending:[],epoch:{current:0}};
+ const state={rich:original,requests:[],errors:[],sending:[],epoch:{current:0},inFlight:{current:false}};
  const setters=Object.fromEntries(['To','TemplateId','Data','Priority','ScheduledAt','ScheduleEnabled','DigestRuleId','WebhookTarget','FreeformBody','FreeformTitle','MetaPreviewOpen','Media'].map(name=>['setQuick'+name,()=>{}]));
  const template={id:'template-id',name:'local-template',channel:'email'};
  state.handler=(to='recipient-a',extra={})=>loadUIHandler('components/AppNotifications.tsx','handleQuickSend',{
-  ...setters,apiKey:'dashboard:owned-app',isFreeformWhatsApp:false,isTwilioSelection:()=>false,isMetaSelection:()=>false,
+  ...setters,quickSendInFlight:state.inFlight,apiKey:'dashboard:owned-app',isFreeformWhatsApp:false,isTwilioSelection:()=>false,isMetaSelection:()=>false,
   quickTemplateId:template.id,templates:[template],quickSelectedTemplate:template,quickTo:to,WEBHOOK_LIKE_CHANNELS:[],
   quickWebhookTarget:'',quickScheduleEnabled:false,quickScheduledAt:'',quickDigestRuleId:'',quickPriority:'normal',quickData:{customer_name:'Local'},quickMedia:null,
   checkVerificationAndBlock:()=>false,digestRules:[],quickRichContent:state.rich,quickRichContentEpoch:state.epoch,
@@ -89,4 +89,24 @@ test('freshly rendered rich editor accepts edits after a successful reset',async
  const state=exercise();await state.handler()();
  const next={...rich.emptyRichContent(),attachments:[{type:'file',file_id:'file_recipient_b'}]};
  quickEditorChange(state)(next);assert.deepEqual(plain(state.rich),plain(next));
+});
+
+test('Quick Send ignores overlapping submit events until the active request completes',async()=>{
+ let release;const pending=new Promise(resolve=>release=resolve);
+ const state=exercise(()=>pending);
+ const first=state.handler()();const second=state.handler()();
+ try{assert.equal(state.requests.length,1,'overlapping events must not enqueue duplicate delivery');assert.deepEqual(state.sending,[true]);}
+ finally{release({});await Promise.all([first,second]);}
+ assert.deepEqual(state.sending,[true,false]);
+ await state.handler('recipient-b')();assert.equal(state.requests.length,2,'a deliberate subsequent send remains available');
+});
+
+test('Quick Send releases a failed request for a deliberate retry and keeps the draft',async()=>{
+ let reject;const pending=new Promise((_resolve,rejectRequest)=>reject=rejectRequest);
+ let calls=0;const state=exercise(()=>++calls===1?pending:Promise.resolve({}));
+ const original=plain(state.rich);const first=state.handler()();const second=state.handler()();
+ try{assert.equal(state.requests.length,1);}
+ finally{reject(new Error('controlled failure'));await Promise.all([first,second]);}
+ assert.deepEqual(plain(state.rich),original);assert.deepEqual(state.sending,[true,false]);
+ await state.handler()();assert.equal(state.requests.length,2);assert.deepEqual(state.sending,[true,false,true,false]);
 });

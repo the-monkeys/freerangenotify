@@ -9,7 +9,7 @@ function exercise(mode,enabled,time){
  const template={id:'owned-template',name:'owned-template',channel:'email'};
  const globals={apiKey:'owned-app',formData:{channel:'email',priority:'normal',template_id:template.id,scheduled_at:time},
   advScheduleEnabled:enabled,broadcastScheduleEnabled:enabled,quickScheduleEnabled:enabled,
-  advSendInFlight:{current:false},selectedUsers:['recipient-a','recipient-b'],selectedTargets:[],formSelectedTemplate:template,
+  advSendInFlight:{current:false},quickSendInFlight:{current:false},selectedUsers:['recipient-a','recipient-b'],selectedTargets:[],formSelectedTemplate:template,
   quickTemplateId:template.id,quickSelectedTemplate:template,templates:[template],quickTo:'recipient-a',quickData:{},quickPriority:'normal',
   quickScheduledAt:time||'',scheduleTimezone:'Asia/Calcutta',isFreeformWhatsApp:false,isMetaSelection:()=>false,
   checkVerificationAndBlock:()=>false,WEBHOOK_LIKE_CHANNELS:['webhook'],quickWebhookTarget:'',
