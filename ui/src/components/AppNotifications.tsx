@@ -773,6 +773,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     // capability matrix in documents/FILE_ATTACHMENTS_GUIDE.md.
     const ATTACHMENT_CAPABLE_CHANNELS = ['email', 'push', 'whatsapp', 'webhook', 'discord', 'slack', 'teams'];
 
+    const broadcastAudience = formData.channel === 'webhook'
+        ? 'the selected webhook endpoints'
+        : broadcastTopicKey
+            ? `subscribers of topic “${broadcastTopicKey}”`
+            : 'all users in this application';
+
     // Quick-Send: detect variables from selected template
     const quickSelectedTemplate = useMemo(() => templates.find(t => t.id === quickTemplateId), [templates, quickTemplateId]);
     const isQuickWebhookLike = quickSelectedTemplate ? WEBHOOK_LIKE_CHANNELS.includes(quickSelectedTemplate.channel) : false;
@@ -2754,8 +2760,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                         <TabsContent value="broadcast">
                             <Card className="border-border/80 bg-card/40">
                                 <CardHeader>
-                                    <CardTitle className="text-lg">Broadcast to All Users</CardTitle>
-                                    <p className="text-sm text-muted-foreground mt-1">This sends a notification to all users in this application.</p>
+                                    <CardTitle className="text-lg">Broadcast Notification</CardTitle>
+                                    <p className="text-sm text-muted-foreground mt-1 break-words">Send a notification to {broadcastAudience}.</p>
                                 </CardHeader>
                                 <CardContent>
                                     <form onSubmit={handleBroadcastSubmit} className="space-y-4">
@@ -3252,7 +3258,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         {confirmingBroadcast && (
                                             <div className="mt-4 p-4 border-2 border-orange-400 bg-card rounded-lg shadow-sm text-center animate-in fade-in zoom-in duration-200">
                                                 <h4 className="font-bold text-orange-800 mb-2">⚠️ Confirm Broadcast</h4>
-                                                <p className="text-sm text-foreground mb-4">Are you sure you want to send this to ALL users?<br />This action cannot be undone.</p>
+                                                <p className="text-sm text-foreground mb-4 break-words">Send this notification to {broadcastAudience}?<br />Messages already delivered cannot be recalled.</p>
                                                 <div className="flex justify-center gap-3">
                                                     <Button
                                                         variant="outline"
