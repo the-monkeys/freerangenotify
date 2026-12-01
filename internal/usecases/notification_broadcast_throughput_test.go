@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
+	templateDomain "github.com/the-monkeys/freerangenotify/internal/domain/template"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/queue"
 	"go.uber.org/zap"
@@ -119,7 +120,8 @@ func throughputFixture(count int) (*NotificationService, *broadcastUsers, *batch
 	}
 	nr := &batchNotifications{}
 	q := &consumingQueue{repo: nr}
-	svc := NewNotificationService(nr, ur, &mockAppRepo{app: &application.Application{AppID: "app-1"}}, &mockTemplateRepoNSC{}, q, zap.NewNop(), NotificationServiceConfig{}, nil, &mockLimiterSend{allowed: true}).(*NotificationService)
+	templates := &scopedTemplateLookup{byName: &templateDomain.Template{ID: "fixture", AppID: "app-1", Name: "fixture", Channel: "email", Subject: "Hello", Body: "World"}}
+	svc := NewNotificationService(nr, ur, &mockAppRepo{app: &application.Application{AppID: "app-1"}}, templates, q, zap.NewNop(), NotificationServiceConfig{}, nil, &mockLimiterSend{allowed: true}).(*NotificationService)
 	return svc, ur, nr, q
 }
 func TestBroadcastBatchesPreparationWithoutOverwritingCompletedDeliveries(t *testing.T) {

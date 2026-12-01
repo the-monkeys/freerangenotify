@@ -578,6 +578,13 @@ func (s *NotificationService) sendBulk(ctx context.Context, req notification.Bul
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	// Validate selected templates for every channel before persistence. Email
+	// rendering happens in the worker, but admission must enforce ownership here.
+	if req.TemplateID != "" {
+		if _, err := s.resolveTemplate(ctx, req.AppID, req.TemplateID); err != nil {
+			return nil, err
+		}
+	}
 
 	var notifications []*notification.Notification
 	if profiles == nil {
@@ -1292,19 +1299,25 @@ func (s *NotificationService) resolveTemplate(ctx context.Context, appID, ref st
 	if _, err := uuid.Parse(ref); err == nil {
 		tmpl, err := s.templateRepo.GetByID(ctx, ref)
 		if err == nil {
-			return tmpl, nil
+			if tmpl != nil && tmpl.AppID == appID {
+				return tmpl, nil
+			}
+			return nil, notification.ErrTemplateNotFound
 		}
 	}
 
 	// Try by name with default locale "en"
 	tmpl, err := s.templateRepo.GetByAppAndName(ctx, appID, ref, "en")
 	if err == nil {
-		return tmpl, nil
+		if tmpl != nil && tmpl.AppID == appID {
+			return tmpl, nil
+		}
+		return nil, notification.ErrTemplateNotFound
 	}
 
 	// Try by name with empty locale (any locale)
 	tmpl, err = s.templateRepo.GetByAppAndName(ctx, appID, ref, "")
-	if err == nil {
+	if err == nil && tmpl != nil && tmpl.AppID == appID {
 		return tmpl, nil
 	}
 

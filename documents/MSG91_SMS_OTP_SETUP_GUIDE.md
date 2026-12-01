@@ -32,6 +32,8 @@ Choose an existing subscriber with the correct phone and an explicitly mapped te
 
 Approved content, purpose, recipient, connection revision and provider identity are frozen at admission. Later profile/configuration changes cannot redirect queued messages. A retired Twilio delivery or legacy SMS without an admission requires reconciliation; it is never silently sent through MSG91. Existing stored OTP proofs remain locally verifiable until their original expiry.
 
+An explicitly selected FreeRange template must exist and belong to the sending application, including Bulk/Broadcast requests that also supply inline text. Omit the template selection when sending inline content. Historical queued messages retain their missing-template inline fallback; a resolved template from another application is quarantined without rendering or rewriting the queued record.
+
 A timeout can occur after provider acceptance. Unknown outcomes are not permission to send again; inspect the notification receipt before starting another delivery. Configuration, local transport captures, a provider acceptance receipt and actual handset delivery are distinct checks.
 
 ## Current acceptance limits

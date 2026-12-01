@@ -417,6 +417,30 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 		// snoozed_until has passed — treat as ready, fall through to process
 	}
 
+	var tmpl *template.Template
+	var templateErr error
+	// Fetch template details if template_id is set to enrich content only (avoid duplicating metadata)
+	if notif.TemplateID != "" && notif.Metadata["channel_content_prepared"] != true {
+
+		// Try by UUID first; if that fails and it's not a valid UUID, resolve by name
+		if _, parseErr := uuid.Parse(notif.TemplateID); parseErr == nil {
+			tmpl, templateErr = p.templateRepo.GetByID(ctx, notif.TemplateID)
+		} else {
+			// template_id is a name, not a UUID — resolve via app+name
+			tmpl, templateErr = p.templateRepo.GetByAppAndName(ctx, notif.AppID, notif.TemplateID, "en")
+			if templateErr != nil {
+				// Fallback: try with empty locale
+				tmpl, templateErr = p.templateRepo.GetByAppAndName(ctx, notif.AppID, notif.TemplateID, "")
+			}
+		}
+
+		if tmpl != nil && tmpl.AppID != notif.AppID {
+			retainNotificationProcessingItem(ctx)
+			logger.Warn("Template ownership requires reconciliation", zap.String("template_id", notif.TemplateID))
+			return
+		}
+	}
+
 	// ── Phase 1: Digest check (nil-guarded for backward compat) ──
 	if p.digestManager != nil {
 		rule, digestKeyValue := p.digestManager.MatchesDigestRule(ctx, notif)
@@ -539,26 +563,12 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 		return
 	}
 
-	var tmpl *template.Template
-	// Fetch template details if template_id is set to enrich content only (avoid duplicating metadata)
+	// Enrich only from the template checked before processing side effects.
 	if notif.TemplateID != "" && notif.Metadata["channel_content_prepared"] != true {
-
-		// Try by UUID first; if that fails and it's not a valid UUID, resolve by name
-		if _, parseErr := uuid.Parse(notif.TemplateID); parseErr == nil {
-			tmpl, err = p.templateRepo.GetByID(ctx, notif.TemplateID)
-		} else {
-			// template_id is a name, not a UUID — resolve via app+name
-			tmpl, err = p.templateRepo.GetByAppAndName(ctx, notif.AppID, notif.TemplateID, "en")
-			if err != nil {
-				// Fallback: try with empty locale
-				tmpl, err = p.templateRepo.GetByAppAndName(ctx, notif.AppID, notif.TemplateID, "")
-			}
-		}
-
-		if err != nil {
+		if templateErr != nil {
 			logger.Warn("Failed to fetch template, continuing without template details",
 				zap.String("template_id", notif.TemplateID),
-				zap.Error(err))
+				zap.Error(templateErr))
 		} else {
 			// Keep template context inside content; do not mirror it into metadata to avoid redundant storage
 			if tmpl != nil {
