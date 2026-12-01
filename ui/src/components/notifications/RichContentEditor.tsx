@@ -300,27 +300,27 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
 
     return (
         <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-            <div className="flex items-center gap-2 mb-3">
-                <span className="text-sm font-medium">Rich Content</span>
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+                <span className="shrink-0 text-sm font-medium">Rich Content</span>
                 <Badge variant="outline" className="text-[10px]">Webhook / Discord / Slack / Teams</Badge>
             </div>
             <Tabs defaultValue="attachments" className="w-full">
-                <TabsList className="h-8 w-full justify-start">
-                    <TabsTrigger value="attachments" className="text-xs">
+                <TabsList className="h-auto group-data-horizontal/tabs:h-auto w-full flex-wrap justify-start gap-1">
+                    <TabsTrigger value="attachments" className="min-h-11 min-w-11 flex-auto shrink-0 text-xs">
                         Attachments {value.attachments.length > 0 && <Badge variant="secondary" className="ml-1 text-[10px]">{value.attachments.length}</Badge>}
                     </TabsTrigger>
-                    <TabsTrigger value="actions" className="text-xs">
+                    <TabsTrigger value="actions" className="min-h-11 min-w-11 flex-auto shrink-0 text-xs">
                         Actions {value.actions.length > 0 && <Badge variant="secondary" className="ml-1 text-[10px]">{value.actions.length}</Badge>}
                     </TabsTrigger>
-                    <TabsTrigger value="fields" className="text-xs">
+                    <TabsTrigger value="fields" className="min-h-11 min-w-11 flex-auto shrink-0 text-xs">
                         Fields {value.fields.length > 0 && <Badge variant="secondary" className="ml-1 text-[10px]">{value.fields.length}</Badge>}
                     </TabsTrigger>
-                    <TabsTrigger value="poll" className="text-xs">
+                    <TabsTrigger value="poll" className="min-h-11 min-w-11 flex-auto shrink-0 text-xs">
                         Poll {value.poll && <Badge variant="secondary" className="ml-1 text-[10px]">1</Badge>}
                     </TabsTrigger>
-                    <TabsTrigger value="style" className="text-xs">Style</TabsTrigger>
+                    <TabsTrigger value="style" className="min-h-11 min-w-11 flex-auto shrink-0 text-xs">Style</TabsTrigger>
                     {showJsonPreview && (
-                        <TabsTrigger value="json" className="text-xs">Generic preview</TabsTrigger>
+                        <TabsTrigger value="json" className="min-h-11 min-w-11 flex-auto shrink-0 text-xs">Generic preview</TabsTrigger>
                     )}
                 </TabsList>
 
