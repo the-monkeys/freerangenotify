@@ -1460,6 +1460,12 @@ func (s *NotificationService) MarkRead(ctx context.Context, notificationIDs []st
 				zap.String("actual_user", notif.UserID))
 			return fmt.Errorf("notification %s does not belong to user %s", id, userID)
 		}
+		// Reading history must never suppress an undelivered notification or
+		// rewrite cancelled/archived state. Keep ownership checks above this
+		// filter so a foreign row still refuses the entire operation.
+		if notif.Status != notification.StatusSent && notif.Status != notification.StatusDelivered {
+			continue
+		}
 		validatedIDs = append(validatedIDs, id)
 	}
 	if len(validatedIDs) == 0 {
