@@ -562,6 +562,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     // post FRN's envelope shape — which Slack/Discord/Teams reject.
     const [quickWebhookTarget, setQuickWebhookTarget] = useState<string>('');
     const [quickRichContent, setQuickRichContent] = useState<RichContentData>(emptyRichContent());
+    const quickRichContentEpoch = useRef(0);
+    const quickRichContentDraft = quickRichContentEpoch.current;
+    const handleQuickRichContentChange = (next: RichContentData) => {
+        // An upload may finish after this draft was sent, before its editor
+        // unmounts. Only callbacks captured by the current draft may update it.
+        if (quickRichContentDraft === quickRichContentEpoch.current) {
+            setQuickRichContent(next);
+        }
+    };
     const [quickMedia, setQuickMedia] = useState<{ url: string; previewUrl: string; type: string; name: string } | null>(null);
     const [slidePreview, setSlidePreview] = useState<{ templateId: string; templateName: string; channel: string } | null>(null);
     const [previewSource, setPreviewSource] = useState<PreviewSource | null>(null);
@@ -1137,6 +1146,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             setQuickTo('');
             setQuickTemplateId('');
             setQuickData({});
+            quickRichContentEpoch.current += 1;
+            setQuickRichContent(emptyRichContent());
             setQuickPriority('normal');
             setQuickScheduledAt('');
             setQuickScheduleEnabled(false);
@@ -2030,7 +2041,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                     }
                                     return (
                                         <div className="space-y-3 border-t border-border/50 pt-4 mt-2">
-                                            <RichContentEditor value={quickRichContent} onChange={setQuickRichContent} apiKey={apiKey} />
+                                            <RichContentEditor value={quickRichContent} onChange={handleQuickRichContentChange} apiKey={apiKey} />
                                             {!isRichContentEmpty(quickRichContent) && quickSelectedTemplate && (
                                                 <ChannelPreview
                                                     channel={quickSelectedTemplate.channel}
