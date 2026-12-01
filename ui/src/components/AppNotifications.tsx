@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
+import { expireApiQueryCache, mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
 import { useBillingState } from '../hooks/use-billing-state';
 import { billingAPI, notificationsAPI, usersAPI, templatesAPI, quickSendAPI, workflowsAPI, topicsAPI, digestRulesAPI, mediaAPI } from '../services/api';
 import type { Notification, NotificationRequest, Template, BroadcastNotificationRequest } from '../types';
@@ -206,6 +206,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
     const [detailNotif, setDetailNotif] = useState<Notification | null>(null);
     const [bulkActing, setBulkActing] = useState(false);
+    const pageReadInFlight = useRef(false);
 
     const prependOptimisticNotifications = useCallback((entries: Notification[]) => {
         if (entries.length === 0) return;
@@ -367,20 +368,50 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         finally { setBulkActing(false); }
     };
 
-    const handleMarkAllRead = async () => {
-        const firstUserId = notifications[0]?.user_id;
-        if (!firstUserId) {
-            toast.error('No notifications with a user to mark as read');
-            return;
+    const handleMarkPageRead = async () => {
+        if (pageReadInFlight.current || bulkActing) return;
+        const groups = new Map<string, string[]>();
+        for (const item of notifications) {
+            if (!item.user_id || (item.status !== 'sent' && item.status !== 'delivered')) continue;
+            if (!groups.has(item.user_id)) groups.set(item.user_id, []);
+            groups.get(item.user_id)!.push(item.notification_id);
         }
+        if (groups.size === 0) return;
+        pageReadInFlight.current = true;
         setBulkActing(true);
         try {
-            await notificationsAPI.markAllRead(apiKey, { user_id: firstUserId });
-            toast.success('All notifications marked as read');
-            setSelectedIds(new Set());
-            refresh();
-        } catch (err) { toast.error(extractErrorMessage(err, 'Failed to mark all as read')); }
-        finally { setBulkActing(false); }
+            const entries = Array.from(groups.entries());
+            const outcomes = await Promise.allSettled(entries.map(([userId, ids]) =>
+                notificationsAPI.markRead(apiKey, { user_id: userId, notification_ids: ids })
+            ));
+            const confirmed = new Set(outcomes.flatMap((result, index) =>
+                result.status === 'fulfilled' ? entries[index][1] : []
+            ));
+            if (confirmed.size > 0) {
+                // Keep acknowledged writes visible while search catches up.
+                let remainingTotal: number | undefined;
+                mutateApiQueryCache<{ notifications: Notification[]; total: number }>(notificationsCacheKey, current => {
+                    if (!current) return current;
+                    const rows = current.notifications.map(item => confirmed.has(item.notification_id) ? { ...item, status: 'read' } : item);
+                    const visible = rows.filter(item => !filters.status || filters.status === 'all' || item.status === filters.status);
+                    remainingTotal = Math.max(0, current.total - (rows.length - visible.length));
+                    return { ...current, notifications: visible, total: remainingTotal };
+                });
+                expireApiQueryCache(`notifs-${apiKey}-`);
+                if (remainingTotal !== undefined) {
+                    const lastPage = Math.max(1, Math.ceil(remainingTotal / pageSize));
+                    setPage(current => current === page ? Math.min(current, lastPage) : current);
+                }
+                setSelectedIds(current => new Set([...current].filter(id => !confirmed.has(id))));
+                setDetailNotif(current => current && confirmed.has(current.notification_id) ? { ...current, status: 'read' } : current);
+            }
+            if (outcomes.some(result => result.status === 'rejected')) {
+                toast.error('Some notifications could not be marked as read. Refresh and try again.');
+            } else {
+                toast.success(`${confirmed.size} notification(s) on this page marked as read`);
+            }
+        } catch (err) { toast.error(extractErrorMessage(err, 'Failed to mark this page as read')); }
+        finally { pageReadInFlight.current = false; setBulkActing(false); }
     };
 
     // Batch send state
@@ -1390,8 +1421,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
                     <CardTitle>Notifications</CardTitle>
                     <div className="flex items-center gap-2 flex-wrap">
-                        <Button variant="outline" size="sm" className="min-h-11" onClick={handleMarkAllRead} disabled={bulkActing || notifications.length === 0} title="Mark all notifications as read">
-                            <CheckSquare className="h-3.5 w-3.5 mr-1.5" />Mark All Read
+                        <Button variant="outline" size="sm" className="min-h-11" onClick={handleMarkPageRead} disabled={bulkActing || !notifications.some(item => item.user_id && (item.status === 'sent' || item.status === 'delivered'))} title="Mark unread sent or delivered notifications on this page as read">
+                            <CheckSquare className="h-3.5 w-3.5 mr-1.5" />Mark page read
                         </Button>
                         <Button variant="outline" size="sm" className="min-h-11" onClick={() => setShowBatchSend(true)} title="Upload CSV to send batch notifications">
                             <Send className="h-3.5 w-3.5 mr-1.5" />Batch CSV Upload
