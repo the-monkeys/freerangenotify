@@ -416,6 +416,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     const [showBatchSend, setShowBatchSend] = useState(false);
     const [batchCsvFile, setBatchCsvFile] = useState<File | null>(null);
     const [batchSending, setBatchSending] = useState(false);
+    const batchSendInFlight = useRef(false);
     const [batchRows, setBatchRows] = useState<any[]>([]);
     const [dragActive, setDragActive] = useState(false);
 
@@ -459,12 +460,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     };
 
     const handleBatchSend = async () => {
+        if (batchSendInFlight.current || batchSending) return;
         const rowsToProcess = batchRows.length > 0 ? batchRows : [];
         if (rowsToProcess.length === 0) {
             toast.error('No data to send');
             return;
         }
 
+        batchSendInFlight.current = true;
         setBatchSending(true);
         try {
             const notifications = rowsToProcess.map((row) => {
@@ -483,27 +486,21 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
             const result = await notificationsAPI.sendBatch(apiKey, { notifications });
             if (result.sent === result.total) {
-                toast.success(`Batch of ${result.sent} notification(s) sent successfully!`);
+                toast.success(`Batch of ${result.sent} notification(s) accepted. Check delivery status in history.`);
             } else {
-                toast.warning(`Sent ${result.sent} of ${result.total}. Check details in history.`);
+                toast.warning(`${result.sent} of ${result.total} accepted. Some rows were not accepted.`);
             }
             setShowBatchSend(false);
             setBatchCsvFile(null);
             setBatchRows([]);
-            const optimistic = notifications
-                .slice(0, pageSize)
-                .map((item) => buildOptimisticNotification({
-                    userId: item.user_id || '',
-                    channel: (item.channel || 'email') as Notification['channel'],
-                    priority: (item.priority || 'normal') as Notification['priority'],
-                    templateId: item.template_id,
-                    data: item.data,
-                    scheduledAt: item.scheduled_at,
-                }));
-            prependOptimisticNotifications(optimistic);
+            // Failed batch items may have no stored record. Reload actual history
+            // instead of inventing a pending row for every requested CSV entry.
+            expireApiQueryCache(`notifs-${apiKey}-`);
+            refresh();
         } catch (err: any) {
             toast.error(extractErrorMessage(err, 'Batch send failed'));
         } finally {
+            batchSendInFlight.current = false;
             setBatchSending(false);
         }
     };
@@ -3428,7 +3425,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                             ) : (
                                 <div className="space-y-4">
                                     <div className="flex items-center justify-between bg-muted/40 p-3 rounded-lg border border-border">
-                                        <div className="flex items-center gap-3">
+                                        <div className="flex min-w-0 flex-1 items-center gap-3">
                                             <div className="p-2 bg-background rounded border border-border">
                                                 <FileText className="h-5 w-5 text-primary" />
                                             </div>
@@ -3437,7 +3434,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 <p className="text-xs text-muted-foreground">{(batchCsvFile.size / 1024).toFixed(1)} KB • {batchRows.length} rows detected</p>
                                             </div>
                                         </div>
-                                        <Button variant="ghost" size="sm" onClick={() => { setBatchCsvFile(null); setBatchRows([]); }} className="h-8 w-8 p-0">
+                                        <Button variant="ghost" size="sm" aria-label="Remove CSV file" onClick={() => { setBatchCsvFile(null); setBatchRows([]); }} className="min-h-11 min-w-11 shrink-0 p-0">
                                             <X className="h-4 w-4" />
                                         </Button>
                                     </div>
@@ -3501,11 +3498,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                         </div>
 
                         <div className="flex justify-end gap-3 pt-4 border-t border-border bg-background mt-auto">
-                            <Button variant="outline" onClick={() => setShowBatchSend(false)}>Cancel</Button>
+                            <Button variant="outline" className="min-h-11" onClick={() => setShowBatchSend(false)}>Cancel</Button>
                             <Button
                                 onClick={handleBatchSend}
                                 disabled={batchSending || !batchCsvFile || (batchRows.length > 0 && !batchRows[0].user_id)}
-                                className="min-w-[120px]"
+                                className="min-h-11 min-w-[120px]"
                             >
                                 {batchSending ? 'Processing...' : (
                                     <>
