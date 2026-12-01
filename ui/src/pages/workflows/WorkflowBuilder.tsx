@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { readDashboardScope, withDashboardScope } from '../../lib/dashboardScope';
 import { workflowsAPI, usersAPI, applicationsAPI, topicsAPI } from '../../services/api';
 import type { Workflow, WorkflowStep, WorkflowStatus, User, Application, Topic } from '../../types';
 import { extractErrorMessage } from '../../lib/utils';
@@ -29,14 +30,16 @@ interface BuilderStep {
 const WorkflowBuilder: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
+    const [params] = useSearchParams();
+    const routeScope = readDashboardScope(params.get('scope'));
     const isEditMode = !!id;
 
     // App context
     const [apiKey, setApiKey] = useState<string | null>(
-        localStorage.getItem('last_api_key')
+        params.has('scope') ? routeScope : localStorage.getItem('last_api_key')
     );
     const [selectedAppId, setSelectedAppId] = useState<string | null>(
-        localStorage.getItem('last_app_id')
+        routeScope?.split(':')[1] || localStorage.getItem('last_app_id')
     );
 
     // Form state
@@ -149,7 +152,7 @@ const WorkflowBuilder: React.FC = () => {
             } else {
                 const created = await workflowsAPI.create(apiKey, payload);
                 toast.success('Workflow created');
-                navigate(`/workflows/${created.id}`, { replace: true });
+                navigate(withDashboardScope(`/workflows/${created.id}`, apiKey), { replace: true });
             }
         } catch {
             toast.error('Failed to save workflow');
@@ -237,7 +240,7 @@ const WorkflowBuilder: React.FC = () => {
             {/* Header */}
             <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                    <Button variant="ghost" size="sm" onClick={() => navigate('/workflows')}>
+                    <Button variant="ghost" size="sm" onClick={() => navigate(withDashboardScope('/workflows', apiKey))}>
                         <ArrowLeft className="h-4 w-4 mr-1" />
                         Back
                     </Button>

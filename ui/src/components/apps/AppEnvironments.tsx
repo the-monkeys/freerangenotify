@@ -20,6 +20,7 @@ import { Loader2, Globe, Plus, Key, Copy, Check, ArrowRight, Trash2, Eye, EyeOff
 interface AppEnvironmentsProps {
     appId: string;
     currentApiKey: string;
+    currentEnvironmentId?: string;
     onApiKeyChange: (apiKey: string, envName: string,envId:string) => void;
 }
 
@@ -36,7 +37,7 @@ const PROMOTE_RESOURCES = [
     { key: 'workflows', label: 'Workflows' },
 ];
 
-const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey, onApiKeyChange }) => {
+const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey, currentEnvironmentId, onApiKeyChange }) => {
     const [createOpen, setCreateOpen] = useState(false);
     const [newEnvName, setNewEnvName] = useState<EnvironmentName>('development');
     const [creating, setCreating] = useState(false);
@@ -162,10 +163,12 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                     />
                 ) : (
                     <div className="space-y-3">
-                        {environments.map(env => (
+                        {environments.map(env => {
+                            const selected = currentEnvironmentId ? env.id === currentEnvironmentId : env.api_key === currentApiKey;
+                            return (
                             <div
                                 key={env.id}
-                                className={`border rounded-lg p-4 transition-colors ${env.api_key === currentApiKey ? 'border-foreground bg-muted/50' : 'border-border'}`}
+                                className={`border rounded-lg p-4 transition-colors ${selected ? 'border-foreground bg-muted/50' : 'border-border'}`}
                             >
                                 <div className="flex items-center justify-between mb-2">
                                     <div className="flex items-center gap-2">
@@ -175,12 +178,12 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                                         {env.is_default && (
                                             <Badge variant="secondary" className="text-xs">default</Badge>
                                         )}
-                                        {env.api_key === currentApiKey && (
+                                        {selected && (
                                             <Badge className="text-xs bg-foreground text-background">active</Badge>
                                         )}
                                     </div>
                                     <div className="flex items-center gap-1">
-                                        {env.api_key !== currentApiKey && (
+                                        {!selected && (
                                             <Button
                                                 variant="outline"
                                                 size="sm"
@@ -231,7 +234,7 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                                     Created {env.created_at ? new Date(env.created_at).toLocaleDateString() : '—'}
                                 </p>
                             </div>
-                        ))}
+                        );})}
                     </div>
                 )}
             </CardContent>

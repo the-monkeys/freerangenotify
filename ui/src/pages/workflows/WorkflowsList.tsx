@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { readDashboardScope, withDashboardScope } from '../../lib/dashboardScope';
 import { workflowsAPI, applicationsAPI } from '../../services/api';
 import type { Workflow, Application } from '../../types';
 import { useApiQuery } from '../../hooks/use-api-query';
@@ -46,13 +47,15 @@ interface WorkflowsListProps {
 
 const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embedded }) => {
     const navigate = useNavigate();
+    const [params] = useSearchParams();
+    const routeScope = readDashboardScope(params.get('scope'));
 
     // App context (used when not embedded)
     const [selectedAppId, setSelectedAppId] = useState<string | null>(
-        localStorage.getItem('last_app_id')
+        routeScope?.split(':')[1] || localStorage.getItem('last_app_id')
     );
     const [ownApiKey, setOwnApiKey] = useState<string | null>(
-        localStorage.getItem('last_api_key')
+        params.has('scope') ? routeScope : localStorage.getItem('last_api_key')
     );
     const apiKey = propApiKey || ownApiKey;
 
@@ -196,7 +199,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embed
                             Multi-step notification flows
                         </p>
                     </div>
-                    <Button onClick={() => navigate('/workflows/new')}>
+                    <Button onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
                         <Plus className="h-4 w-4 mr-2" />
                         New Workflow
                     </Button>
@@ -208,7 +211,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embed
                     <p className="text-sm text-muted-foreground">
                         {total} workflow{total !== 1 ? 's' : ''}
                     </p>
-                    <Button size="sm" onClick={() => navigate('/workflows/new')}>
+                    <Button size="sm" onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
                         <Plus className="h-4 w-4 mr-1.5" />
                         New Workflow
                     </Button>
@@ -266,7 +269,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embed
                             title="No workflows yet"
                             description="Create your first multi-step notification flow"
                             icon={<WorkflowIcon className="h-12 w-12" />}
-                            action={{ label: 'Create Workflow', onClick: () => navigate('/workflows/new') }}
+                            action={{ label: 'Create Workflow', onClick: () => navigate(withDashboardScope('/workflows/new', apiKey)) }}
                         />
                     )}
 
@@ -290,7 +293,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embed
                                         <TableRow
                                             key={w.id}
                                             className="cursor-pointer hover:bg-muted/50"
-                                            onClick={() => navigate(`/workflows/${w.id}`)}
+                                            onClick={() => navigate(withDashboardScope(`/workflows/${w.id}`, apiKey))}
                                         >
                                             <TableCell className="font-medium">{w.name}</TableCell>
                                             <TableCell className="hidden md:table-cell">
@@ -320,7 +323,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embed
                                                         </Button>
                                                     </DropdownMenuTrigger>
                                                     <DropdownMenuContent align="end">
-                                                        <DropdownMenuItem onClick={() => navigate(`/workflows/${w.id}`)}>
+                                                        <DropdownMenuItem onClick={() => navigate(withDashboardScope(`/workflows/${w.id}`, apiKey))}>
                                                             Edit
                                                         </DropdownMenuItem>
                                                         <DropdownMenuItem onClick={() => handleDuplicate(w)}>

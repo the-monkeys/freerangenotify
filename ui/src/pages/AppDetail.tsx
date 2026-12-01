@@ -342,20 +342,20 @@ const AppDetailContent: React.FC = () => {
                 )}
 
                 {app && activeTab === 'users' && (
-                    <AppUsers apiKey={app.api_key} />
+                    <AppUsers key={messagingScope} apiKey={messagingApiKey} />
                 )}
                 {app && activeTab === 'templates' && (
-                    <AppTemplates appId={app.app_id} apiKey={app.api_key} webhooks={webhooks} />
+                    <AppTemplates key={messagingScope} appId={app.app_id} apiKey={messagingApiKey} environmentId={messagingEnvironment} webhooks={webhooks} />
                 )}
                 {app && activeTab === 'browse-library' && (
-                    <TemplateLibrary />
+                    <TemplateLibrary key={messagingScope} />
                 )}
                 {app && activeTab === 'notifications' && (
-                    <AppNotifications apiKey={app.api_key} webhooks={webhooks} onUnreadCount={handleUnreadCount} />
+                    <AppNotifications key={messagingScope} apiKey={messagingApiKey} webhooks={webhooks} onUnreadCount={handleUnreadCount} />
                 )}
 
                 {activeTab === 'files' && (
-                    <AppFiles apiKey={app.api_key} />
+                    <AppFiles key={messagingScope} apiKey={messagingApiKey} />
                 )}
 
                 {app && activeTab === 'whatsapp' && (
@@ -1163,23 +1163,23 @@ const AppDetailContent: React.FC = () => {
                                 </div>
                             </CardContent>
                         </Card>
-                        <DigestRulesList apiKey={app.api_key} embedded />
+                        <DigestRulesList key={messagingScope} apiKey={messagingApiKey} embedded />
                     </div>
                 )}
 
                 {/* Schedules Tab */}
                 {activeTab === 'schedules' && app && (
-                    <SchedulesList apiKey={app.api_key} embedded />
+                    <SchedulesList key={messagingScope} apiKey={messagingApiKey} embedded />
                 )}
 
                 {/* Topics Tab */}
                 {activeTab === 'topics' && app && (
-                    <TopicsList apiKey={app.api_key} embedded />
+                    <TopicsList key={messagingScope} apiKey={messagingApiKey} embedded />
                 )}
 
                 {/* Workflows Tab */}
                 {activeTab === 'workflows' && app && (
-                    <WorkflowsList apiKey={app.api_key} embedded />
+                    <WorkflowsList key={messagingScope} apiKey={messagingApiKey} embedded />
                 )}
 
                 {/* Team Tab */}
@@ -1202,6 +1202,7 @@ const AppDetailContent: React.FC = () => {
                     <AppEnvironments
                         appId={app.app_id}
                         currentApiKey={messagingApiKey}
+                        currentEnvironmentId={messagingEnvironment}
                         onApiKeyChange={(_apiKey, envName,envId) => {
                             setMessagingEnvironment(envId);
                             toast.success(`Switched to ${envName} environment`);

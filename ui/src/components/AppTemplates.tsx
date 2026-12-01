@@ -28,10 +28,11 @@ import { ChevronDown, ChevronsUpDown, Copy, Eye, FlaskConical, GitCompareArrows,
 interface AppTemplatesProps {
     appId: string;
     apiKey: string;
+    environmentId?: string;
     webhooks?: Record<string, string>;
 }
 
-const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) => {
+const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentId = 'default', webhooks }) => {
     const navigate = useNavigate();
     const [showAddForm, setShowAddForm] = useState(false);
     const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
@@ -46,7 +47,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
     const filterActive = !!searchTerm || channel !== 'all';
 
     const offset = (page - 1) * pageSize;
-    const templatesCacheKey = `templates-${appId}-${offset}-${JSON.stringify([searchTerm, channel])}`;
+    const templatesCacheKey = `templates-${appId}-${apiKey}-${offset}-${JSON.stringify([searchTerm, channel])}`;
     const {
         data: templatesData,
         loading,
@@ -587,7 +588,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                         <Badge variant="outline" className="rounded-sm py-1.5 px-2">
                             {totalCount} {filterActive ? (totalCount === 1 ? 'Result' : 'Results') : 'Total'}
                         </Badge>
-                        <Button variant="outline" size="sm" onClick={() => navigate(`/apps/${appId}?tab=browse-library`)}>
+                        <Button variant="outline" size="sm" onClick={() => navigate(`/apps/${appId}?tab=browse-library${environmentId === 'default' ? '' : `&environment=${encodeURIComponent(environmentId)}`}`)}>
                             Browse Library
                         </Button>
                         <Button

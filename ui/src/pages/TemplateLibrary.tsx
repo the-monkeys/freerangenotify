@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { applicationsAPI, templatesAPI } from '../services/api';
 import type { Template } from '../types';
 import { Button } from '../components/ui/button';
@@ -207,6 +207,9 @@ const CHANNELS = [
 export default function TemplateLibrary() {
     const { id: appId } = useParams<{ id: string }>();
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const environmentId = searchParams.get('environment') || 'default';
+    const templatesHref = `/apps/${appId}?tab=templates${environmentId === 'default' ? '' : `&environment=${encodeURIComponent(environmentId)}`}`;
     const { setAppId: setNavAppId, setAppName: setNavAppName } = useAppNav();
     const [apiKey, setApiKey] = useState('');
     const [templates, setTemplates] = useState<Template[]>([]);
@@ -311,7 +314,7 @@ export default function TemplateLibrary() {
                 setNavAppName(app.app_name);
                 localStorage.setItem('last_app_name', app.app_name);
                 window.dispatchEvent(new CustomEvent('app-name-updated', { detail: app.app_name }));
-                const key = app.api_key || '';
+                const key = environmentId === 'default' ? app.api_key || '' : `dashboard:${appId}:${environmentId}`;
                 setApiKey(key);
                 if (!key) throw new Error('Application access unavailable');
                 const res = await templatesAPI.getLibrary(key);
@@ -323,7 +326,7 @@ export default function TemplateLibrary() {
             }
         })();
         return () => { cancelled = true; };
-    }, [appId, loadAttempt]);
+    }, [appId, environmentId, loadAttempt]);
 
     // Render only the selected template; browsing never renders the entire catalog.
     const openPreview = (template: Template) => {
@@ -339,7 +342,7 @@ export default function TemplateLibrary() {
             await templatesAPI.cloneFromLibrary(apiKey, name);
             expireApiQueryCache(`templates-${appId}-`);
             toast.success(`Template "${name}" imported successfully!`);
-            navigate(`/apps/${appId}?tab=templates`);
+            navigate(templatesHref);
         } catch (error: any) {
             const msg = error?.response?.data?.message || error?.message || 'Import failed';
             toast.error(msg);
@@ -409,7 +412,7 @@ export default function TemplateLibrary() {
                 <CardHeader>
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div><CardTitle>Template Library</CardTitle><p className="mt-1 text-sm text-muted-foreground">Choose a template to preview or import.</p></div>
-                        <Button variant="outline" size="sm" onClick={() => navigate(`/apps/${appId}?tab=templates`)}><ArrowLeft className="size-4" />Back to Templates</Button>
+                        <Button variant="outline" size="sm" onClick={() => navigate(templatesHref)}><ArrowLeft className="size-4" />Back to Templates</Button>
                     </div>
                 </CardHeader>
                 <CardContent className="space-y-3">
