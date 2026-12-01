@@ -35,3 +35,32 @@ func TestRecurrenceExistingSecondsAndDescriptors(t *testing.T) {
 		t.Fatal("invalid cron must remain rejected")
 	}
 }
+
+func TestRecurrenceMalformedTimezonePrefix(t *testing.T) {
+	for _, expression := range []string{"TZ=UTC", "CRON_TZ=Asia/Kolkata", "  TZ=UTC  ", "CRON_TZ=Asia/Kolkata\t"} {
+		t.Run(expression, func(t *testing.T) {
+			defer func() {
+				if problem := recover(); problem != nil {
+					t.Errorf("malformed recurrence must return an error, not panic: %v", problem)
+				}
+			}()
+			_, err := (&Recurrence{CronExpression: expression}).CalculateNextRun(time.Now())
+			if err == nil {
+				t.Fatal("timezone prefix without a schedule must be rejected")
+			}
+		})
+	}
+}
+
+func TestRecurrenceExplicitTimezoneRemainsSupported(t *testing.T) {
+	last := time.Date(2030, time.January, 14, 0, 0, 0, 0, time.UTC)
+	expected := time.Date(2030, time.January, 14, 3, 30, 0, 0, time.UTC)
+	for _, expression := range []string{"TZ=Asia/Kolkata 0 9 * * *", "CRON_TZ=Asia/Kolkata 0 9 * * *"} {
+		t.Run(expression, func(t *testing.T) {
+			next, err := (&Recurrence{CronExpression: expression}).CalculateNextRun(last)
+			if err != nil || !next.Equal(expected) {
+				t.Fatalf("explicit timezone changed: next=%v expected=%v err=%v", next, expected, err)
+			}
+		})
+	}
+}

@@ -2,6 +2,7 @@ package notification
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -9,8 +10,14 @@ import (
 
 // CalculateNextRun calculates the next run time based on recurrence rules
 func (r *Recurrence) CalculateNextRun(lastRun time.Time) (time.Time, error) {
-	if r.CronExpression == "" {
+	expression := strings.TrimSpace(r.CronExpression)
+	if expression == "" {
 		return time.Time{}, fmt.Errorf("empty cron expression")
+	}
+	// The cron parser expects a space after a timezone prefix and otherwise
+	// slices with a negative index. Reject incomplete public input first.
+	if (strings.HasPrefix(expression, "TZ=") || strings.HasPrefix(expression, "CRON_TZ=")) && !strings.Contains(expression, " ") {
+		return time.Time{}, fmt.Errorf("timezone prefix requires a cron expression")
 	}
 
 	// Check if we've reached the max count
@@ -19,7 +26,7 @@ func (r *Recurrence) CalculateNextRun(lastRun time.Time) (time.Time, error) {
 	}
 
 	parser := cron.NewParser(cron.SecondOptional | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
-	schedule, err := parser.Parse(r.CronExpression)
+	schedule, err := parser.Parse(expression)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("invalid cron expression: %w", err)
 	}

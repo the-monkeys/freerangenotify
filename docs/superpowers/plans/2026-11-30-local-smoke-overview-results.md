@@ -1,5 +1,11 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
+## Continuation: malformed recurrence timezone prefix — 2026-12-02 IST
+
+Maximum occurrence fix is locally committed in `af8f241`; no push. Bulk Repeat review identified a parser panic for public malformed timezone-prefix rules. Isolated direct-domain RED reproduced negative-index panics for `TZ=UTC`, `CRON_TZ=Asia/Kolkata` and a tab-only suffix; a space-padded prefix already returned an error. CalculateNextRun now trims outer whitespace and rejects timezone prefixes lacking the parser's required ASCII-space separator before invoking it. No dependency upgrade or valid-expression rewrite.
+
+All notification-domain short tests passed (package0.113s), including both valid TZ=/CRON_TZ= Asia/Kolkata09:00 rules producing03:30UTC, five/six-field compatibility and descriptors. Independent follow-up cleared the Important finding. Evidence: `recurrence-prefix-red.log/result`, `recurrence-prefix-full-green.log/result/artifact`. This parser-only fix returns an error instead of panicking; it does not claim every caller handles invalid rules safely. Single-send invalid-recurrence fallback remains a separate open admission check. Bulk propagation/frequency/response work is uncommitted and excluded here. Active API/worker remain b22d43b; no runtime/data/provider operation occurred. Full release acceptance remains incomplete and production/growth metrics unknown; no outreach, push or CI.
+
 ## Continuation: maximum Repeat occurrences — 2026-12-02 IST
 
 Cron compatibility is locally committed in `72335a8`; no push. Isolated worker RED showed maximum1/2/5 creating2/3/6 total occurrences: the initial delivery was not included in the stop condition. The worker now stops before generating a child when the zero-based occurrence index reaches Count-1. Count0/unlimited and end-date behavior remain unchanged; scheduling a child does not modify the parent's counter. Initial schedule calculation is unchanged, so a Count1 request can still schedule its first delivery.
