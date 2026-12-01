@@ -28,15 +28,15 @@
 
 ## Task 1: MSG91 transport contract
 
-**Files:** Create `internal/infrastructure/providers/msg91_provider.go` and `msg91_provider_test.go`; create `internal/domain/channelconnection/msg91.go` and `msg91_test.go` for the typed payload/binding validation. Keep the adapter unregistered until admission wiring is verified.
+**Files:** Create `internal/infrastructure/providers/msg91_provider.go` and `msg91_provider_test.go`; create `internal/domain/channelconnection/msg91.go` for private payload validation, exercised through the provider constructor/send tests. Template-binding structures belong to Task2 connection admission. Keep the adapter unregistered until admission wiring is verified.
 
 **Interfaces:** Produce `channelconnection.MSG91Payload` (purpose, notification ID, provider template ID, E.164 phone, variable map, canonical rendered body, OTP/expiry when applicable), `providers.MSG91Config` (common Config, AuthKey, bound payload and credential source), and `NewMSG91Provider(MSG91Config, *zap.Logger) (Provider, error)`. No global credentials or mutable per-send overrides.
 
-- [ ] Write `TestMSG91FlowContract` and `TestMSG91OTPContract`: local transport captures HTTPS host/path/method, header-only authkey, Flow template/recipients/variables, OTP supplied code/expiry, canonical phone without `+`, and exactly one request. Assert literal receipts `flow-request-a` and `otp-request-a` from valid success responses.
-- [ ] Write rejection/unknown/redaction tests for absent configuration, invalid phone, reserved recipient variable, 401/403/429, 200 error, 500, malformed/empty/missing-ID success, redirect, timeout and cancellation. Assert no OTP/authkey in errors or logs, and no automatic second request. Test concurrent distinct app credentials.
-- [ ] Run `go test -p 1 ./internal/infrastructure/providers ./internal/domain/channelconnection -run MSG91 -count=1`; expect failures for missing types/implementation.
-- [ ] Implement `Send`, `GetName`, `GetSupportedChannel`, `IsHealthy`, `Close` through the existing Provider interface. Use fixed documented HTTPS endpoints, bounded timeout/body reads, no redirects, sanitized errors and separate ordinary-SMS/OTP receipt parsing.
-- [ ] Re-run focused tests; expect all PASS. Run existing provider/domain tests. Commit only this verified adapter/contract unit.
+- [x] Write `TestMSG91FlowContract` and `TestMSG91OTPContract`: local transport captures HTTPS host/path/method, header-only authkey, Flow template/recipients/variables, OTP supplied code/expiry, canonical phone without `+`, and exactly one request. Assert literal receipts `flow-request-a` and `otp-request-a` from valid success responses.
+- [x] Write rejection/unknown/redaction tests for absent configuration, invalid phone, reserved recipient variable, 401/403/429, 200 error, 500, malformed/empty/missing-ID success, redirect, timeout and cancellation. Assert no OTP/authkey in errors or logs, and no automatic second request. Test concurrent distinct app credentials.
+- [x] Run `go test -p 1 ./internal/infrastructure/providers ./internal/domain/channelconnection -run MSG91 -count=1`; expect failures for missing types/implementation.
+- [x] Implement `Send`, `GetName`, `GetSupportedChannel`, `IsHealthy`, `Close` through the existing Provider interface. Use fixed documented HTTPS endpoints, bounded timeout/body reads, no redirects, sanitized errors and separate ordinary-SMS/OTP receipt parsing.
+- [x] Re-run focused tests; expect all PASS. Run existing provider/domain tests. Commit only this verified adapter/contract unit.
 
 ## Task 2: Immutable connection admission, quotes and budgets
 
