@@ -8,6 +8,33 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
+// validateRecurrence rejects a new series that cannot honor its first occurrence.
+// A nil rule preserves the existing one-time notification contract.
+func validateRecurrence(rule *Recurrence, first *time.Time) error {
+	if rule == nil {
+		return nil
+	}
+	if rule.Count < 0 || rule.CurrentCount < 0 || (rule.Count > 0 && rule.CurrentCount >= rule.Count) {
+		return ErrInvalidRecurrence
+	}
+	// Check the cron independently of the end boundary: an explicit first
+	// occurrence may precede that boundary even when the next cron run does not.
+	// An impossible calendar rule must still reject rather than become one-time.
+	scheduleRule := *rule
+	scheduleRule.EndDate = nil
+	next, err := scheduleRule.CalculateNextRun(time.Now())
+	if err != nil || next.IsZero() {
+		return ErrInvalidRecurrence
+	}
+	if first == nil && rule.EndDate != nil && next.After(*rule.EndDate) {
+		return ErrInvalidRecurrence
+	}
+	if first != nil && rule.EndDate != nil && first.After(*rule.EndDate) {
+		return ErrInvalidRecurrence
+	}
+	return nil
+}
+
 // CalculateNextRun calculates the next run time based on recurrence rules
 func (r *Recurrence) CalculateNextRun(lastRun time.Time) (time.Time, error) {
 	expression := strings.TrimSpace(r.CronExpression)

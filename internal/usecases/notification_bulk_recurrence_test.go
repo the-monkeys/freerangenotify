@@ -61,7 +61,7 @@ func TestBulkRepeatWithoutStartUsesFirstFutureOccurrence(t *testing.T) {
 }
 
 func TestBulkRepeatInvalidRulesDoNotPersistOrEnqueue(t *testing.T) {
-	for _, kind := range []string{"invalid-cron", "timezone-prefix-only", "negative-count", "start-after-end", "no-future-occurrence"} {
+	for _, kind := range []string{"invalid-cron", "timezone-prefix-only", "negative-count", "start-after-end", "no-future-occurrence", "impossible-calendar-with-start"} {
 		t.Run(kind, func(t *testing.T) {
 			request, users := bulkRepeatFixture()
 			switch kind {
@@ -71,6 +71,8 @@ func TestBulkRepeatInvalidRulesDoNotPersistOrEnqueue(t *testing.T) {
 				request.Recurrence.CronExpression = "CRON_TZ=Asia/Kolkata"
 			case "negative-count":
 				request.Recurrence.Count = -1
+			case "impossible-calendar-with-start":
+				request.Recurrence.CronExpression = "0 0 31 2 *"
 			case "start-after-end":
 				end := request.ScheduledAt.Add(-time.Hour)
 				request.Recurrence.EndDate = &end

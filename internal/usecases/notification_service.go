@@ -413,11 +413,10 @@ func (s *NotificationService) Send(ctx context.Context, req notification.SendReq
 	// Calculate initial schedule for recurring notifications if not provided
 	if notif.Recurrence != nil && notif.ScheduledAt == nil {
 		next, err := notif.Recurrence.CalculateNextRun(time.Now())
-		if err == nil && !next.IsZero() {
-			notif.ScheduledAt = &next
-		} else if err != nil {
-			s.logger.Warn("Failed to calculate initial recurrence", zap.Error(err))
+		if err != nil || next.IsZero() {
+			return nil, notification.ErrInvalidRecurrence
 		}
+		notif.ScheduledAt = &next
 	}
 
 	// If not scheduled, set initial status to Queued
