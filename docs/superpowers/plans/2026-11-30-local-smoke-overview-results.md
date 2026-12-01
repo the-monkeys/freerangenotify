@@ -1,5 +1,11 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
+## Continuation: maximum Repeat occurrences — 2026-12-02 IST
+
+Cron compatibility is locally committed in `72335a8`; no push. Isolated worker RED showed maximum1/2/5 creating2/3/6 total occurrences: the initial delivery was not included in the stop condition. The worker now stops before generating a child when the zero-based occurrence index reaches Count-1. Count0/unlimited and end-date behavior remain unchanged; scheduling a child does not modify the parent's counter. Initial schedule calculation is unchanged, so a Count1 request can still schedule its first delivery.
+
+All worker short tests passed (package3.228s), including exact1/2/5 limits and unlimited/end-date controls. Real-ES inbox accounting, real-ES processing leases and6000-recipient load cases remain skipped; unchanged races were not rerun. Independent narrow review found no Important issue. Evidence: `recurrence-limit-red.log/result`, `recurrence-limit-full-green.log/result/artifact`. Source verification only: active API/worker remain b22d43b, no live recurrence was submitted or existing stored rule rewritten. Local read-only inventory at19:10:35.407Z found zero stored recurrence documents; this is not a production usage count. Separate Bulk JSON/service/UI RED cases are prepared and excluded from this count-limit commit. Full release acceptance remains incomplete; production/growth metrics remain unknown, with no outreach, push, CI, production operation or real provider send.
+
 ## Continuation: Repeat cron format compatibility — 2026-12-02 IST
 
 Quick Send overlap is locally committed in `c0f8adb`; no push. Isolated recurrence RED rejected all seven existing dashboard five-field cron presets, while existing six-field seconds and descriptor controls passed. The parser now accepts optional seconds: standard five-field presets use zero seconds, and prior six-field expressions/descriptors retain their exact next-run behavior. All notification-domain short tests passed (package0.271s); explicit second15, hourly and every-hour expected timestamps pass. Independent review checked the installed cron implementation and found no Important compatibility finding. Evidence: `recurrence-cron-red.log/result` and `recurrence-cron-full-green.log/result/artifact` in the MSG91 workspace.

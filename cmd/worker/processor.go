@@ -1608,6 +1608,11 @@ func (p *NotificationProcessor) metricsUpdater(ctx context.Context) {
 
 // handleRecurrence schedules the next instance of a recurring notification
 func (p *NotificationProcessor) handleRecurrence(ctx context.Context, notif *notification.Notification) {
+	// CurrentCount is the zero-based occurrence index. The initial delivery
+	// already consumes one of Count's maximum total occurrences.
+	if notif.Recurrence.Count > 0 && notif.Recurrence.CurrentCount >= notif.Recurrence.Count-1 {
+		return
+	}
 	if err := channelconnection.CheckStoredAdmission(notif); err != nil {
 		p.logger.Warn("Recurring messaging requires reconciliation", zap.Error(err))
 		return
