@@ -371,6 +371,29 @@ Content-Type: application/json
 
 Template creation returns HTTP 201 with the template object directly; retain its `id` (not `data.id`). Existing templates can be reused; do not recreate one for every recipient.
 
+#### Template editing and preview: local verification, 2026-12-01
+
+The local owner walkthrough verified source editing with both `{{.customer_name}}` and legacy `{{invoice_number}}` placeholders. `PUT /v1/templates/{id}` edits the current template in place. Retain its ID and existing declared variables/metadata when editing; use the explicit version endpoint when you need a new snapshot. The dashboard's Save Version and History controls use `POST` and `GET /v1/templates/{app_id}/{name}/versions`; the new version has its own ID. Version restore and later edits to historical versions were not exercised in this batch.
+
+For a rendered preview, use the same application credential as creation:
+
+```http
+POST /v1/templates/YOUR_TEMPLATE_ID/render
+Authorization: Bearer ${FRN_API_KEY}
+Content-Type: application/json
+
+{
+  "data": {"customer_name": "Local Customer", "invoice_number": "LOCAL-001"},
+  "editable": false
+}
+```
+
+The response includes `rendered_body`. This is template markup, not permission for an API consumer to execute its scripts. The dashboard sanitizes its display copy; email preview remains in a sandbox. Preview sizing changes only the display viewport. Save Defaults updates `metadata.sample_data`; it does not change the literal HTML placeholders. Preserve other metadata keys when making this update.
+
+`GET /v1/templates?limit=20&offset=0&search=invoice&channel=email` returns a direct object with `templates`, `total`, `limit` and `offset`. The existing list limit is at most 100. Library browsing uses `GET /v1/templates/library`; importing uses `POST /v1/templates/library/{name}/clone` with an empty JSON object. Default-scope Library import and save/reload were verified locally. Template creation/import retries, concurrency and unknown outcomes are not certified idempotent by this walkthrough; after a timeout, read back before submitting again.
+
+Dashboard requests retain the account JWT in `Authorization` and send a non-secret `dashboard:{app_id}:{environment_id}` reference in `X-API-Key` for a selected environment. That reference alone returned 401. SDKs continue using their application/environment API credential, not a dashboard reference. The local campaign found unresolved environment failures: a development credential could read a known default template ID; Library import collided with a name in another environment; and a legacy workflow index omitted a stored UUID-scoped draft from its list. These flows are not accepted as isolated; see the campaign results for exact evidence. The source/sizing fixes do not resolve those backend failures.
+
 Send using the saved subscriber and template IDs:
 
 ```http

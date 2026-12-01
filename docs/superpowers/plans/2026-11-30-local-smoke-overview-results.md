@@ -96,3 +96,97 @@ The subscriber editor was inspected in light/dark themes at measured CSS widths 
 Screenshots and private verification outputs remain under `output/smoke-overview/` and the existing ignored local test folder. The inbuilt browser was used throughout; theme and viewport were restored. Protected application hashes, financial fixtures (including the INR90 refund and INR100 credit) and three original templates passed the final preservation checks. The large template fixture contains 87 stored version documents: all 85 seeded IDs remain present, plus its pre-existing v2/v3 records; the first template's v1/v2/v3 history is intact. An initial assertion of 85 physical documents was corrected after inspecting those version records. Production usage/growth metrics remain unknown, and synthetic records are excluded.
 
 Continue the approved tab order for detailed coverage. Carry the download-artifact gap and permanent-delete case forward explicitly. The Notifications dependency passed its main email journey; its full button/role/device audit remains separate. Visible follow-ups include unnamed quick-send selectors, the webhook-oriented rich-content presentation while composing email, and the distinction between an accepted/queued toast and completed delivery. These observations have not been silently counted as repaired features.
+
+## Recovery checkpoint: Templates and Library, 2026-12-01
+
+Resumed on `codex/business-billing-end-to-end` from `1d6b6a3` with the existing email preview changes and their tests in the working tree.
+
+- Passed 17 focused Node tests for preview safety, variable editing, responsive preview sizing, and Template Library behavior.
+- Passed 22 additional Node regressions covering template source compatibility, application query caching, CSV import, account billing navigation, subscription controls, WhatsApp navigation, and the documentation verifier.
+- The production UI build passed. Vite still warns about large client chunks.
+- The mock-data Playwright setup timed out before running any browser cases. A retry serving prebuilt output reached Vite startup, but the test harness still timed out. A separate local HTTP probe could not reach the prebuilt preview.
+- The Go template and orchestrator packages passed short tests. The broader handler, service, and provider run failed, with repeated Windows socket access-denied errors when tests connected to their local fixtures. Rerun that batch in a session that permits test sockets before classifying the remaining failures.
+- Live application acceptance is blocked in this session. The inbuilt browser connection failed, the usual local UI and API ports were unreachable, and Docker Desktop denied access to its engine pipe. The other development chat's crash reason could not be read.
+
+Resume with the inbuilt-browser walkthrough of Templates and Template Library, including editable variables, desktop/tablet/mobile previews, and save/reload on a disposable template. Continue with Providers and Environments as a separate batch. Keep the existing local changes and verify the template fix before committing it.
+
+## Live continuation: Templates and Library, 2026-12-01
+
+The inbuilt browser is available. The owned Compose stack remains running at ports 18761/18762; no containers or volumes were reset. Restricted-shell Docker inventory failed with engine-pipe permission denied, but an authorized unsandboxed read succeeded. The current workspace production UI build (newer than the preview source) was served at `http://127.0.0.1:3002`, proxying `/v1` only to that owned stack. The first dev-server navigation on port 3000 timed out and remained blank; this is a recorded cold-start failure, not an accepted performance result. The built UI signed in successfully after a delay. Health samples: owned proxy 200/551ms, built proxy 200/89ms; these are single samples, not percentiles.
+
+### Templates and Template Library
+
+- **PASS, synthetic owner:** created `template_live_review_20261201` through the UI in the owned Overview Smoke Review application. Its initial ID is `3ba316bf-c276-4220-8757-f3e80b893071`. Both `{{.customer_name}}` and legacy `{{invoice_number}}` were detected. Edited source and subject, saved once, reloaded, and read back the exact table/style/placeholders and changed heading.
+- **PASS:** changed variables through the form and re-rendered. Native browser input into the sandboxed inline variable changed Customer Name to `Ada Local`; the form reflected it. Save Defaults followed by full reload rendered `Ada Local` and `LOCAL-001`. Initial Playwright iframe fill/press attempts failed with clipboard-target/deadline errors; native input succeeded, so those attempts are tooling limitations, not a remaining failed application edit.
+- **PASS:** Desktop/Tablet/Mobile controls selected iframe widths 1024/768/390. Editable email remains `sandbox="allow-scripts"`; Library email remains `sandbox=""` with no script. Library welcome preview, search, SMS channel filtering, combined-filter empty state, and importing `welcome_email` into the owned application succeeded. The imported row appeared once and returned to Templates.
+- **PASS:** Save Version created v2 (`a21ccc6c-00b7-40a7-b00d-58e7154449de`); History showed v1/v2; Compare correctly reported no content differences for that snapshot. This does not certify restore/delete or immutable-history behavior after later edits.
+- **PASS:** controlled existing SMS safety fixture rendered without its `onerror` handler, body probe or execution marker. No delivery was sent in this batch. Display sanitization does not rewrite stored template HTML.
+- **PASS, limited responsive inspection:** real screenshots of editable preview at measured CSS widths 390/768/1440 and Library at 390; no document-wide horizontal overflow. The browser's existing zoom required adjusting requested viewport sizes to obtain those measured CSS widths. Light/dark editable preview was inspected, then theme and viewport restored. Full contrast/keyboard/zoom/reduced-motion/device coverage and the complete breakpoint sweep remain **NOT TESTED**.
+- **PASS:** 20 focused Node tests covering security, preview viewport, Library, template collection and editor compatibility. Isolated tests against the pre-fix HEAD components reproduce three failures: executable SMS/WhatsApp handlers and email template script execution. Current components pass. Independent read-only security review found no important defect; no dependency vulnerability audit was performed.
+
+### Providers
+
+**PASS, limited smoke:** honest empty state, provider type selection, generic form, missing-required-field and malformed-URL native validation. No paid provider call or external webhook delivery. **FAIL:** visible provider labels are not associated with name/URL/headers/signature inputs; browser and DOM inspection confirm unnamed controls. Registration persistence, credential masking, JSON validation, other provider kinds, roles and responsive coverage remain unverified.
+
+### Environments
+
+**PASS:** created a development environment only on the owned synthetic application (`4695d378-9660-4e5c-976f-a06f5da9d14f`); the one-time key dialog appeared, and reload retained the row with the key hidden. **FAIL:** selecting development updates the URL and shows a success toast, but Templates still lists the four default-environment templates, including after full reload. Source inspection shows ordinary panels still receive the default application reference; the selected environment reference is used only for messaging panels. No template mutation was attempted while this incorrect environment scope was selected. Isolation, promotion, role enforcement and dependent writes are not accepted yet.
+
+### Protection and inventory
+
+Before mutations, captured all existing owned-cluster application/template/subscription/invoice/payment documents in the ignored campaign workspace (11/122/20/51/71 records). The next checkpoint records the final comparison and additional synthetic fixtures. Production registrations, activity, paying users and revenue remain unknown/unverified; local synthetic fixtures are excluded. No outreach/distribution action occurred, per this local-only plan.
+
+## Local repairs and remaining-plan checkpoint, 2026-12-01
+
+### Verified local commits
+
+- `e2c4a46`: preview display sanitization and current-frame/declared-string variable message validation. Includes the previously uncommitted preview fix, its dependency lock and regressions. The browser exercised both form and inline editing, defaults/source save/reload, preview widths, Library import and a controlled unsafe SMS preview. An isolated pre-fix rendering run reproduced executable markup before the repair.
+- `a5f6276`: associate all five provider forms' visible labels with their controls. Five actual-render regressions failed before the fix and passed afterward. The rebuilt browser generic form resolved one control each for Provider Name, Webhook URL, Custom Headers and Signature Version.
+- `8cd6d66`: explain malformed/wrong-shaped header JSON instead of silently returning. Generic/Custom forms reject malformed JSON, arrays, null and non-string values; empty and string-valued objects remain accepted. Twelve rendering cases cover invalid semantics, associated alert and disabled submission. In the rebuilt browser, `{invalid` showed the associated error and disabled Register; valid string headers restored submission.
+- `4bccb9f`: retain the selected dashboard environment across eight key-bound resource panels, template caches, Library navigation and workflow editor routes. Sixteen actual page-binding cases include selected/default routes, plus cache/Library cases and four workflow route/context/security cases. The original selected-scope cases and workflow route/editor cases failed before their repairs. Backend authentication remains authoritative; raw API credentials never enter workflow URLs. Independent focused review caught the workflow navigation gap before this commit; the follow-up regression and browser route/save/readback use the selected environment reference.
+
+The final combined UI regression run passed **62/62** tests; another **14/14** account-billing/subscription/WhatsApp/documentation checks passed. The final `npm run build` passed (Vite 47.15s), retaining the existing large index/Prism chunk warnings. No new Go source was changed or broader Go pass claimed. Earlier socket-restricted Go failures remain unresolved evidence from the previous recovery checkpoint.
+
+### Providers
+
+Registered only `local-provider-review-20261201` on the synthetic smoke app, with `https://freerangenotify-local-review.invalid/webhook` and a synthetic header. The one-time signing key dialog appeared; close/reload retained the row and hid the key. Provider filters/actions loaded. No Send Test, key rotation, provider deletion, external delivery or paid provider call was performed. Other provider kinds have label regressions but no full live registration/delivery coverage.
+
+### Environments and workflow dependency
+
+After the UI repair, the rebuilt browser showed **0** development templates instead of the four default templates, and retained the environment through Browse Library. The active environment is matched by ID rather than a hidden key. A draft workflow was created through New Workflow with one delay step, using the selected reference; its edit/Back routes retained scope. The stored document is `b0db5411-5c0c-4412-93af-79c749db27b6`, `environment_id=4695d378-9660-4e5c-976f-a06f5da9d14f`, `status=draft`. It was never activated or triggered.
+
+The following are **FAIL**, not passes or fixes:
+
+1. **Template ID isolation:** `GET /v1/templates/a21ccc6c-00b7-40a7-b00d-58e7154449de` returned **200** with both the development dashboard reference plus owner JWT and the newly created development SDK key without JWT. That disposable template belongs to default scope. Reading by known ID therefore crosses the selected environment. Missing JWT with only a dashboard reference correctly returned **401**. No cross-environment mutation was attempted.
+2. **Library environment import:** importing `welcome_email` in development failed with `template with name 'welcome_email' already exists for this app and locale`, although development listing was empty and default had that name. Source inspection additionally finds that CloneFromLibrary does not set CreateRequest.EnvironmentID. A successful clone's destination under nondefault scope was not tested. The backend name check is app/locale-wide. This is not fixed by preserving the UI reference.
+3. **Legacy workflow list compatibility:** creation persisted the correct environment, but `GET /v1/workflows?limit=100` with the matching development reference returned **200**, `data:null,total:0`. A full browser reload still showed No workflows yet, disproving an initial cache-only hypothesis. The owned `workflows` index maps `environment_id` as analyzed `text` with `.keyword`; ListWorkflows uses a term on `environment_id` with a full UUID. This is a confirmed incompatibility with the existing local schema. No mapping rewrite, reindex, data reset or speculative cache repair was performed.
+
+Promotion, cross-environment mutations, resource consumption through notifications and end-to-end workflow execution remain **BLOCKED by these failed isolation/compatibility checks**. Corrected UI reference wiring is locally committed; complete environment isolation is not accepted. Role variants, key revocation and default-environment UX still need coverage.
+
+### Notifications and Files
+
+Notifications All/Scheduled filtering, the Scheduled empty state and the previously delivered synthetic email's detail loaded. The detail retained the correct subscriber/template IDs and Sent status. No resend, snooze, archive, mark-read mutation or new delivery was performed. Earlier one-message Mailpit evidence remains separate from this read-only check.
+
+**FAIL:** Files shows `Failed to load files: internal error`; Refresh does not resolve it. Direct `GET /v1/files?limit=20` returned **500** with `FIBER_ERROR / internal error`. The table's concurrent No files uploaded yet text is not proof of an empty store. Upload, content preview, signed download, expiry and cross-app file access remain **BLOCKED/NOT TESTED**; no file was uploaded or deleted.
+
+### Topics, Schedules, Digest Rules and Team
+
+- **PASS, limited synthetic journey:** created `Local topic review 20261201` / key `local-topic-review-20261201` with no on-subscribe workflow. Added the existing owned `ui-subscriber-review@example.test` subscriber. Count became one; full reload retained the topic and count. This does not certify idempotent subscribe/unsubscribe, triggering, cross-app IDs or topic deletion.
+- **PASS, form smoke:** Schedules showed its timezone/default cron guidance and rejected an empty submission with `Name, Workflow, and Cron are required`. Digest Rules rejected an empty submission with `Name, Digest Key, and Template are required`. Both were cancelled. No schedule/rule was created; boundaries, DST, retry, cancellation and output delivery remain unverified.
+- **PASS, read-only owner smoke:** Team empty state and invitation panel loaded, with admin/editor/viewer choices and viewer selected. Closed without sending an invitation. Real member sessions, denied direct mutations, invitation acceptance and revocation remain unverified. Several workflow/topic/schedule/digest/team controls still lack programmatic labels; this broader accessibility inventory is incomplete.
+
+### Import, Settings and Integration
+
+Import loaded three other owned source applications. Selecting Zero Tax Review exposed six resource categories and an honest Active Links empty state; nothing was linked. This is the cross-application resource-link screen, distinct from subscriber CSV import. Prior CSV coverage and download-artifact gap remain unchanged. Settings loaded the saved core values and global email routing; Twilio Auth Token is a password input and empty in this fixture. Integration kept the application key hidden. No settings/credential save, reveal, rotation or application deletion was performed. Complete validation, roles, retries and save/reload remain unverified in these tabs.
+
+### Business billing and Account Billing & Licensing
+
+Read-only navigation revisited all nine business billing destinations, including Advanced Sales/Operations/Insights. Overview finished loading; invoices/payments/messages and advanced tools showed their expected synthetic empty/data states. Raw `arr paisa`/`mrr paisa` presentation remains a queued usability issue. Account Billing & Licensing remained a single separate account entry; its application filter updated `app_id` in the URL and explained the shared plan/wallet. Usage correctly reported inactive metering. Trial credits and zero values shown in this synthetic account are not production usage or revenue measurements. No invoice, payment, refund, credit, plan, connector or account credential was changed. The full financial/role/legacy/idempotency matrix is still not rerun by this navigation smoke.
+
+### Preservation, inventory and continuation
+
+The first strict preservation check detected the intentional provider addition in the owned synthetic application's `settings.custom_providers` and `updated_at`. Inspection found no other changed paths. After verifying exactly one provider with the intended synthetic name and `.invalid` URL, the comparison allowed only that addition/timestamp and passed strict comparisons for every other original application field and every original template/subscription/invoice/payment. Final counts were 11 applications, 125 template version documents, 20 subscriptions, 51 invoices and 71 payments. No original record was deleted. Additional new fixtures are one development environment, one draft workflow and one topic/membership. Subscriber fields were not snapshotted in this continuation, so this is not a fresh full subscriber-preservation claim.
+
+Current inventory is **incomplete**: four scoped UI fixes are locally tested and committed; four unresolved confirmed failure groups are template ID isolation, environment Library import, legacy workflow environment listing and Files 500. Deployment/production verification is unperformed. Operational follow-up includes resolving the existing environment field mapping compatibility without losing historical records. Missing capabilities are not inferred from these untested cases.
+
+Next priority is backend environment authorization and compatibility, with failing handler/repository tests, a local API rebuild and repeated known-ID/read/write denial checks on disposable fixtures. Then repair Files and resume its upload/download checks, revisit 85+ template pagination with the correct fixture owner session, test template delivery/restore/delete and continue the deeper role/device/performance/financial journeys. Existing 85 seeded template IDs and version records are included in the strict preserved baseline, but their large-list UI journey was not rerun under this owner account. Keep all unrelated backend/config/manual-guide/binary/output changes. No push, PR, GitHub Actions or production work occurred. Production registrations/activity/payers/revenue remain unknown, and distribution remains unchanged under this local-only plan.
