@@ -12,6 +12,7 @@ import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { useAppNav } from '../contexts/AppNavContext';
 import { expireApiQueryCache } from '../hooks/use-api-query';
 import { EmailPreviewViewport } from '../components/templates/EmailPreviewViewport';
+import { sanitizeInlinePreview } from '../lib/templatePreviewSecurity';
 import { toast } from 'sonner';
 import { ArrowLeft, Camera, Loader2, Mail, Mic, MoreVertical, Paperclip, Phone, Smile, Video, Bell, MessageSquare, Globe, Radio, Webhook } from 'lucide-react';
 
@@ -134,7 +135,7 @@ function WhatsAppMobilePreview({
                         {hasHtml ? (
                             <div
                                 className="[&_a]:text-emerald-600 [&_a]:underline [&_p]:my-0 [&_strong]:font-semibold"
-                                dangerouslySetInnerHTML={{ __html: bubbleHtml }}
+                                dangerouslySetInnerHTML={{ __html: sanitizeInlinePreview(bubbleHtml) }}
                             />
                         ) : (
                             <p className="whitespace-pre-wrap">{bubbleHtml || 'No WhatsApp content rendered.'}</p>

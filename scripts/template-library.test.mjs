@@ -3,24 +3,26 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
+import { loadUI } from './ui-render-helper.mjs';
 const require = createRequire(new URL('../ui/package.json', import.meta.url));
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const ts = require('typescript');
 const presentation = tag => ({ children, variant, size, ...props }) => React.createElement(tag, props, children);
 const load = () => {
-  const source = readFileSync(new URL('../ui/src/pages/TemplateLibrary.tsx', import.meta.url), 'utf8') + '\nexport { TemplateLibraryCard };';
+  const source = readFileSync(new URL('../ui/src/pages/TemplateLibrary.tsx', import.meta.url), 'utf8') + '\nexport { TemplateLibraryCard, WhatsAppMobilePreview };';
   const result = {};
   const componentRequire = name => {
     if (name.endsWith('/ui/button')) return { Button: presentation('button') };
     if (name.endsWith('/ui/input')) return { Input: presentation('input') };
     if (name.endsWith('/templates/EmailPreviewViewport')) return {};
+    if (name.endsWith('/lib/templatePreviewSecurity')) return loadUI('lib/templatePreviewSecurity.ts', { dompurify: require('dompurify')(new (require('jsdom').JSDOM)('').window) });
     if (name.endsWith('/ui/card')) return { Card: presentation('section'), CardContent: presentation('div'), CardHeader: presentation('div'), CardTitle: presentation('h2') };
     if (name.endsWith('/ui/badge')) return { Badge: presentation('span') };
     if (name === '../services/api' || name === '../contexts/AppNavContext' || name === '../hooks/use-api-query' || name.endsWith('/ui/skeleton') || name.endsWith('/ui/slide-panel') || name.endsWith('/ui/tabs')) return {};
     return require(name);
   };
-  runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, { exports: result, require: componentRequire });
+  runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, { exports: result, require: componentRequire, localStorage: {getItem:()=>null} });
   return result;
 };
 
@@ -34,6 +36,15 @@ test('library collection rows never mount email bodies before a preview is reque
   assert.ok(!html.includes('PRIVATE_PREVIEW_BODY'), 'Source markup is only used by the selected preview');
   assert.match(html, />Preview<\/button>/);
   assert.match(html, />Import<\/button>/);
+});
+
+test('library WhatsApp preview keeps formatting without executable event handlers', () => {
+  const {JSDOM}=require('jsdom');
+  const html=renderToStaticMarkup(React.createElement(load().WhatsAppMobilePreview, {rendered:'<p><strong>Order ready</strong></p><img src="broken" onerror="alert(1)"><a href="javascript:alert(1)">Unsafe</a>'}));
+  const doc=new JSDOM(html).window.document;
+  assert.equal(doc.querySelector('[onerror]'),null);
+  assert.equal(doc.querySelector('a').getAttribute('href'),null);
+  assert.equal(doc.querySelector('p strong').textContent,'Order ready');
 });
 
 test('library rows keep variables metadata and disable imports while a copy is pending', () => {

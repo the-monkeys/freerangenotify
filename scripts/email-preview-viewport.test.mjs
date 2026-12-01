@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
+import { loadUI } from './ui-render-helper.mjs';
 const require = createRequire(new URL('../ui/package.json', import.meta.url));
 const ts = require('typescript');
 function reader() {
@@ -36,11 +37,8 @@ test('wide panels do not upscale mobile content and hidden panels stay finite', 
 test('library device previews preserve their stricter read-only iframe sandbox', () => {
   const React = require('react');
   const { renderToStaticMarkup } = require('react-dom/server');
-  const exported = {};
-  const source = readFileSync(new URL('../ui/src/components/templates/EmailPreviewViewport.tsx', import.meta.url), 'utf8');
-  runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, {
-    exports: exported, require: name => name === '../../lib/emailPreview' ? reader() : name === '../ui/button' ? { Button: ({ children, variant, size, ...props }) => React.createElement('button', props, children) } : require(name),
-  });
+  const purifier = require('dompurify')(new (require('jsdom').JSDOM)('').window);
+  const exported = loadUI('components/templates/EmailPreviewViewport.tsx', { dompurify: purifier });
   const html = renderToStaticMarkup(React.createElement(exported.EmailPreviewViewport, { html: '<p>Original email</p>', sandbox: '', title: 'Library preview' }));
   assert.match(html, /sandbox=""/);
   assert.ok(!html.includes('allow-scripts'), 'Library content cannot gain scripting privileges from the shared device preview');

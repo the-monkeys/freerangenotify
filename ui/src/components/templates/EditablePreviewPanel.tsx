@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { SlidePanel } from '../ui/slide-panel';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -7,6 +7,7 @@ import { Separator } from '../ui/separator';
 import { Camera, Mic, MoreVertical, Paperclip, Phone, Smile, Video } from 'lucide-react';
 import type { Template } from '../../types';
 import { EmailPreviewViewport } from './EmailPreviewViewport';
+import { sanitizeInlinePreview } from '../../lib/templatePreviewSecurity';
 
 interface EditablePreviewPanelProps {
     slidePreview: { templateId: string; templateName: string; channel: string } | null;
@@ -20,41 +21,6 @@ interface EditablePreviewPanelProps {
     onResetDefaults: (template: Template) => void;
     onVariableEdit: (templateId: string, variable: string, value: string) => void;
 }
-
-/** CSS injected into the preview iframe to style contenteditable variable spans. */
-const EDITABLE_STYLE = `<style>
-.frn-editable {
-    outline: none;
-    transition: outline 0.15s, background-color 0.15s;
-    cursor: text;
-    border-radius: 2px;
-    min-width: 1ch;
-    display: inline;
-}
-.frn-editable:hover {
-    outline: 2px dashed #3b82f6;
-    background-color: rgba(59, 130, 246, 0.05);
-}
-.frn-editable:focus {
-    outline: 2px solid #3b82f6;
-    background-color: rgba(59, 130, 246, 0.08);
-}
-</style>`;
-
-/** Script injected into the preview iframe to relay contenteditable changes back to the parent. */
-const EDITABLE_SCRIPT = `<script>
-document.addEventListener('DOMContentLoaded', function() {
-    document.querySelectorAll('[data-frn-var]').forEach(function(el) {
-        el.addEventListener('input', function() {
-            window.parent.postMessage({
-                type: 'frn-var-edit',
-                variable: el.getAttribute('data-frn-var'),
-                value: el.textContent || ''
-            }, '*');
-        });
-    });
-});
-<\/script>`;
 
 /**
  * Sorts template variables by the order they first appear in the template body.
@@ -79,30 +45,6 @@ function inferVariableType(name: string): 'image' | 'url' | 'text' {
     if (/image|img|logo|photo|avatar|thumbnail|banner|picture/.test(n)) return 'image';
     if (/url|link|href|src|uri|website/.test(n)) return 'url';
     return 'text';
-}
-
-/**
- * Injects editable CSS and communication script into the rendered HTML
- * so that contenteditable variable spans are styled and report changes.
- */
-function injectEditableSupport(html: string): string {
-    let result = html;
-
-    // Inject style into <head> or prepend
-    if (result.includes('</head>')) {
-        result = result.replace('</head>', EDITABLE_STYLE + '</head>');
-    } else {
-        result = EDITABLE_STYLE + result;
-    }
-
-    // Inject script before </body> or append
-    if (result.includes('</body>')) {
-        result = result.replace('</body>', EDITABLE_SCRIPT + '</body>');
-    } else {
-        result = result + EDITABLE_SCRIPT;
-    }
-
-    return result;
 }
 
 function extractWhatsAppBody(rendered: string): string {
@@ -176,7 +118,7 @@ const WhatsAppMobilePreview: React.FC<{ rendered: string; mediaUrl?: string }> =
                         {hasHtml ? (
                             <div
                                 className="[&_a]:text-emerald-600 [&_a]:underline [&_strong]:font-semibold [&_p]:my-0"
-                                dangerouslySetInnerHTML={{ __html: bubbleHtml }}
+                                dangerouslySetInnerHTML={{ __html: sanitizeInlinePreview(bubbleHtml) }}
                             />
                         ) : (
                             <p className="whitespace-pre-wrap">{bubbleHtml || 'No WhatsApp content rendered.'}</p>
@@ -243,26 +185,6 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
 
     const [showVariables, setShowVariables] = useState(false);
     const genericPreviewRef = useRef<HTMLDivElement>(null);
-
-    // Listen for inline-edit messages from the preview iframe.
-    const handleMessage = useCallback(
-        (e: MessageEvent) => {
-            if (
-                slidePreview &&
-                e.data?.type === 'frn-var-edit' &&
-                typeof e.data.variable === 'string'
-            ) {
-                onVariableEdit(slidePreview.templateId, e.data.variable, e.data.value ?? '');
-            }
-        },
-        [slidePreview?.templateId, onVariableEdit],
-    );
-
-    useEffect(() => {
-        if (!slidePreview) return;
-        window.addEventListener('message', handleMessage);
-        return () => window.removeEventListener('message', handleMessage);
-    }, [slidePreview, handleMessage]);
 
     // Attach input listeners on frn-editable spans in the generic (non-iframe) preview.
     useEffect(() => {
@@ -429,14 +351,15 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                         <div className="flex-1 min-h-0 min-w-0">
                             {currentPreview?.rendered ? (
                                 slidePreview.channel === 'email' ? (
-                                    <EmailPreviewViewport html={injectEditableSupport(currentPreview.rendered)} />
+                                    <EmailPreviewViewport html={currentPreview.rendered} variables={rawVariables}
+                                        onVariableEdit={(variable, value) => onVariableEdit(slidePreview.templateId, variable, value)} />
                                 ) : slidePreview.channel === 'whatsapp' ? (
                                     <WhatsAppMobilePreview rendered={currentPreview.rendered} mediaUrl={whatsappMediaUrl} />
                                 ) : (
                                     <div
                                         ref={genericPreviewRef}
                                         className="h-full p-4 overflow-y-auto text-sm text-foreground whitespace-pre-wrap [&_.frn-editable]:outline-none [&_.frn-editable]:transition-all [&_.frn-editable]:duration-150 [&_.frn-editable]:cursor-text [&_.frn-editable]:rounded-sm [&_.frn-editable]:min-w-[1ch] [&_.frn-editable:hover]:outline-dashed [&_.frn-editable:hover]:outline-2 [&_.frn-editable:hover]:outline-blue-500 [&_.frn-editable:hover]:bg-blue-500/5 [&_.frn-editable:focus]:outline-solid [&_.frn-editable:focus]:outline-2 [&_.frn-editable:focus]:outline-blue-500 [&_.frn-editable:focus]:bg-blue-500/[0.08]"
-                                        dangerouslySetInnerHTML={{ __html: currentPreview.rendered }}
+                                        dangerouslySetInnerHTML={{ __html: sanitizeInlinePreview(currentPreview.rendered) }}
                                     />
                                 )
                             ) : (
