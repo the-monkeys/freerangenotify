@@ -201,7 +201,11 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                             {!loading && filtered.length === 0 && (
                                 <TableRow>
                                     <TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-8">
-                                        No files uploaded yet. Click <strong>Upload file</strong> to add one.
+                                        {total > 0 ? (
+                                            search.trim() ? 'No files match your filter on this page.' : 'No files on this page.'
+                                        ) : (
+                                            <>No files uploaded yet. Click <strong>Upload file</strong> to add one.</>
+                                        )}
                                     </TableCell>
                                 </TableRow>
                             )}
