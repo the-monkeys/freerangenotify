@@ -33,9 +33,24 @@ const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
 	loading = false,
 	onConfirm,
 }) => {
+	const openerRef = React.useRef<HTMLElement | null>(null);
+	const handleOpenAutoFocus = () => {
+		const active = document.activeElement;
+		openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+	};
+	const handleCloseAutoFocus = (event: Event) => {
+		const opener = openerRef.current;
+		openerRef.current = null;
+		if (opener?.isConnected) {
+			event.preventDefault();
+			opener.focus();
+		}
+	};
+
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-md rounded-md border border-border/70 p-5 shadow-lg" showCloseButton={false}>
+			<DialogContent className="sm:max-w-md rounded-md border border-border/70 p-5 shadow-lg" showCloseButton={false}
+				onOpenAutoFocus={handleOpenAutoFocus} onCloseAutoFocus={handleCloseAutoFocus}>
 				<DialogHeader className="gap-1.5">
 					<DialogTitle className="text-[15px] font-semibold tracking-tight">{title}</DialogTitle>
 					<DialogDescription className="text-sm leading-5 text-muted-foreground/90">{description}</DialogDescription>
@@ -47,7 +62,7 @@ const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
 					<Button
 						type="button"
 						variant="outline"
-						className="rounded-md"
+						className="min-h-11 rounded-md"
 						onClick={() => onOpenChange(false)}
 						disabled={loading}
 					>
@@ -56,7 +71,7 @@ const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
 					<Button
 						type="button"
 						variant={confirmVariant === 'destructive' ? 'destructive' : 'default'}
-						className="rounded-md"
+						className="min-h-11 rounded-md"
 						onClick={onConfirm}
 						disabled={loading}
 					>
