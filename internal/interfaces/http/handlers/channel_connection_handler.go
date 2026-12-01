@@ -238,6 +238,9 @@ func (h *ChannelConnectionHandler) Validate(c *fiber.Ctx) error {
 	if row.Revision != *body.Revision {
 		return connectionHTTPError(channelconnection.ErrConflict)
 	}
+	if channelconnection.IsRetiredProvider(row.Provider) {
+		return pkgerrors.BadRequest(channelconnection.ErrProviderRetired.Error())
+	}
 	if row.Readiness == "disconnected" {
 		return pkgerrors.BadRequest("Connection disconnected")
 	}
