@@ -108,7 +108,8 @@ func (h *QuickSendHandler) Send(c *fiber.Ctx) error {
 		}
 
 		// Typed AppError (e.g. NotFound from user resolution)
-		if appErr, ok := err.(*pkgerrors.AppError); ok {
+		var appErr *pkgerrors.AppError
+		if errors.As(err, &appErr) {
 			return c.Status(appErr.GetHTTPStatus()).JSON(fiber.Map{
 				"success": false,
 				"error": fiber.Map{

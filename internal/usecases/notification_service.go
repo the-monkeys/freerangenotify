@@ -293,8 +293,12 @@ func (s *NotificationService) Send(ctx context.Context, req notification.SendReq
 			if errors.IsNotFound(err) {
 				return nil, errors.NotFound("user", req.UserID)
 			}
-			s.logger.Error("Failed to get user", zap.String("user_id", req.UserID), zap.Error(err))
-			return nil, fmt.Errorf("user not found: %w", err)
+			lookupFailure := recipientLookupFailure(err)
+			s.logger.Error("Failed to get user", zap.String("user_id", req.UserID), zap.Error(lookupFailure))
+			return nil, lookupFailure
+		}
+		if u == nil || u.AppID != req.AppID {
+			return nil, errors.NotFound("user", req.UserID)
 		}
 
 		// Channel-specific contact validation (skip instead of error)
@@ -1215,31 +1219,55 @@ func (s *NotificationService) FlushQueued(ctx context.Context, userID string) er
 	return nil
 }
 
+// Recipient lookup failures stay retryable while repository details remain private.
+func recipientLookupFailure(err error) error {
+	if err != nil && !errors.IsNotFound(err) {
+		return errors.Internal("Recipient lookup unavailable", nil)
+	}
+	return nil
+}
+
 // resolveUserID converts an email, external user_id, or internal UUID to an internal user ID.
-// Priority: UUID (passthrough) → email lookup → external_id lookup → user_id lookup (ES document ID).
+// Priority: owned UUID → email lookup → external_id lookup → user_id lookup (ES document ID).
 func (s *NotificationService) resolveUserID(ctx context.Context, appID, identifier string) (string, error) {
-	// If it parses as a UUID, use directly
+	// UUID syntax never establishes application ownership.
 	if _, err := uuid.Parse(identifier); err == nil {
-		return identifier, nil
+		u, err := s.userRepo.GetByID(ctx, identifier)
+		if failure := recipientLookupFailure(err); failure != nil {
+			return "", failure
+		}
+		if err == nil && u != nil && u.AppID == appID {
+			return u.UserID, nil
+		}
+		return "", errors.NotFound("user", identifier)
 	}
 
 	// Try email lookup
 	if strings.Contains(identifier, "@") {
 		u, err := s.userRepo.GetByEmail(ctx, appID, identifier)
-		if err == nil {
+		if failure := recipientLookupFailure(err); failure != nil {
+			return "", failure
+		}
+		if err == nil && u != nil && u.AppID == appID {
 			return u.UserID, nil
 		}
 	}
 
 	// Try external_id lookup
 	u, err := s.userRepo.GetByExternalID(ctx, appID, identifier)
-	if err == nil {
+	if failure := recipientLookupFailure(err); failure != nil {
+		return "", failure
+	}
+	if err == nil && u != nil && u.AppID == appID {
 		return u.UserID, nil
 	}
 
 	// Try direct lookup by user_id (external identifier stored as ES document ID)
 	u, err = s.userRepo.GetByID(ctx, identifier)
-	if err == nil && u.AppID == appID {
+	if failure := recipientLookupFailure(err); failure != nil {
+		return "", failure
+	}
+	if err == nil && u != nil && u.AppID == appID {
 		return u.UserID, nil
 	}
 

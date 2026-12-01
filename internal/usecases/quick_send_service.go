@@ -11,6 +11,7 @@ import (
 	templateDomain "github.com/the-monkeys/freerangenotify/internal/domain/template"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/interfaces/http/dto"
+	pkgerrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 	"go.uber.org/zap"
 )
 
@@ -175,8 +176,12 @@ func (s *QuickSendService) Send(ctx context.Context, appID string, req *dto.Quic
 func (s *QuickSendService) resolveRecipient(ctx context.Context, appID, to string) (string, error) {
 	// Check if it's a UUID (existing internal ID)
 	if _, err := uuid.Parse(to); err == nil {
-		if _, err := s.userRepo.GetByID(ctx, to); err == nil {
-			return to, nil
+		existing, err := s.userRepo.GetByID(ctx, to)
+		if failure := recipientLookupFailure(err); failure != nil {
+			return "", failure
+		}
+		if err == nil && existing != nil && existing.AppID == appID {
+			return existing.UserID, nil
 		}
 	}
 
@@ -185,7 +190,10 @@ func (s *QuickSendService) resolveRecipient(ctx context.Context, appID, to strin
 	if emailRegex.MatchString(to) {
 		// Try to find existing user by email
 		existing, err := s.userRepo.GetByEmail(ctx, appID, to)
-		if err == nil && existing != nil {
+		if failure := recipientLookupFailure(err); failure != nil {
+			return "", failure
+		}
+		if err == nil && existing != nil && existing.AppID == appID {
 			return existing.UserID, nil
 		}
 
@@ -214,17 +222,24 @@ func (s *QuickSendService) resolveRecipient(ctx context.Context, appID, to strin
 
 	// Try external_id lookup
 	existing, err := s.userRepo.GetByExternalID(ctx, appID, to)
+	if failure := recipientLookupFailure(err); failure != nil {
+		return "", failure
+	}
 	if err == nil && existing != nil && existing.AppID == appID {
 		return existing.UserID, nil
 	}
 
 	// Try direct lookup by user_id (external identifier stored as ES document ID)
 	existing, err = s.userRepo.GetByID(ctx, to)
+	if failure := recipientLookupFailure(err); failure != nil {
+		return "", failure
+	}
 	if err == nil && existing != nil && existing.AppID == appID {
 		return existing.UserID, nil
 	}
 
-	return "", fmt.Errorf("recipient %q not found; use an email address (auto-creates user), user_id, external_id, or internal UUID", to)
+	return "", pkgerrors.NotFound("user", to).
+		WithMetadata("hint", "use an email address, user_id, external_id, or internal UUID belonging to this application")
 }
 
 // resolveTemplate resolves a template reference by name or UUID.
