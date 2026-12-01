@@ -82,6 +82,38 @@ type createTokenRequest struct {
 	UserID string `json:"user_id" validate:"required"` // external_id or internal UUID
 }
 
+// resolveSSESubscriber verifies the canonical recipient before granting access.
+// A UUID is an identifier, never proof that the caller owns that recipient.
+func (h *SSEHandler) resolveSSESubscriber(ctx context.Context, appID, identifier string) (*user.User, *errors.AppError) {
+	if h.userRepo == nil {
+		return nil, errors.NewUnavailableError("subscriber lookup")
+	}
+	var recipient *user.User
+	var lookupErr error
+	_, parseErr := uuid.Parse(identifier)
+	if parseErr == nil {
+		recipient, lookupErr = h.userRepo.GetByID(ctx, identifier)
+	} else {
+		recipient, lookupErr = h.userRepo.GetByExternalID(ctx, appID, identifier)
+	}
+	if lookupErr != nil {
+		if appErr, typed := errors.AsAppError(lookupErr); typed && appErr.Category == errors.CategoryNotFound {
+			return nil, errors.NotFound("subscriber", identifier)
+		}
+		return nil, errors.NewUnavailableError("subscriber lookup")
+	}
+	if recipient == nil || recipient.UserID == "" {
+		return nil, errors.NewUnavailableError("subscriber lookup")
+	}
+	if recipient.AppID != appID {
+		return nil, errors.NotFound("subscriber", identifier)
+	}
+	if parseErr == nil && recipient.UserID != identifier {
+		return nil, errors.NewUnavailableError("subscriber lookup")
+	}
+	return recipient, nil
+}
+
 // CreateToken issues a short-lived, user-scoped SSE token.
 // The caller authenticates with the application API key (Authorization header),
 // so the API key never needs to reach the browser.
@@ -125,20 +157,11 @@ func (h *SSEHandler) CreateToken(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "application not authenticated"})
 	}
 
-	// ── Resolve external_id → internal UUID ──
-	userID := req.UserID
-	if _, err := uuid.Parse(userID); err != nil && h.userRepo != nil {
-		u, lookupErr := h.userRepo.GetByExternalID(c.Context(), appID, userID)
-		if lookupErr != nil {
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-				"error": fmt.Sprintf("user with external_id %q not found in this application", userID),
-			})
-		}
-		h.logger.Info("SSE token: resolved external_id to internal user_id",
-			zap.String("external_id", userID),
-			zap.String("user_id", u.UserID))
-		userID = u.UserID
+	recipient, scopeErr := h.resolveSSESubscriber(c.Context(), appID, req.UserID)
+	if scopeErr != nil {
+		return c.Status(scopeErr.GetHTTPStatus()).JSON(fiber.Map{"error": scopeErr.Message})
 	}
+	userID := recipient.UserID
 
 	// ── Generate cryptographically random token ──
 	rawBytes := make([]byte, 32)
@@ -187,6 +210,7 @@ func (h *SSEHandler) CreateToken(c *fiber.Ctx) error {
 // Legacy flow (still supported for backward compatibility):
 //
 //	GET /v1/sse?user_id=user002&token=frn_xxx
+//
 // @Summary Connect
 // @Description Connect with a short-lived sse_token issued by POST /v1/sse/tokens. Named notification events; reconnect with a fresh token after expiry.
 // @Tags SSE
