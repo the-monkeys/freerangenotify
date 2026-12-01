@@ -34,6 +34,14 @@ Expected result: the basic authenticated journey works without data changes; una
 
 ## 2. Tab order and dependent journeys
 
+### Release priority override — user direction, 2026-12-01
+
+This order supersedes the execution order of the numbered inventory below: **Overview → Subscribers → Templates/Library → Notifications → Files → Digest Rules → Workflows → Schedules → Topics → Team → Providers → Import → Settings → Integration → Billing Setup → Account Billing & Licensing**. Billing Setup is a critical release area and needs the complete financial/customer journey, not just destination loading.
+
+For each release area, inventory and exercise every button, click path, link, validation/loading/error state and the plan's measured responsive sizes. A navigation smoke is not complete feature acceptance. Retain completed evidence; resume outstanding cases rather than repeating all checkpoints without cause. Make one local commit per verified fix on the existing branch. No push, CI, PR or production changes.
+
+Full Environments feature testing and repair is deferred to the next release at the user's explicit direction. The user separately authorized the annotated Add Environment selector sizing repair now. Keep known environment-isolation and legacy-schema failures open and recorded; the deferral does not turn them into passes or a production-readiness claim. Do not expand that small UI repair into more environment feature work during this release campaign.
+
 For each row below, inventory every visible control and state, then apply the security, accessibility, responsive and performance checks in sections3–5 before marking that tab verified. Dependencies may be prepared as fixtures first; exercise their real connected journey before completion.
 
 1. **Overview:** app identity/details, save/reload, selected-section marker, lazy panel loading, API-key secrecy, unsaved-change protection. Preserve retired organization assignments without restoring the removed UI.
