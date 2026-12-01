@@ -58,16 +58,18 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
 
     const existingNames = (environments || []).map(e => e.name);
     const availableNames = ENV_NAMES.filter(n => !existingNames.includes(n));
+    const selectedNewEnvName = availableNames.includes(newEnvName) ? newEnvName : availableNames[0];
 
     const handleCreate = async () => {
+        if (!selectedNewEnvName) return;
         setCreating(true);
         try {
-            const result = await environmentsAPI.create(appId, { name: newEnvName });
-            toast.success(`Environment "${newEnvName}" created`);
+            const result = await environmentsAPI.create(appId, { name: selectedNewEnvName });
+            toast.success(`Environment "${selectedNewEnvName}" created`);
             setCreateOpen(false);
             refetch();
             if (result?.api_key) {
-                setApiKeyDialog({ key: result.api_key, name: newEnvName });
+                setApiKeyDialog({ key: result.api_key, name: selectedNewEnvName });
             }
         } catch (err: any) {
             toast.error(extractErrorMessage(err, 'Failed to create environment'));
@@ -247,10 +249,10 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
             >
                 <div className="space-y-4 p-1">
                     <div className="space-y-1.5">
-                        <Label className="text-xs">Environment Name</Label>
-                        <Select value={newEnvName} onValueChange={v => setNewEnvName(v as EnvironmentName)}>
-                            <SelectTrigger>
-                                <SelectValue />
+                        <Label htmlFor="new-environment-name" className="text-xs">Environment Name</Label>
+                        <Select value={selectedNewEnvName || ''} onValueChange={v => setNewEnvName(v as EnvironmentName)}>
+                            <SelectTrigger id="new-environment-name" className="w-full min-h-11">
+                                <SelectValue placeholder="Select an environment" />
                             </SelectTrigger>
                             <SelectContent>
                                 {availableNames.map(n => (
@@ -259,7 +261,7 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                             </SelectContent>
                         </Select>
                     </div>
-                    <Button onClick={handleCreate} className="w-full" disabled={creating}>
+                    <Button onClick={handleCreate} className="w-full" disabled={creating || !selectedNewEnvName}>
                         {creating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                         Create Environment
                     </Button>
