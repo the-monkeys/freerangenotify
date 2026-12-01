@@ -1,5 +1,15 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
+## Continuation: queued recipient ownership and intentional pause — 2026-12-01
+
+The temporary six-container pause coordinated for another project's browser checks ended at17:01:11UTC. Read-only inspection at17:04:09.204Z confirmed the original API/worker image identities, mounts and environment hashes, API health, Mailpit destination, mock payments and disabled billing jobs. This pause is intentional, not an application regression. No container/volume/image/data deletion or production action occurred.
+
+Worker regression RED at16:46:01.278Z showed a foreign subscriber profile reaching simulated Sent and a nil-success profile lookup panicking. The worker now checks subscriber application ownership before digest, processing claims or history changes; foreign/nil profiles retain their queue item without delivery or notification mutation. Actual lookup errors retain the prior failure/retry path, and the preliminary lookup respects the OTP deadline. An additional RED at17:09:03.221Z reproduced a deferred inbox write for each foreign-recipient, nil-recipient and foreign-template quarantine. Those specific quarantine paths now suppress conversation repair; legitimate terminal/failed repair remains enabled. This is an isolated historical/privacy regression, not WhatsApp delivery acceptance.
+
+All worker short tests passed at17:16:14.995Z (package3.341s), including all new recipient/projection cases and existing inbox-repair controls. Real-ES inbox accounting, real-ES processing leases and the6000-recipient load case remain explicitly skipped; unchanged budget/OTP/phone races were not rerun. Independent narrow review found no remaining Important issue in the source diff. Evidence in the MSG91 workspace: `worker-recipient-ownership-red.log/result`, `worker-ownership-projection-red.log/result`, and `worker-ownership-full-green.log/result/artifact`. The first green attempt was prevented by sandbox access to Docker's build-cache lock, not a test failure; the isolated permitted rerun passed without changing runtime services.
+
+The earlier live Bulk double-click has not reproduced the UI defect: read-only checks at17:06:59.198Z found zero matching notifications/emails for `Bulk Double Submit RED` / `LOCAL-DOUBLE-20261201-01` and the same10 stored app notifications. It was not resubmitted. Source handler overlap regressions are being verified separately; browser acceptance remains open. Protection comparison at17:16:29.072Z retains the exact known original invoice reminder difference, every other original protected field unchanged and no additional delta since containment. The original baseline was not replaced. Full Notifications/release acceptance remains incomplete. Production registrations/activity/payers/revenue are unknown; localhost is excluded and no outreach occurred. No push, CI, production operation or paid provider send.
+
 ## Scope and environment
 
 Branch: `codex/business-billing-end-to-end`. Starting source: `4e087c1`. Local only: no push, PR, GitHub Actions, deployment, paid-provider delivery or production mutation.

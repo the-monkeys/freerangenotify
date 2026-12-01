@@ -358,8 +358,9 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 		logger.Warn("Messaging delivery requires reconciliation", zap.Error(err))
 		return
 	}
+	skipConversationRepair := false
 	defer func() {
-		if p.channelInbox == nil || notif.Channel != notification.ChannelWhatsApp {
+		if skipConversationRepair || p.channelInbox == nil || notif.Channel != notification.ChannelWhatsApp {
 			return
 		}
 		repairCtx, cancel := notificationAccountingContext(ctx)
@@ -435,8 +436,32 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 		}
 
 		if tmpl != nil && tmpl.AppID != notif.AppID {
+			skipConversationRepair = true
 			retainNotificationProcessingItem(ctx)
 			logger.Warn("Template ownership requires reconciliation", zap.String("template_id", notif.TemplateID))
+			return
+		}
+	}
+
+	// Establish subscriber ownership before digesting, claiming or changing
+	// delivery history. Keep actual lookup errors on the existing retry path.
+	var usr *user.User
+	var userLookupErr error
+	replyPhone, inboxReply := services.InboxReplyRecipient(notif)
+	if inboxReply {
+		usr = &user.User{UserID: notif.UserID, AppID: notif.AppID, Phone: replyPhone}
+	} else if notif.UserID != "" {
+		lookupCtx := ctx
+		var cancelLookup context.CancelFunc = func() {}
+		if deadline, ok := notificationDeliveryDeadline(notif); ok {
+			lookupCtx, cancelLookup = context.WithDeadline(ctx, deadline)
+		}
+		usr, userLookupErr = p.userRepo.GetByID(lookupCtx, notif.UserID)
+		cancelLookup()
+		if userLookupErr == nil && (usr == nil || usr.AppID != notif.AppID) {
+			skipConversationRepair = true
+			retainNotificationProcessingItem(ctx)
+			logger.Warn("Recipient ownership requires reconciliation", zap.String("user_id", notif.UserID))
 			return
 		}
 	}
@@ -517,17 +542,15 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 	}
 	p.publishActivity(ctx, notif.NotificationID, notif.AppID, string(notif.Channel), "processing")
 
-	// Get user details (only if UserID is present)
-	var usr *user.User
-	if phone, reply := services.InboxReplyRecipient(notif); reply {
-		usr = &user.User{UserID: notif.UserID, AppID: notif.AppID, Phone: phone}
+	// Apply preferences to the profile checked before processing side effects.
+	if inboxReply {
+		// Inbox replies already have their server-bound contact above.
 	} else if notif.UserID != "" {
-		usr, err = p.userRepo.GetByID(ctx, notif.UserID)
-		if err != nil {
-			logger.Error("Failed to get user", zap.Error(err))
-			span.RecordError(err)
+		if userLookupErr != nil {
+			logger.Error("Failed to get user", zap.Error(userLookupErr))
+			span.RecordError(userLookupErr)
 			span.SetStatus(codes.Error, "user_not_found")
-			p.handleFailure(ctx, notif, item, err, "user not found")
+			p.handleFailure(ctx, notif, item, userLookupErr, "user not found")
 			return
 		}
 
