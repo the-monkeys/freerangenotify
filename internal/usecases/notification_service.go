@@ -84,6 +84,7 @@ func (s *NotificationService) prepareMessaging(ctx context.Context, n *notificat
 			if err != nil {
 				return err
 			}
+			n.TemplateID = tmpl.ID
 		} else if n.Channel == notification.ChannelSMS {
 			tmpl = &template.Template{Subject: n.Content.Title, Body: n.Content.Body, Variables: extractVariables(n.Content.Body)}
 		}
