@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	stderrors "errors"
 	"strconv"
 	"time"
 
@@ -27,6 +28,9 @@ func (h *WorkflowHandler) SetWorkflowRepo(repo workflow.Repository) { h.wfRepo =
 
 // NewWorkflowHandler creates a new workflow handler.
 func NewWorkflowHandler(service workflow.Service, v *validator.Validator, logger *zap.Logger) *WorkflowHandler {
+	if logger == nil {
+		logger = zap.NewNop()
+	}
 	return &WorkflowHandler{service: service, validator: v, logger: logger}
 }
 
@@ -67,9 +71,7 @@ func (h *WorkflowHandler) Create(c *fiber.Ctx) error {
 
 	wf, err := h.service.Create(c.Context(), appID, &req)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
@@ -109,9 +111,7 @@ func (h *WorkflowHandler) List(c *fiber.Ctx) error {
 
 	workflows, total, err := h.service.List(c.Context(), appID, envID, linkedIDs, limit, offset)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -139,9 +139,7 @@ func (h *WorkflowHandler) Get(c *fiber.Ctx) error {
 
 	wf, err := h.service.Get(c.Context(), id, appID)
 	if err != nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -176,11 +174,16 @@ func (h *WorkflowHandler) Update(c *fiber.Ctx) error {
 		})
 	}
 
+	if err := h.validator.Validate(req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error":   "validation failed",
+			"details": err.Error(),
+		})
+	}
+
 	wf, err := h.service.Update(c.Context(), id, appID, &req)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -263,9 +266,7 @@ func (h *WorkflowHandler) Delete(c *fiber.Ctx) error {
 				"message": "Workflow is not associated with this application",
 			})
 		}
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -308,9 +309,7 @@ func (h *WorkflowHandler) Trigger(c *fiber.Ctx) error {
 	envID, _ := c.Locals("environment_id").(string)
 	exec, err := h.service.Trigger(channelconnection.WithEnvironment(c.Context(), envID), appID, &req)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.Status(fiber.StatusAccepted).JSON(fiber.Map{
@@ -353,10 +352,7 @@ func (h *WorkflowHandler) TriggerByTopic(c *fiber.Ctx) error {
 	envID, _ := c.Locals("environment_id").(string)
 	result, err := h.service.TriggerByTopic(channelconnection.WithEnvironment(c.Context(), envID), appID, &req)
 	if err != nil {
-		if appErr, ok := err.(*pkgerrors.AppError); ok {
-			return c.Status(appErr.GetHTTPStatus()).JSON(fiber.Map{"error": err.Error()})
-		}
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		return h.serviceError(c, err)
 	}
 
 	return c.Status(fiber.StatusAccepted).JSON(fiber.Map{
@@ -387,9 +383,7 @@ func (h *WorkflowHandler) ListExecutions(c *fiber.Ctx) error {
 
 	executions, total, err := h.service.ListExecutions(c.Context(), workflowID, appID, limit, offset)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -417,9 +411,7 @@ func (h *WorkflowHandler) GetExecution(c *fiber.Ctx) error {
 
 	exec, err := h.service.GetExecution(c.Context(), id, appID)
 	if err != nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -445,13 +437,29 @@ func (h *WorkflowHandler) CancelExecution(c *fiber.Ctx) error {
 	id := c.Params("id")
 
 	if err := h.service.CancelExecution(c.Context(), id, appID); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
 		"success": true,
 		"message": "execution cancelled",
 	})
+}
+
+// serviceError retains the Workflow API error:string envelope and typed status.
+// Unexpected service failures are logged privately rather than echoed to clients.
+func (h *WorkflowHandler) serviceError(c *fiber.Ctx, err error) error {
+	status := fiber.StatusInternalServerError
+	message := "internal server error"
+	var typed *pkgerrors.AppError
+	if stderrors.As(err, &typed) {
+		status = typed.GetHTTPStatus()
+		if status < fiber.StatusInternalServerError {
+			message = typed.Message
+		}
+	}
+	if status >= fiber.StatusInternalServerError {
+		h.logger.Error("Workflow service failed", zap.Error(err))
+	}
+	return c.Status(status).JSON(fiber.Map{"error": message})
 }
