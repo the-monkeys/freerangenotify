@@ -4,7 +4,7 @@ const {JSDOM}=createRequire(new URL('../ui/package.json',import.meta.url))('jsdo
 const provider={provider_id:'owned-provider',name:'Owned local destination',kind:'generic',channel:'webhook',webhook_url:'http://127.0.0.1:18080',active:true};
 function render(rows,filter,error=null){
  const hooks={...React,useState:initial=>React.useState(initial==='all'?filter:initial)};
- const Component=loadUI('components/apps/AppProviders.tsx',{react:hooks,'../../hooks/use-api-query':{useApiQuery:()=>({data:rows,loading:false,error,refetch(){}})},'../../services/api':{providersAPI:{}}}).default;
+ const Component=loadUI('components/apps/AppProviders.tsx',{react:hooks,'../../hooks/use-app-providers':{useAppProviders:()=>({providers:rows,loading:false,error,refetch(){}})},'../../services/api':{providersAPI:{}}}).default;
  return new JSDOM(renderToStaticMarkup(React.createElement(Component,{appId:'owned-app'}))).window.document;
 }
 test('a filtered empty list distinguishes no matches from no saved providers',()=>{

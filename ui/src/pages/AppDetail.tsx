@@ -1,7 +1,8 @@
 import { channelSettingsPatch } from "../lib/channelSettingsPatch";
 import React, { lazy, Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { Navigate, useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { applicationsAPI, providersAPI, workflowsAPI } from '../services/api';
+import { applicationsAPI, workflowsAPI } from '../services/api';
+import { useAppProviders } from '../hooks/use-app-providers';
 import type { Application, ApplicationSettings, Workflow as WorkflowType } from '../types';
 
 import { Button } from '../components/ui/button';
@@ -76,7 +77,7 @@ const AppDetailContent: React.FC = () => {
     const overviewSaveInFlight = useRef(false);
     const [webhookUrl, setWebhookUrl] = useState('');
     const [settings, setSettings] = useState<ApplicationSettings>({});
-    const [webhooks, setWebhooks] = useState<Record<string, string>>({});
+    const { webhooks, refetch: refreshProviders } = useAppProviders(id);
     const overviewDirty = !!app && (appName !== app.app_name || description !== (app.description || ''));
     const overviewDirtyRef = useRef(overviewDirty);
     overviewDirtyRef.current = overviewDirty;
@@ -95,20 +96,6 @@ const AppDetailContent: React.FC = () => {
         };
     }, [overviewDirty, id]);
 
-    // Fetch webhook endpoints from registered providers
-    const fetchWebhookEndpoints = async () => {
-        if (!id) return;
-        try {
-            const providers = await providersAPI.list(id);
-            const webhookMap: Record<string, string> = {};
-            (providers || []).filter(p => p.channel === 'webhook' && p.active).forEach(p => {
-                webhookMap[p.name] = p.webhook_url;
-            });
-            setWebhooks(webhookMap);
-        } catch {
-            // Providers may not be available, keep empty
-        }
-    };
     const [staticHeadersText, setStaticHeadersText] = useState('');
     const [eventMappingText, setEventMappingText] = useState('');
     const [showApiKey, setShowApiKey] = useState(false);
@@ -159,7 +146,6 @@ const AppDetailContent: React.FC = () => {
                 setDescription(appData.description || '');
                 setWebhookUrl(appData.webhook_url || '');
                 setSettings(appData.settings || {});
-                fetchWebhookEndpoints();
                 localStorage.setItem('last_api_key', appData.api_key);
                 localStorage.setItem('last_app_id', appData.app_id);
                 localStorage.setItem('last_app_name', appData.app_name);
@@ -195,7 +181,7 @@ const AppDetailContent: React.FC = () => {
             setWebhookUrl(appData.webhook_url || '');
             setSettings(appData.settings || {});
             // Fetch webhook endpoints from providers
-            fetchWebhookEndpoints();
+            void refreshProviders();
 
             // Persist for standalone pages
             localStorage.setItem('last_api_key', appData.api_key);
@@ -279,7 +265,7 @@ const AppDetailContent: React.FC = () => {
 
     useEffect(() => {
         if (activeTab === 'notifications') {
-            fetchWebhookEndpoints();
+            void refreshProviders();
         }
     }, [activeTab, id]);
 

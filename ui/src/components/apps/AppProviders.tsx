@@ -1,7 +1,7 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { providersAPI } from '../../services/api';
 import type { CustomProvider, ProviderKind } from '../../types';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useAppProviders } from '../../hooks/use-app-providers';
 import { extractErrorMessage } from '../../lib/utils';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
@@ -78,8 +78,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
     const [copied, setCopied] = useState(false);
     const [kindFilter, setKindFilter] = useState('all');
 
-    const fetcher = useCallback(() => providersAPI.list(appId), [appId]);
-    const { data: providers, loading, error, refetch } = useApiQuery<CustomProvider[]>(fetcher, [appId], { cacheKey: `app-providers-${appId}` });
+    const { providers, loading, error, refetch } = useAppProviders(appId);
 
     const filteredProviders = useMemo(() => {
         if (!providers || kindFilter === 'all') return providers;

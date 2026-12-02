@@ -36,7 +36,7 @@ test('a dependent settings refresh preserves an unsaved Overview draft',async()=
     alive:{current:true},id:'owned-app',overviewDirty:true,overviewDirtyRef:{current:true},
     applicationsAPI:{get:async()=>({app_id:'owned-app',app_name:'Server name',description:'Server description',settings:{},api_key:'dashboard:owned-app'})},
     setApp:value=>refreshed=value,setAppName:value=>edits.push(value),setDescription:value=>edits.push(value),
-    setLoading(){},setNavAppName(){},setWebhookUrl(){},setSettings(){},fetchWebhookEndpoints(){},setStaticHeadersText(){},setEventMappingText(){},
+    setLoading(){},setNavAppName(){},setWebhookUrl(){},setSettings(){},refreshProviders(){},setStaticHeadersText(){},setEventMappingText(){},
     localStorage:{setItem(){}},window:{dispatchEvent(){}},CustomEvent:class{},console:{error(){}},
   });
   await fetch();assert.equal(refreshed.app_id,'owned-app');assert.deepEqual(edits,[]);
@@ -48,7 +48,7 @@ test('a draft started while a settings refresh is pending is preserved',async()=
   const fetch=loadUIHandler('pages/AppDetail.tsx','fetchAppDetails',{
     alive:{current:true},id:'owned-app',overviewDirty:false,overviewDirtyRef:dirty,
     applicationsAPI:{get:()=>response},setApp(){},setAppName:value=>edits.push(value),setDescription:value=>edits.push(value),
-    setLoading(){},setNavAppName(){},setWebhookUrl(){},setSettings(){},fetchWebhookEndpoints(){},setStaticHeadersText(){},setEventMappingText(){},
+    setLoading(){},setNavAppName(){},setWebhookUrl(){},setSettings(){},refreshProviders(){},setStaticHeadersText(){},setEventMappingText(){},
     localStorage:{setItem(){}},window:{dispatchEvent(){}},CustomEvent:class{},console:{error(){}},
   });
   const pending=fetch();dirty.current=true;
