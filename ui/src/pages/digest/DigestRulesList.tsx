@@ -411,13 +411,18 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
                                             <Badge variant="secondary">{rule.channel}</Badge>
                                         </TableCell>
                                         <TableCell>
-                                            <Badge
-                                                variant={rule.status === 'active' ? 'default' : 'outline'}
-                                                className="cursor-pointer"
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                className="min-h-11 min-w-11"
+                                                aria-label={`Enable digest rule ${rule.name}`}
+                                                aria-pressed={rule.status === 'active'}
                                                 onClick={() => handleToggleStatus(rule)}
                                             >
-                                                {rule.status}
-                                            </Badge>
+                                                <Badge variant={rule.status === 'active' ? 'default' : 'outline'}>
+                                                    {rule.status}
+                                                </Badge>
+                                            </Button>
                                         </TableCell>
                                         <TableCell className="text-xs text-muted-foreground">
                                             {timeAgo(rule.updated_at)}
@@ -425,7 +430,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
                                         <TableCell>
                                             <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
-                                                    <Button variant="ghost" size="sm">
+                                                    <Button type="button" variant="ghost" size="icon" className="h-11 w-11" aria-label={`Actions for ${rule.name}`}>
                                                         <MoreHorizontal className="h-4 w-4" />
                                                     </Button>
                                                 </DropdownMenuTrigger>
