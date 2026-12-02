@@ -16,21 +16,21 @@ export function msg91DraftFromConfig(config?:MSG91ConnectionConfig):MSG91Draft {
 }
 
 export function msg91ConfigFromDraft(draft:MSG91Draft):MSG91ConnectionConfig {
- if(!draft.templates.length)throw new Error('Add a registered MSG91 SMS or OTP template.');
+ if(!draft.templates.length)throw new Error('Add a registered SMS or OTP template.');
  const bound=new Set<string>();
  const templates=draft.templates.map((binding,index)=>{
   const purpose=binding.purpose;
   if(purpose!=='sms'&&purpose!=='otp')throw new Error('Choose SMS or OTP for each registered template.');
   const template_id=binding.template_id.trim(),frn_template_id=binding.frn_template_id.trim();
-  if(!/^[A-Za-z0-9_-]{1,128}$/.test(template_id))throw new Error(`Enter the registered MSG91 template ID for template ${index+1}.`);
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(template_id))throw new Error(`Enter the registered SMS or OTP template ID for template ${index+1}.`);
   if(!binding.body.trim())throw new Error(`Copy the approved message text for template ${index+1}.`);
   const key=JSON.stringify([purpose,frn_template_id]);
-  if(bound.has(key))throw new Error('Duplicate SMS/OTP mapping. Each purpose and FreeRange template can have one registered MSG91 binding.');
+  if(bound.has(key))throw new Error('Duplicate SMS/OTP mapping. Each purpose and FreeRange template can have one registered SMS or OTP binding.');
   bound.add(key);
   const variables:Record<string,string>={};
   for(const row of binding.variables){
    const name=row.name.trim(),source=row.source.trim();
-   if(!name||!source)throw new Error('Complete both the MSG91 variable name and message data key.');
+   if(!name||!source)throw new Error('Complete both the template variable name and message data key.');
    if(Object.prototype.hasOwnProperty.call(variables,name))throw new Error(`Duplicate variable ${name}. Variable names are case-sensitive.`);
    Object.defineProperty(variables,name,{value:source,enumerable:true,writable:true,configurable:true});
   }

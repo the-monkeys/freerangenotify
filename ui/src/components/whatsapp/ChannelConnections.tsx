@@ -9,6 +9,7 @@ import {toast} from 'sonner';
 import {msg91DraftFromConfig,msg91ConfigFromDraft} from '../../lib/msg91Connection';
 import MSG91Fields from './MSG91Fields';
 import ExotelFields,{emptyDomesticSMS} from './ExotelFields';
+import {customerFacingMessage} from '../../lib/utils';
 
 const retiredProvider=(provider:string)=>['twilio','whatsapp'].includes(provider.trim().toLowerCase());
 type ConnectionProps={appId:string;channel:'sms'|'whatsapp';environmentId:string;onChanged:()=>Promise<void>;onLoaded?:(view:ChannelConnectionView)=>void};
@@ -35,7 +36,7 @@ export function Connection({appId,channel,environmentId,onChanged,onLoaded}:Conn
   if(!view||!view.writes_enabled||saveInFlight.current)return;
   saveInFlight.current=true;setBusy(true);setError('');
   try{
-   if(form.provider==='twilio'||form.provider==='whatsapp'||disconnect&&view.retired)throw new Error('Twilio is retired. Configure a new MSG91 connection to send SMS.');
+   if(form.provider==='twilio'||form.provider==='whatsapp'||disconnect&&view.retired)throw new Error('This connection is retired. Configure a new SMS connection to send messages.');
    const patch:Record<string,unknown>={revision:view.revision??0};
    if(disconnect)patch.disconnect=true;
    else {
@@ -44,8 +45,8 @@ export function Connection({appId,channel,environmentId,onChanged,onLoaded}:Conn
      if(view.inherited||form[field]!==view[field]||!view.revision)patch[field]=form[field];
     }
     if(form.provider==='msg91'&&form.credential_source==='byoc'){
-     if(!form.token&&!(view.provider==='msg91'&&view.credential_source==='byoc'&&view.secret_configured?.authkey))throw new Error('Enter your MSG91 authkey. Retired credentials cannot be reused.');
-     if(!form.sender_id.trim())throw new Error('Enter your MSG91 sender header.');
+     if(!form.token&&!(view.provider==='msg91'&&view.credential_source==='byoc'&&view.secret_configured?.authkey))throw new Error('Enter your SMS API key. Retired credentials cannot be reused.');
+     if(!form.sender_id.trim())throw new Error('Enter your SMS sender header.');
      patch.msg91=msg91ConfigFromDraft(msg91Draft);
     }
     if(form.provider==='exotel')patch.exotel=domestic;
@@ -58,7 +59,7 @@ export function Connection({appId,channel,environmentId,onChanged,onLoaded}:Conn
    setView(v);setForm(f=>({...f,token:'',signing:''}));
    setMSG91Draft(msg91DraftFromConfig(v.msg91));
    await onChanged();toast.success(disconnect?'Connection disconnected':'Connection saved. Check configuration before sending.');
-  }catch(e:any){setError(e.response?.data?.error?.message||e.response?.data?.message||e.message||'Connection update failed. Reload before retrying.')}
+  }catch(e:any){setError(customerFacingMessage(e.response?.data?.error?.message||e.response?.data?.message||e.message||'Connection update failed. Reload before retrying.'))}
   finally{saveInFlight.current=false;setBusy(false)}
  };
  const validate=async()=>{
@@ -91,9 +92,9 @@ export function Connection({appId,channel,environmentId,onChanged,onLoaded}:Conn
    {error&&<p role="alert">{error}</p>}{!view&&!error&&<p role="status">Loading connection…</p>}
    {view&&<>
     <p>Configuration: <strong>{view.readiness||'not checked'}</strong>{view.inherited?' (inherited from application default)':''}</p>
-    {retired&&<div className="space-y-1 rounded-md border p-3 text-sm"><strong>Twilio has been retired.</strong><p>Historical records and credentials are preserved. Enter fresh MSG91 configuration below to send SMS.</p>{view.account_id&&<p className="break-all">Historical account: {view.account_id}</p>}</div>}
+    {retired&&<div className="space-y-1 rounded-md border p-3 text-sm"><strong>The previous connection has been retired.</strong><p>Historical records and credentials are preserved. Enter fresh SMS configuration below to send messages.</p>{view.account_id&&<p className="break-all">Historical account: {view.account_id}</p>}</div>}
     <div className="space-y-1"><Label htmlFor={`${prefix}-provider`}>Provider</Label><select id={`${prefix}-provider`} value={form.provider} disabled={disabled} onChange={event=>changeProvider(event.target.value)} className="block min-h-11 w-full min-w-0 rounded-md border bg-background px-3">
-     {channel==='sms'?<><option value="msg91">MSG91 — SMS and OTP</option>{(view.exotel_enabled||view.provider==='exotel')&&<option value="exotel">Exotel (Indian domestic SMS)</option>}{view.provider==='vonage'&&<option value="vonage">Vonage (existing connection)</option>}</>:<option value="meta">Meta Cloud API</option>}
+     {channel==='sms'?<><option value="msg91">SMS and OTP</option>{(view.exotel_enabled||view.provider==='exotel')&&<option value="exotel">Exotel (Indian domestic SMS)</option>}{view.provider==='vonage'&&<option value="vonage">Vonage (existing connection)</option>}</>:<option value="meta">Meta Cloud API</option>}
     </select></div>
     <div className="space-y-1"><Label htmlFor={`${prefix}-source`}>Credentials</Label><select id={`${prefix}-source`} value={form.credential_source} disabled={disabled} onChange={event=>changeSource(event.target.value)} className="block min-h-11 w-full min-w-0 rounded-md border bg-background px-3"><option value="byoc">My business account</option><option value="system" disabled={form.provider==='exotel'}>Platform account</option></select></div>
     {form.provider!=='msg91'&&<div className="space-y-1"><Label htmlFor={`${prefix}-account`}>{form.provider==='meta'?'WhatsApp Business Account ID':form.provider==='vonage'?'API key':'Account ID'}</Label><Input className="min-h-11" id={`${prefix}-account`} value={form.account_id} onChange={event=>setForm({...form,account_id:event.target.value})} disabled={disabled}/></div>}
@@ -101,7 +102,7 @@ export function Connection({appId,channel,environmentId,onChanged,onLoaded}:Conn
     {platformMSG91&&<p className="text-sm text-muted-foreground">The platform account, registered templates, sender and limits are managed by the operator. Customer credentials are not used.</p>}
     {form.provider==='meta'&&phones.length>0&&<div className="space-y-1"><Label htmlFor={`${prefix}-phone-choice`}>Owned Meta phone number</Label><select id={`${prefix}-phone-choice`} value={form.sender_id} disabled={disabled} onChange={event=>setForm({...form,sender_id:event.target.value})} className="block min-h-11 w-full min-w-0 rounded-md border bg-background px-3"><option value="">Select a phone number</option>{phones.map(phone=><option key={phone.id} value={phone.id}>{phone.display_phone_number||phone.id} ({phone.id})</option>)}</select></div>}
     {form.credential_source==='byoc'&&<>
-     <div className="space-y-1"><Label htmlFor={`${prefix}-token`}>{form.provider==='msg91'?'MSG91 authkey':form.provider==='meta'?'Access token':form.provider==='exotel'?'API token':'API secret'}</Label><Input className="min-h-11" id={`${prefix}-token`} type="password" autoComplete="new-password" value={form.token} onChange={event=>setForm({...form,token:event.target.value})} placeholder={view.provider===form.provider&&view.credential_source==='byoc'&&view.secret_configured?.[tokenField]?'Configured — leave blank to retain':'Enter a new credential'} disabled={disabled}/></div>
+     <div className="space-y-1"><Label htmlFor={`${prefix}-token`}>{form.provider==='msg91'?'SMS API key':form.provider==='meta'?'Access token':form.provider==='exotel'?'API token':'API secret'}</Label><Input className="min-h-11" id={`${prefix}-token`} type="password" autoComplete="new-password" value={form.token} onChange={event=>setForm({...form,token:event.target.value})} placeholder={view.provider===form.provider&&view.credential_source==='byoc'&&view.secret_configured?.[tokenField]?'Configured (leave blank to retain)':'Enter a new credential'} disabled={disabled}/></div>
      {(form.provider==='meta'||form.provider==='exotel')&&<div className="space-y-1"><Label htmlFor={`${prefix}-signing`}>{form.provider==='exotel'?'API key':'Customer Meta app secret'}</Label><Input className="min-h-11" id={`${prefix}-signing`} type="password" autoComplete="new-password" value={form.signing} onChange={event=>setForm({...form,signing:event.target.value})} disabled={disabled}/></div>}
     </>}
     {form.provider==='msg91'&&(!platformMSG91||view.provider==='msg91'&&view.credential_source==='system')&&<MSG91Fields value={msg91Draft} onChange={setMSG91Draft} disabled={disabled||platformMSG91}/>}
@@ -109,8 +110,8 @@ export function Connection({appId,channel,environmentId,onChanged,onLoaded}:Conn
     <div className="flex flex-wrap gap-2"><Button type="button" className="min-h-11" disabled={disabled||metaDisabled} onClick={()=>save()}>Save connection</Button><Button type="button" className="min-h-11" variant="outline" disabled={disabled||metaDisabled||retired||!view.revision||view.readiness==='disconnected'} onClick={validate}>Check configuration</Button><Button type="button" className="min-h-11" variant="outline" disabled={disabled||retired} onClick={()=>save(true)}>Disconnect</Button></div>
     {metaDisabled&&<p>Meta onboarding is disabled for this deployment. Existing connection details remain available.</p>}
     {view.can_manage===false?<p className="text-sm text-muted-foreground">Only an application owner or administrator can change this connection.</p>:!view.writes_enabled&&<p className="text-sm text-muted-foreground">Connection updates are disabled for this deployment. Existing records remain available.</p>}
-    {Object.entries(view.facts||{}).filter(([key])=>key!=='available_phone_numbers').map(([key,value])=><p key={key} className="break-words text-sm">{key.replace(/_/g,' ')}: {value}</p>)}
-    <a href={form.provider==='msg91'?'https://control.msg91.com/app/':form.provider==='meta'?'https://business.facebook.com/latest/whatsapp_manager/phone_numbers/':form.provider==='exotel'?'https://my.exotel.com/':'https://dashboard.nexmo.com/'} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline">Open provider console</a>
+    {Object.entries(view.facts||{}).filter(([key,value])=>key!=='available_phone_numbers'&&!/msg\s*91/i.test(`${key} ${value}`)).map(([key,value])=><p key={key} className="break-words text-sm">{key.replace(/_/g,' ')}: {value}</p>)}
+    {form.provider!=='msg91'&&<a href={form.provider==='meta'?'https://business.facebook.com/latest/whatsapp_manager/phone_numbers/':form.provider==='exotel'?'https://my.exotel.com/':'https://dashboard.nexmo.com/'} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center underline">Open provider console</a>}
    </>}
   </CardContent>
  </Card>;

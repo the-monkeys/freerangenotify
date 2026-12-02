@@ -1615,7 +1615,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 )}
                                                 <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">WhatsApp Direct</div>
                                                 <SelectItem value="freeform:whatsapp" disabled>
-                                                    WhatsApp — Upcoming
+                                                    WhatsApp (Upcoming)
                                                 </SelectItem>
                                             </SelectContent>
                                         </Select>
@@ -2041,7 +2041,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 {/* <SelectItem value="push">Push</SelectItem>
                                                 */}
                                                 <SelectItem value="sms">SMS</SelectItem>
-                                                <SelectItem value="whatsapp" disabled>WhatsApp — Upcoming</SelectItem>
+                                                <SelectItem value="whatsapp" disabled>WhatsApp (Upcoming)</SelectItem>
                                                 <SelectItem value="webhook">Webhook</SelectItem>
                                                 <SelectItem value="discord">Discord</SelectItem>
                                                 <SelectItem value="slack">Slack</SelectItem>
@@ -2239,7 +2239,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                             <UploadCloud className="h-8 w-8 text-muted-foreground" />
                                                             <span className="text-sm font-medium">Click to upload image or file</span>
                                                             <span className="text-xs text-muted-foreground">
-                                                                JPEG, PNG, GIF, WebP, PDF, MP4 — max 16 MB (Limit: 5 files)
+                                                                JPEG, PNG, GIF, WebP, PDF, MP4. Maximum 16 MB (Limit: 5 files)
                                                             </span>
                                                             <input
                                                                 multiple
@@ -2589,7 +2589,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                         {/* <SelectItem value="push">Push</SelectItem>
                                                         */}
                                                         <SelectItem value="sms">SMS</SelectItem>
-                                                        <SelectItem value="whatsapp" disabled>WhatsApp — Upcoming</SelectItem>
+                                                        <SelectItem value="whatsapp" disabled>WhatsApp (Upcoming)</SelectItem>
                                                         <SelectItem value="in_app">In-App</SelectItem>
                                                         <SelectItem value="sse">SSE</SelectItem>
                                                     </SelectContent>
@@ -2788,7 +2788,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                             >
                                                                 <UploadCloud className="h-8 w-8 text-muted-foreground" />
                                                                 <span className="text-sm font-medium">Click to upload image or file</span>
-                                                                <span className="text-xs text-muted-foreground">JPEG, PNG, GIF, WebP, PDF, MP4 — max 16 MB (Limit: 5 files)</span>
+                                                                <span className="text-xs text-muted-foreground">JPEG, PNG, GIF, WebP, PDF, MP4. Maximum 16 MB (Limit: 5 files)</span>
                                                                 <input
                                                                     multiple
                                                                     id="broadcastMediaUpload"

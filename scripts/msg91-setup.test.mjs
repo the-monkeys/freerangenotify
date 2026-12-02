@@ -11,7 +11,7 @@ const plain=value=>JSON.parse(JSON.stringify(value));
 
 function setup(overrides={}) {
  const state={requests:[],errors:[],view:{provider:'msg91',credential_source:'byoc',account_id:'generated-account',sender_id:'FRNAPP',revision:7,writes_enabled:true,secret_configured:{authkey:true}}};
- const globals={appId:'owned-app',channel:'sms',environmentId:'default',view:state.view,form:{provider:'msg91',credential_source:'byoc',account_id:'generated-account',sender_id:'FRNAPP',token:'new-customer-key',signing:''},msg91Draft:draft(),domestic:{},busy:false,saveInFlight:{current:false},
+ const globals={customerFacingMessage:loadUI('lib/utils.ts').customerFacingMessage,appId:'owned-app',channel:'sms',environmentId:'default',view:state.view,form:{provider:'msg91',credential_source:'byoc',account_id:'generated-account',sender_id:'FRNAPP',token:'new-customer-key',signing:''},msg91Draft:draft(),domestic:{},busy:false,saveInFlight:{current:false},
   msg91ConfigFromDraft:value=>loadUI('lib/msg91Connection.ts').msg91ConfigFromDraft(value),
   msg91DraftFromConfig:value=>loadUI('lib/msg91Connection.ts').msg91DraftFromConfig(value),
   setBusy(){},setError:value=>{if(value)state.errors.push(value)},setForm(){},setMSG91Draft(){},setDomestic(){},setView:value=>state.view=value,
@@ -40,7 +40,7 @@ test('saved MSG91 authkey can be retained without returning or reposting it',asy
 });
 test('a retired Twilio secret cannot count as a configured MSG91 authkey',async()=>{
  const state=setup({view:{provider:'twilio',revision:3,writes_enabled:true,secret_configured:{auth_token:true}},form:{provider:'msg91',credential_source:'byoc',account_id:'',sender_id:'FRNAPP',token:'',signing:''}});
- await state.save();assert.equal(state.requests.length,0);assert.match(state.errors.join(' '),/authkey/i);
+ await state.save();assert.equal(state.requests.length,0);assert.match(state.errors.join(' '),/API key/i);
 });
 test('duplicate case-sensitive variable names reject before a setup request',async()=>{
  const config=draft();config.templates[0].variables.push({name:'NAME',source:'another'});
@@ -76,11 +76,11 @@ test('SMS connection presents MSG91 without an actionable retired provider or un
  const options=[...document.querySelectorAll('option')].map(option=>option.value);
  assert.ok(options.includes('msg91'));assert.ok(!options.includes('twilio'));assert.ok(!options.includes('whatsapp'));
  assert.ok(![...document.querySelectorAll('a')].some(link=>link.href.includes('twilio.com')));
- const authkey=[...document.querySelectorAll('label')].find(label=>label.textContent==='MSG91 authkey');assert.ok(authkey?.control);assert.equal(authkey.control.type,'password');
+ const authkey=[...document.querySelectorAll('label')].find(label=>label.textContent==='SMS API key');assert.ok(authkey?.control);assert.equal(authkey.control.type,'password');
  for(const button of document.querySelectorAll('button'))assert.equal(button.type,'button');
 });
 
 test('switching platform MSG91 to a business account requires a fresh customer authkey',async()=>{
  const state=setup({view:{provider:'msg91',credential_source:'system',revision:0,writes_enabled:true,secret_configured:{authkey:true}},form:{provider:'msg91',credential_source:'byoc',account_id:'',sender_id:'FRNAPP',token:'',signing:''}});
- await state.save();assert.equal(state.requests.length,0);assert.match(state.errors.join(' '),/authkey/i);
+ await state.save();assert.equal(state.requests.length,0);assert.match(state.errors.join(' '),/API key/i);
 });

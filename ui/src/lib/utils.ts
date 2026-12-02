@@ -27,10 +27,18 @@ export function formatDuration(startStr?: string, endStr?: string): string {
 }
 
 /** Extract a human-readable error message from an Axios error. */
+export function customerFacingMessage(message: string): string {
+  return message
+    .replace(/https?:\/\/[^\s"'<>]*msg91[^\s"'<>]*/gi, 'the SMS service')
+    .replace(/msg\s*91/gi, 'SMS')
+    .replace(/\s*—\s*/g, ': ');
+}
+
 export function extractErrorMessage(err: any, fallback = 'An unexpected error occurred'): string {
   const raw = err?.response?.data?.error;
-  return (typeof raw === 'string' ? raw : raw?.message) ||
+  const message = (typeof raw === 'string' ? raw : raw?.message) ||
     err?.response?.data?.message ||
     err?.message ||
     fallback;
+  return customerFacingMessage(typeof message === 'string' ? message : fallback);
 }

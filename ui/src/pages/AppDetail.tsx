@@ -364,7 +364,7 @@ const AppDetailContent: React.FC = () => {
                 )}
 
                 {app && activeTab === 'whatsapp' && (
-                    <Card><CardHeader><CardTitle role="heading" aria-level={2}>WhatsApp — Upcoming</CardTitle></CardHeader><CardContent><p className="text-sm text-muted-foreground">The WhatsApp interface is planned for a future release. Historical messages remain available in Notifications.</p></CardContent></Card>
+                    <Card><CardHeader><CardTitle role="heading" aria-level={2}>WhatsApp (Upcoming)</CardTitle></CardHeader><CardContent><p className="text-sm text-muted-foreground">The WhatsApp interface is planned for a future release. Historical messages remain available in Notifications.</p></CardContent></Card>
                 )}
 
                 {activeTab === 'settings' && (
@@ -906,7 +906,7 @@ const AppDetailContent: React.FC = () => {
                                     </AccordionItem>
 
                                     <AccordionItem value="sms-channel" className="border bg-card rounded-lg px-4">
-                                        <AccordionTrigger className="text-base font-semibold hover:no-underline">SMS and OTP — MSG91</AccordionTrigger>
+                                        <AccordionTrigger className="text-base font-semibold hover:no-underline">SMS and OTP</AccordionTrigger>
                                         <AccordionContent className="min-w-0 pt-4 pb-4">
                                             {app && <SMSConnection key={messagingScope} appId={app.app_id} channel="sms" environmentId={messagingEnvironment} onChanged={async () => {}} />}
                                         </AccordionContent>
@@ -1093,7 +1093,7 @@ const AppDetailContent: React.FC = () => {
                                             <Input
                                                 id="apiKey"
                                                 type={showApiKey ? "text" : "password"}
-                                                value={revealedApiKey || "Stored securely — owner access required"}
+                                                value={revealedApiKey || "Stored securely (owner access required)"}
                                                 readOnly
                                                 className="bg-muted border-border text-muted-foreground pr-24"
                                             />

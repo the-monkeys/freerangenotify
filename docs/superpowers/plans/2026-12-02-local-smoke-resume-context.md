@@ -1,13 +1,13 @@
 # Local smoke campaign: restart context
 
-Last reconciled: 2026-12-02 01:24 UTC / 06:54 IST, after final Broadcast history proof. Update this guide at checkpoints; preserve the dated evidence in the results log. This guide is a restart index, not a replacement for test evidence.
+Last reconciled: 2026-12-02, after02:40UTC connected provider Quick Send. Update this guide at checkpoints; preserve the dated evidence in the results log. This guide is a restart index, not a replacement for test evidence.
 
 ## Start here after an interruption
 
 1. Read this guide, [full plan](2026-11-30-local-application-quality-plan.md), and the newest entries in [results](2026-11-30-local-smoke-overview-results.md).
 2. Verify branch, HEAD and dirty/staged paths before edits. Preserve unrelated work listed below. Do not resend an existing journey merely because its browser state was lost.
 3. Inspect owned runtime identities/health and retained fixture snapshots before writes. Billing background jobs must remain disabled on the retained database.
-4. Resume remaining Notifications channel/mode, history-action/filter/pagination and responsive/role cases, then outstanding Files acceptance. Quick/Bulk/Broadcast receipt-history repairs below are verified; do not replay their sends. Continue independent checks when an external prerequisite blocks a case.
+4. Resume Providers with Notifications under the new scoped plan below, then remaining Notifications/Files acceptance. Prior Quick/Bulk/Broadcast journeys are verified; do not replay their sends. Continue independent checks when an external prerequisite blocks a case.
 5. Record PASS / FAIL / BLOCKED / NOT TESTED, actual evidence paths and remaining gaps. Keep one local commit per verified fix. Update this guide when the current task or baseline changes.
 
 ## Scope and authorization
@@ -23,11 +23,24 @@ Last reconciled: 2026-12-02 01:24 UTC / 06:54 IST, after final Broadcast history
 
 ## Honest progress and release estimate
 
-- Core area checkpoints: 3/16 = 18.75% (19% rounded); 13/16 open = 81.25% (81%). Overview, Subscribers and Templates/Library checkpointed; Notifications and Files in progress; eleven later areas open.
+- Core area checkpoints: 3/16 = 18.75% (19% rounded);13/16 remain open. Overview, Subscribers and Templates/Library checkpointed; Notifications, Files and Providers now in progress; ten others await full passes. Providers was promoted by direct user instruction; completion count is unchanged.
 - This is an equal-area milestone count, not weighted effort or individual-case completion. A complete test-case denominator has not been inventoried. Device/role/provider gaps remain explicit in the results.
 - Last provisional forecast given to the user: roughly 6–8 more calendar days, a conditional 8–10 December 2026 planning window. It is not a release commitment. Billing acceptance, privacy defects, provider prerequisites and new failures can move it.
 
 ## Current work and findings
+
+### Current task: Providers with Notifications and neutral SMS copy
+
+- User delegated webhook UI/API design and asked work to continue while away. [Scoped plan](2026-12-02-provider-notification-experience-plan.md): Providers owns saved renderer/destination configuration; Notifications chooses those saved destinations through Webhook. Preserve all legacy API enums, routing, records and templates while simplifying new UI choices. No extra approval round needed; user said to decide.
+- User forbids customer-facing internal SMS vendor branding and unnecessary em dashes. Neutral display/error/link cleanup is implemented,46 focused tests/build24.34s and browser390/768/1440 pass. Internal wire identifiers remain compatible; stored fixture/customer names were not rewritten. Exact source/logs in latest results. Pending local commit at this checkpoint; no other product change has started.
+- New provider `414f526b-a04c-46b5-9b39-32c94d9b6441`, `local-provider-notifications-20261202`, Generic/webhook/V2, localhost18080/selected and synthetic X-Local-Smoke header. Registered once via UI; one-time key copy verified without output, clipboard cleared, reload/list hide key. Keep it. Rotate/Remove Cancel passed, actual mutation branches not certified.
+- New webhook template `5e09b986-a5a0-4639-9af6-21a0ba254d3f`, `local_provider_webhook_20261202_01`, subject Local provider webhook {{.name}}, body Hello {{.name}}, one name variable, locale en. Keep it.
+- Provider Test UI sent once to API-side capture;54 notifications unchanged, no history record by design. Quick Send name LocalProviderQuick20261202 sent once through saved provider; receipt `39aaba2d-4397-4d84-9a53-9c4ec3f51ae7` Sent in history/storage and received once by worker-side capture; total55. Evidence `provider-notification-journey-phase01-*`. Never replay.
+- Latest baseline `provider-notification-journey-phase01-quick-after-snapshot.json`:55 notifications,3 profiles,57 mail IDs,2 files,4 app template documents. All54 older full records and3 old templates exact; app settings changed only by the one authorized provider registration/updated_at.
+- Next distinct Bulk UI test is prepared by the same journey helper with expected name LocalProviderBulk20261202; no Bulk send yet. Select Webhook/template/new provider, submit once, then run helper mode bulk to reconcile56 and save new baseline.
+- Confirmed open UI defect: filtering Discord when only Generic exists says No providers yet. Fix filter-empty messaging and a clear-filter action in provider UI work.
+- TWO TEMPORARY CAPTURES STILL RUNNING: see `provider-notification-sidecars-phase01-run-result.json`; imagea870a51,64MiB/0.25CPU each, no host ports/volumes, share only owned API/worker network namespaces. Local endpoint http://127.0.0.1:18080/selected. After delivery checks, export/stop only these using `provider-notification-sidecars.phase01.mjs stop`. The earlier failed host-alias receiver is already stopped (zero events). No original services changed.
+- Harness corrections are recorded, not product failures: safe Docker inventory after output-buffer error; generic payload content envelope; template400 for missing required app_id followed by separate guarded corrected request; routing readback content.data versus metadata. No notification delivery was replayed.
 
 ### Quick Send: verified scoped repair
 
