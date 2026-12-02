@@ -1,19 +1,19 @@
 # Local smoke campaign: restart context
 
-Last reconciled: 2026-12-02 00:54 UTC / 06:24 IST. Update this guide at checkpoints; preserve the dated evidence in the results log. This guide is a restart index, not a replacement for test evidence.
+Last reconciled: 2026-12-02 01:10 UTC / 06:40 IST. Update this guide at checkpoints; preserve the dated evidence in the results log. This guide is a restart index, not a replacement for test evidence.
 
 ## Start here after an interruption
 
 1. Read this guide, [full plan](2026-11-30-local-application-quality-plan.md), and the newest entries in [results](2026-11-30-local-smoke-overview-results.md).
 2. Verify branch, HEAD and dirty/staged paths before edits. Preserve unrelated work listed below. Do not resend an existing journey merely because its browser state was lost.
 3. Inspect owned runtime identities/health and retained fixture snapshots before writes. Billing background jobs must remain disabled on the retained database.
-4. Resume the Broadcast confirmation diagnosis and Bulk receipt/history repair described below. Continue independent checks when an external prerequisite blocks a case.
+4. Resume the actual Broadcast delivery journey after the verified Bulk receipt/history repair described below. Continue independent checks when an external prerequisite blocks a case.
 5. Record PASS / FAIL / BLOCKED / NOT TESTED, actual evidence paths and remaining gaps. Keep one local commit per verified fix. Update this guide when the current task or baseline changes.
 
 ## Scope and authorization
 
 - Workspace: `C:\Users\Dave\the_monkeys\FreeRangeNotify`.
-- Branch: `codex/business-billing-end-to-end`; latest product commit `d6d7294`. Documentation checkpoints may follow it.
+- Branch: `codex/business-billing-end-to-end`; Quick Send slice `d6d7294`, documentation checkpoint `3692fb4`, then the verified Bulk receipt/history repair described below (resolve its exact commit from the local Git log). Always inspect current HEAD; later checkpoints may follow.
 - Local only: no push, PR, CI, production operation, paid/live provider delivery or unrelated service change. Preserve all data, histories, secrets and unrelated/staged work. Commit identity: GorillaGigabytes.
 - User order: Overview, Subscribers, Templates/Library, Notifications, Files, Digest Rules, Workflows, Schedules, Topics, Team, Providers, Import, Settings, Integration, Billing Setup, account Billing/Licensing.
 - Test controls, links, validations, errors, persistence, roles, keyboard and responsive phone/tablet/desktop. A navigation check is not feature completion.
@@ -36,23 +36,27 @@ Last reconciled: 2026-12-02 00:54 UTC / 06:24 IST. Update this guide at checkpoi
 - Live immediate SSE receipt `07276eec-dca0-4ace-8b6f-4987fc464016` delivered rendered content. Final scheduled receipt `74949c53-275a-4233-9b87-3dba200027a0` appeared automatically with its real ID and was cancelled/retained before delivery. Earlier intermediate scheduled fixture `f3edb3ea-48be-4f92-974c-035ba283acfb` also cancelled/retained.
 - Evidence: `quick-feedback-*`, `quick-history-*`, `sse-quick-ui-settled-*`. Older intermediate failures remain evidence, not final proof.
 
-### Bulk SSE: transport passed, UI history failed
+### Bulk SSE: transport and history repair verified
 
 - One UI Bulk Send selected exactly A/B using search `msg91-local-`, selected the saved SSE template, edited Preview variable to `LocalSSEBulkUIEditedAB20261202`, re-rendered and sent once.
 - Actual A record `abfee28b-a2af-477c-bfc4-3a549f93f1ae`; B `4e894b61-402b-4348-9fd7-728803713944`. Both scoped observers received correct rendered content; stored status Sent at 00:42:15.793Z. All previous44 complete notifications and other fixture data exact.
-- FAIL: immediate UI invented `0a37cb07-c126-4499-8314-96dc8c3670f3` and `c79363f3-31e5-41db-9a95-29125b6c37bd`, Untitled/Queued. Reload showed real receipts/Sent. Do not resend this journey.
-- Next repair: receipt-based history in advanced send paths; preserve overlap guards, webhook allSettled handling, rich payloads and recurrence. Quick Send's verified helper may be reused carefully. Bulk toast wording was not captured live.
+- Original FAIL: immediate UI invented `0a37cb07-c126-4499-8314-96dc8c3670f3` and `c79363f3-31e5-41db-9a95-29125b6c37bd`, Untitled/Queued. Reload showed real receipts/Sent. Do not resend this journey.
+- Verified repair: advanced single/Bulk/webhook paths reconcile actual receipt IDs through bounded serial detail reads, preserve older acknowledged rows, stop on scope/cache changes and retain the overlap/allSettled/rich/recurrence behavior. Repeated polls track matching receipts beyond the visible page to avoid inflating totals. Zero/partial Bulk acceptance warns with the actual count and retains the draft. Accepted webhook siblings reconcile even when another endpoint fails. No automatic delivery replay.
+- RED evidence: initial six failures; two additional count/stop failures; review found zero/partial success wording, reproduced by two further REDs. Final79 focused checks passed; final UI build21.44s; final narrow review cleared. Logs `bulk-feedback-*`.
+- Live built UI scheduled exactly two A/B SSE records for2030-12-17T06:30Z: `3387a841-581d-4789-858a-09d4655fdddd` and `ed8bf636-bef8-4427-b4ae-1808fe1183f0`. Real Pending IDs appeared automatically, total48 stable. The acceptance toast was not captured live; wording has source/handler evidence. Pending title was blank in the stored receipt; no rendered-title claim for this future fixture.
+- Both cancelled/retained01:09:40.200Z, all46 previous complete notifications, profiles, mail, files and templates exact. First helper cloned a stale POST-cancel route and received explicit404 before cancellation; separate recovery verified that rejection, both Pending states and the documented DELETE route, then cancelled only these two. Original failed evidence retained; never rerun either helper. Evidence `bulk-feedback-live-phase01-*` and `-recovery-*`.
+- Reload verified both Cancelled and total48 at390/768/1440CSS, no document overflow; default1189/dark/form closed restored, no console errors/warnings. This is history layout/persistence coverage, not every control/role/theme certification. Non-first-page history waits for ordinary navigation/Refresh.
 - Separate accessibility gaps: three Bulk select buttons unnamed and about32px; recipient dialog checkboxes unnamed. Not repaired yet.
 - Evidence: `live-sse-bulk-ui-*`, `observe-sse-bulk-ui.mjs` (completed; do not rerun).
 
-### Broadcast: confirmation not reached, diagnosis open
+### Broadcast: confirmation passed, delivery still open
 
-- Browser draft: SSE, template below, name `LocalSSEBroadcastUIABC20261202`; Preview rendered correctly, then closed. No Yes/Broadcast confirmation clicked.
-- Pointer, keyboard and native accessibility activation focused Send Broadcast but no confirmation was observed. No native dialog or console error; form had no native invalid controls. Do not call this a confirmed product defect yet.
+- Previous draft: SSE, template below, name `LocalSSEBroadcastUIABC20261202`; Preview rendered correctly, then closed. No Yes/Broadcast confirmation clicked. Reload for Bulk assets cleared that draft; current form is closed.
+- Earlier observation missed confirmation. Fresh full accessibility/DOM state found the inline confirmation visible; Cancel removed it and preserved the draft. One subsequent semantic Send Broadcast click reproduced visible confirmation immediately, and Cancel removed it again. No confirmed submit defect and no Broadcast delivery yet.
 - Source/compiled review: forms are siblings, Button forwards submit type, handler sets confirming state. Isolated React/JSDOM check with actual handler/Button/confirmation passes with zero deliveries. Confirmation is inline beneath the submit row, not a dialog; check whole DOM and below-fold visibility first.
-- If absent, diagnose live event/validation/submit path and loaded chunk identity before a fix. No React internal state inspection or API bypass presented as UI proof.
+- No React internal state inspection or API bypass presented as UI proof. Remaining work is real guarded Broadcast acceptance/fan-out, outcome/retry behavior and responsive/role matrix.
 - Review artifact: `broadcast-submit-source-diagnostic.review.mjs`. Reviewer `msg91_setup_review` completed this scoped source check.
-- Latest checkpoint: all46 notification documents unchanged after attempts. This proves no new notification document, not necessarily no API request/job.
+- Earlier checkpoint: all46 notification documents unchanged after confirmation attempts. This proves no new notification document, not necessarily no API request/job. Latest total48 includes only the two subsequent cancelled Bulk fixtures.
 - Before a real Broadcast: verify all three owned recipients, exclusive intent and three scoped observers; execute one confirmed send only. No external/paid channels.
 
 ## Retained fixture and read-only baseline
@@ -68,6 +72,7 @@ Ignored evidence root: `.superpowers/sdd/2026-12-01-msg91-twilio-retirement-plan
 - Email template `43155e6f-969f-4621-971f-bc652fef768e`; SMS template `7790e9be-e9e0-48b7-bbf1-939fdbd462aa`.
 - KEEP files `file_cf382f0e39114be28cde72e29d9055a9` (61bytes) and `file_88fcc48406684a1eaa69cef02ed4d4b4` (41bytes). Native downloads/hash checks passed. Do not delete/reupload them to repeat tests.
 - Read-only checkpoint `smoke-resume-checkpoint-01-result.json` and `-snapshot.json`, 00:54:07.256Z: 46 notifications (23Read,18Sent,5Cancelled), 3 full subscriber profiles, 57 Mailpit IDs, 2 file metadata records, 3 main-app template documents. Notifications exactly match Bulk-after snapshot; templates exactly match template-journey snapshot; profiles/mail/files exact.
+- Latest baseline `bulk-feedback-live-phase01-recovery-after-snapshot.json`,01:09:40.200Z:48 notifications (23Read,18Sent,7Cancelled), same3 profiles/57 mail IDs/2 files/3 app template documents. All46 earlier records exact.
 - `checkpoint-smoke-state-20261202-01.mjs` completed, no notification writes. Exclusive evidence files: do not rerun/overwrite. Use a new checkpoint name for subsequent read-only reconciliation.
 - Eight ended Count2 recurrence records are protected against `live-rich-webhook-after-snapshot.json`. Never mark them read/cancel/archive or silently replace that guard baseline.
 - CSV partial-send fixtures and cancelled future fixtures remain retained. Never rerun an existing exclusive send helper.
@@ -87,14 +92,14 @@ Ignored evidence root: `.superpowers/sdd/2026-12-01-msg91-twilio-retirement-plan
 
 - Original invoice `48a344a08f81482f481b18f73e94d256113a9c89a525f2e61b6140c46ba5fce0-invoice`, app `7966589d-0b1b-473b-840d-c607ca33cc88`.
 - Earlier reminder at06:16:30Z changed billing_sequence4→5, updated_at and dunning metadata. Amount/status/ownership unchanged; previously authorized fake-provider change separately recorded. Never restore/rebaseline silently.
-- Latest protection compare00:54:07.599Z: same discrepancy, every other protected field exact, no additional delta. Totals12 protected apps,129 global template documents,20 subscribers,51 invoices,71 payments.
+- Latest protection compare01:09:40.609Z: same discrepancy, every other protected field exact, no additional delta. Totals12 protected apps,129 global template documents,20 subscriptions,51 invoices,71 payments.
 - Read-only compare helper: `.superpowers/sdd/2026-11-30-local-application-quality-plan/containment-protection.mjs compare`.
 - Later billing tests require isolated safe fixtures/database; never re-enable jobs on this retained original database.
 
 ## Browser recovery and harness notes
 
 - Inbuilt browser2, main tab11, app Notifications; other preexisting error tab10 untouched. IDs may renumber after reset: inventory if necessary.
-- Current draft is Broadcast described above; default1189CSS/dark, no override or history selection. No receiver/observer, clipboard capability or takeover pending. Last browser activity completed; re-read CUA documentation after compaction before use.
+- Current Notifications form closed; default1189CSS/dark, no override or history selection. No receiver/observer, clipboard capability or takeover pending. Last browser activity completed; re-read CUA documentation after compaction before use.
 - Use browser tools for visible UI; no independent hidden browser/CDP/fetch/React internals. Sanitize scoped SSE token strings in evidence; never store usable connection URLs in tracked docs.
 - Browser zoom110%; physical viewport overrides429×928→390CSS,845×1126→768CSS,1584×990→1440CSS,352×704→320CSS. Measure actual inner/document width and reset after cases. First resize snapshot may be animation.
 - datetime-local synthetic fill changed property without committing React input. Native six-segment stepper keyboard entry works; verify property and attribute agree. Treat the failed synthetic fill as harness behavior, not a product bug.

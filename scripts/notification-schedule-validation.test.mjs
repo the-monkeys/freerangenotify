@@ -7,10 +7,10 @@ function exercise(mode,enabled,time){
  const state={requests:[],errors:[],busy:[],resets:0};
  const capture=async(_key,payload)=>{state.requests.push(JSON.parse(JSON.stringify(payload)));throw Error('captured request');};
  const template={id:'owned-template',name:'owned-template',channel:'email'};
- const globals={apiKey:'owned-app',formData:{channel:'email',priority:'normal',template_id:template.id,scheduled_at:time},
+ const globals={advancedHistoryScope:{active:true,stop:null},getApiQueryCacheRevision:()=>0,notificationsCacheKey:'notifs-owned-app-1-{}',reconcileAdvancedHistory(){},apiKey:'owned-app',formData:{channel:'email',priority:'normal',template_id:template.id,scheduled_at:time},
   advScheduleEnabled:enabled,advRecurrenceEnabled:false,broadcastScheduleEnabled:enabled,quickScheduleEnabled:enabled,
   advSendInFlight:{current:false},quickSendInFlight:{current:false},selectedUsers:['recipient-a','recipient-b'],selectedTargets:[],formSelectedTemplate:template,
-  quickHistoryScope:{active:true,stop:null},getApiQueryCacheRevision:()=>0,notificationsCacheKey:'notifs-owned-app-1-{}',
+  quickHistoryScope:{active:true,stop:null},
   quickTemplateId:template.id,quickSelectedTemplate:template,templates:[template],quickTo:'recipient-a',quickData:{},quickPriority:'normal',
   quickScheduledAt:time||'',scheduleTimezone:'Asia/Calcutta',isFreeformWhatsApp:false,isMetaSelection:()=>false,
   checkVerificationAndBlock:()=>false,WEBHOOK_LIKE_CHANNELS:['webhook'],quickWebhookTarget:'',

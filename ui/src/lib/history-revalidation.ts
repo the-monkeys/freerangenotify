@@ -39,6 +39,7 @@ import type { Notification } from '../types';
 export function upsertCreatedHistory<T extends { notifications: Notification[] | null; total: number }>(
   current: T | null, record: Notification, page: number, pageSize: number,
   filters: { status?: string; channel?: string; from?: string; to?: string },
+  acceptedMatches?: Map<string, boolean>,
 ): T | null {
   if (!current || page !== 1 || pageSize < 1 || !record.notification_id) return current;
   const rows = current.notifications || [];
@@ -48,13 +49,17 @@ export function upsertCreatedHistory<T extends { notifications: Notification[] |
     && (!filters.channel || filters.channel === 'all' || record.channel === filters.channel)
     && (!filters.from || created >= Date.parse(filters.from))
     && (!filters.to || created < Date.parse(filters.to) + 86400000);
+  // A batch may exceed the visible page. Remember its matching receipts so
+  // later polls do not recount records already pushed beyond that page.
+  const previouslyMatched = acceptedMatches?.get(record.notification_id) ?? exists;
+  acceptedMatches?.set(record.notification_id, matches);
   if (!matches) {
-    if (!exists) return current;
-    return { ...current, notifications: rows.filter(row => row.notification_id !== record.notification_id), total: Math.max(0, current.total - 1) };
+    if (!exists && !previouslyMatched) return current;
+    return { ...current, notifications: rows.filter(row => row.notification_id !== record.notification_id), total: Math.max(0, current.total - (previouslyMatched ? 1 : 0)) };
   }
   return {
     ...current,
     notifications: exists ? rows.map(row => row.notification_id === record.notification_id ? record : row) : [record, ...rows].slice(0, pageSize),
-    total: current.total + (exists ? 0 : 1),
+    total: current.total + (previouslyMatched ? 0 : 1),
   };
 }

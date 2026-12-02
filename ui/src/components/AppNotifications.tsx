@@ -178,6 +178,62 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         };
     };
     useEffect(setupQuickHistoryScope, [quickHistoryScope]);
+    const advancedHistoryScope = useMemo(() => ({ active: true, stop: null as (() => void) | null }), [notificationsCacheKey]);
+    const setupAdvancedHistoryScope = () => {
+        advancedHistoryScope.active = true;
+        return () => {
+            advancedHistoryScope.active = false;
+            advancedHistoryScope.stop?.();
+            advancedHistoryScope.stop = null;
+        };
+    };
+    useEffect(setupAdvancedHistoryScope, [advancedHistoryScope]);
+
+    const reconcileAdvancedHistory = (receipts: Partial<Notification>[], revisionBeforeSend: number) => {
+        const current = advancedHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === revisionBeforeSend;
+        expireApiQueryCache(`notifs-${apiKey}-`);
+        const seen = new Set<string>();
+        const accepted = receipts.filter(receipt => {
+            if (!receipt || typeof receipt.notification_id !== 'string' || !receipt.notification_id || seen.has(receipt.notification_id)) return false;
+            seen.add(receipt.notification_id);
+            return true;
+        });
+        if (!current || !accepted.length || page !== 1) return;
+        let expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
+        let reportedReadError = false;
+        let stopped = false;
+        const acceptedMatches = new Map<string, boolean>();
+        const stop = startHistoryRevalidation({
+            read: async () => {
+                // Keep reads serial within each pass, including large recipient selections.
+                const records: (Notification | null)[] = [];
+                for (const receipt of accepted) {
+                    if (stopped || !advancedHistoryScope.active || getApiQueryCacheRevision(notificationsCacheKey) !== expectedRevision) break;
+                    try {
+                        const stored = await notificationsAPI.get(apiKey, receipt.notification_id!);
+                        if (stored.notification_id !== receipt.notification_id
+                            || (receipt.user_id !== undefined && (stored.user_id || '') !== receipt.user_id)
+                            || (receipt.channel !== undefined && stored.channel !== receipt.channel)) throw new Error('Receipt mismatch');
+                        records.push(stored);
+                    } catch {
+                        records.push(null);
+                    }
+                }
+                return records;
+            },
+            isCurrent: () => !stopped && advancedHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === expectedRevision,
+            apply: records => {
+                if (!reportedReadError && records.some(record => record === null)) {
+                    reportedReadError = true;
+                    toast.warning('Notifications accepted, but some history could not refresh yet. Use Refresh to check status.');
+                }
+                mutateApiQueryCache<{ notifications: Notification[]; total: number }>(notificationsCacheKey,
+                    existing => records.reduce((rows, record) => record ? upsertCreatedHistory(rows, record, page, pageSize, filters, acceptedMatches) : rows, existing));
+                expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
+            },
+        });
+        advancedHistoryScope.stop = () => { stopped = true; stop(); };
+    };
 
     if (!apiKey) {
         return (
@@ -218,63 +274,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     const [detailNotif, setDetailNotif] = useState<Notification | null>(null);
     const [bulkActing, setBulkActing] = useState(false);
     const pageReadInFlight = useRef(false);
-
-    const prependOptimisticNotifications = useCallback((entries: Notification[]) => {
-        if (entries.length === 0) return;
-
-        mutateApiQueryCache<{ notifications: Notification[]; total: number }>(
-            notificationsCacheKey,
-            (current) => {
-                if (!current) return current;
-
-                const existing = current.notifications || [];
-                const dedup = new Set(existing.map((item) => item.notification_id));
-                const fresh = entries.filter((item) => !dedup.has(item.notification_id));
-                if (fresh.length === 0) return current;
-
-                return {
-                    ...current,
-                    total: Math.max(0, (current.total || 0) + fresh.length),
-                    notifications: [...fresh, ...existing].slice(0, pageSize),
-                };
-            }
-        );
-    }, [notificationsCacheKey, pageSize]);
-
-    const buildOptimisticNotification = useCallback((input: {
-        userId: string;
-        channel: Notification['channel'];
-        priority: Notification['priority'];
-        templateId?: string;
-        data?: Record<string, any>;
-        scheduledAt?: string;
-        metadata?: Record<string, any>;
-    }): Notification => {
-        const now = new Date().toISOString();
-        const optimisticId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-            ? crypto.randomUUID()
-            : `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-
-        return {
-            notification_id: optimisticId,
-            app_id: '',
-            user_id: input.userId,
-            channel: input.channel,
-            priority: input.priority,
-            status: input.scheduledAt ? 'pending' : 'queued',
-            content: {
-                title: '',
-                body: '',
-                data: input.data,
-                media_url: (input.data?.media_url as string | undefined) || undefined,
-            },
-            template_id: input.templateId,
-            metadata: input.metadata,
-            scheduled_at: input.scheduledAt,
-            created_at: now,
-            updated_at: now,
-        };
-    }, []);
 
     const toggleSelect = (id: string) => {
         setSelectedIds(prev => {
@@ -1317,6 +1316,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
         advSendInFlight.current = true;
         setAdvSending(true);
+        advancedHistoryScope.stop?.();
+        advancedHistoryScope.stop = null;
+        const historyRevisionBeforeSend = getApiQueryCacheRevision(notificationsCacheKey);
         try {
             const customData = parseCustomData(dataInput);
             if (customData === null) {
@@ -1383,26 +1385,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 // Keep the submit guard until every launched endpoint finishes,
                 // even when an earlier endpoint has already failed.
                 const outcomes = await Promise.allSettled(sendPromises);
+                reconcileAdvancedHistory(outcomes.flatMap(outcome => outcome.status === 'fulfilled' && outcome.value ? [outcome.value] : []), historyRevisionBeforeSend);
                 const failed = outcomes.find(outcome => outcome.status === 'rejected');
                 if (failed?.status === 'rejected') throw failed.reason;
-                prependOptimisticNotifications(
-                    targets.map((target) =>
-                        buildOptimisticNotification({
-                            userId: `webhook:${target}`,
-                            channel: payload.channel,
-                            priority: payload.priority,
-                            templateId: payload.template_id,
-                            data: customData,
-                            scheduledAt: payload.scheduled_at,
-                            metadata: {
-                                ...(payload.metadata || {}),
-                                webhook_target: target,
-                            },
-                        })
-                    )
-                );
             } else if (userIds.length > 1) {
-                await notificationsAPI.sendBulk(apiKey, {
+                const result = await notificationsAPI.sendBulk(apiKey, {
                     user_ids: userIds,
                     channel: payload.channel,
                     priority: payload.priority,
@@ -1415,33 +1402,16 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                     // Rich webhook content propagates to bulk recipients identically.
                     ...richPayload,
                 });
-                prependOptimisticNotifications(
-                    userIds.map((uid) =>
-                        buildOptimisticNotification({
-                            userId: uid,
-                            channel: payload.channel,
-                            priority: payload.priority,
-                            templateId: payload.template_id,
-                            data: customData,
-                            scheduledAt: payload.scheduled_at,
-                            metadata: payload.metadata,
-                        })
-                    )
-                );
+                reconcileAdvancedHistory(Array.isArray(result?.items) ? result.items : [], historyRevisionBeforeSend);
+                if (Number.isSafeInteger(result?.sent) && Number.isSafeInteger(result?.total)
+                    && result.sent >= 0 && result.total > result.sent) {
+                    toast.warning(`${result.sent} of ${result.total} accepted. Review recipients and delivery history before sending again.`);
+                    return;
+                }
             } else {
                 const singleUserId = userIds[0] || formData.user_id;
-                await notificationsAPI.send(apiKey, { ...payload, user_id: singleUserId });
-                prependOptimisticNotifications([
-                    buildOptimisticNotification({
-                        userId: singleUserId,
-                        channel: payload.channel,
-                        priority: payload.priority,
-                        templateId: payload.template_id,
-                        data: customData,
-                        scheduledAt: payload.scheduled_at,
-                        metadata: payload.metadata,
-                    }),
-                ]);
+                const accepted = await notificationsAPI.send(apiKey, { ...payload, user_id: singleUserId });
+                reconcileAdvancedHistory(accepted ? [accepted] : [], historyRevisionBeforeSend);
             }
 
             resetAdvRichContent();
@@ -1452,7 +1422,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             setDataInput('');
             setAdvDigestRuleId('');
             clearFormMedia();
-            toast.success('Notification(s) sent successfully!');
+            toast.success('Notifications accepted. Check delivery status in history.');
         } catch (error) {
             console.error('Failed to send notification:', error);
             const msg = extractErrorMessage(error, 'Failed to send notification');
