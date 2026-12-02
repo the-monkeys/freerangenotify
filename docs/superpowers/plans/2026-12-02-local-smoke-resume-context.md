@@ -1,6 +1,14 @@
 # Local smoke campaign: restart context
 
-Last reconciled: 2026-12-02 04:45 UTC. This is the current restart index. Historical evidence remains in [results](2026-11-30-local-smoke-overview-results.md) and Git; do not infer current state from older entries.
+Last reconciled: 2026-12-02 05:10 UTC. This is the current restart index. Historical evidence remains in [results](2026-11-30-local-smoke-overview-results.md) and Git; do not infer current state from older entries.
+
+### Current override of historical repair notes below
+
+Both Go repairs committed separately:8d6c3c1 HTTP contracts/validation and64ac7c2 retained history. API-only activation completed05:04:04.980UTC: source64ac7c29dd71316c7e3ea9329ff4106f3f62a7a8/image sha256:33bc15b60eb1113a164e973cbc2f3fafcbc92152787346875e42a370bf1211e5. Worker remains3bf31ca/a5b655bc/container4a30aca318a2, unchanged. All103 other containers preserved. Eighth build/refresh helpers completed; never rerun their exclusive intents. Core override now pins this API image and retained worker; all config/env/keys/billing containment unchanged. Protection accepts only the known invoice mismatch, no additional changes.
+
+Live API verification completed: exact retained2 history rows/total, pagination, foreign history empty,9 denied/malformed status checks passed401/404/400 with documents unchanged. Native history shows2 rows/2 total, closed afterward, rule inactive.20 warm reads p50=60.06ms,p95=92.30ms,max=561.81ms;500ms p95 local budget passed, not production certification; prior cold6275ms remains recorded. Current baseline62 notifications/60 mail unchanged. New authoritative artifacts use prefix digest-runtime-eighth-phase01-: before.json, after-api.json, api-result.json, benchmark-result.json and benchmark-after.json in private MSG91 plan evidence folder. Do not replay API negative writes or completed send admissions.
+
+NEXT: fix the confirmed unnamed small Digest row menu and pointer-only status Badge with semantic named44px controls and meaningful regression tests; build UI, native keyboard/status and390/768/1440 checks with guarded no-event fixture and preserved data. Remaining max-batch/positive-duration/template/roles/all-channel acceptance stays open. Older statements below saying activation/checks pending are superseded by this block and newest results.
 
 ## Start here
 
