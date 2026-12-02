@@ -854,6 +854,8 @@ export interface StepResult {
     status: StepResultStatus;
     notification_id?: string;
     digest_count?: number;
+    digest_batch_id?: string;
+    digest_execution_id?: string;
     started_at?: string;
     completed_at?: string;
     error?: string;

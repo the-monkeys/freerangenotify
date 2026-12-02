@@ -43,6 +43,9 @@ func (s *workflowService) Create(ctx context.Context, appID string, req *workflo
 		zap.String("name", req.Name),
 		zap.String("trigger_id", req.TriggerID))
 
+	if err := workflow.ValidateDigestSteps(req.Steps); err != nil {
+		return nil, errors.BadRequest(err.Error())
+	}
 	ctx = channelconnection.WithEnvironment(ctx, req.EnvironmentID)
 	// Check for duplicate trigger_id within the same app/environment
 	existing, _ := s.repo.GetWorkflowByTrigger(ctx, appID, req.TriggerID)
@@ -104,6 +107,10 @@ func (s *workflowService) Update(ctx context.Context, id, appID string, req *wor
 	}
 	if wf.AppID != appID {
 		return nil, errors.NotFound("workflow", id)
+	}
+
+	if err := workflow.ValidateDigestSteps(req.Steps); err != nil {
+		return nil, errors.BadRequest(err.Error())
 	}
 
 	if req.Name != nil {

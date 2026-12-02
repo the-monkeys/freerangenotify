@@ -2,6 +2,7 @@ import React, { useState, useEffect, useId } from 'react';
 import type { WorkflowStep, WorkflowStepType, StepConfig, StepCondition, Template } from '../../types';
 import { templatesAPI } from '../../services/api';
 import ResourcePicker from '../ResourcePicker';
+import { isValidWorkflowDigest } from '../../lib/workflow-digest';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -73,7 +74,7 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
             case 'delay':
                 return !!config.duration;
             case 'digest':
-                return !!config.digest_key && !!config.window;
+                return isValidWorkflowDigest(config);
             case 'condition':
                 return !!config.condition?.field && !!config.condition?.operator;
             default:
@@ -82,6 +83,7 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
     };
 
     const handleSave = () => {
+        if (!isValid()) return;
         const stepName = name.trim() || STEP_TYPES.find(t => t.value === type)?.label || 'Step';
         onSave({
             name: stepName,
@@ -206,6 +208,9 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
             {/* ── Digest Config ── */}
             {type === 'digest' && (
                 <div className="space-y-4">
+                    <p className="text-xs text-muted-foreground">
+                        Cancel before collection to exclude an event. Later cancellation does not remove an event from the collected batch.
+                    </p>
                     <div className="space-y-2">
                         <Label htmlFor={`${formId}-digest-key`}>Digest Key <span className="text-destructive">*</span></Label>
                         <Input
@@ -215,7 +220,7 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
                             placeholder="e.g., user_activities"
                         />
                         <p className="text-xs text-muted-foreground">
-                            Events with the same key are grouped together
+                            Events for the same subscriber and key are grouped. If a payload field has this name, different values form separate groups.
                         </p>
                     </div>
                     <div className="space-y-2">
@@ -227,20 +232,20 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
                             placeholder="e.g., 1h, 30m"
                         />
                         <p className="text-xs text-muted-foreground">
-                            How long to accumulate events before flushing
+                            Use a positive duration, such as 30s or 1h30m. Add a following channel step to deliver the summary.
                         </p>
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor={`${formId}-max-batch`}>Max Batch</Label>
                         <Input
                             id={`${formId}-max-batch`} className="min-h-11"
-                            type="number"
+                            type="number" min="0" step="1"
                             value={config.max_batch ?? ''}
-                            onChange={(e) => setConfig({ ...config, max_batch: parseInt(e.target.value) || 0 })}
+                            onChange={(e) => setConfig({ ...config, max_batch: e.target.value === '' ? 0 : Number(e.target.value) })}
                             placeholder="0 = unlimited"
                         />
                         <p className="text-xs text-muted-foreground">
-                            Maximum events per digest. 0 means unlimited
+                            Maximum events in each summary. 0 means unlimited; extra events form another summary.
                         </p>
                     </div>
                 </div>

@@ -2,6 +2,20 @@
 
 
 
+
+## 2026-12-02 12:24 UTC: Workflow Digest source candidate and review repairs verified
+
+User-approved real aggregation replaces the placeholder in the local source candidate. It registers tenant/environment/workflow-version/step/subscriber/group-scoped events, waits at the original deadline, seals windows, preserves every capped remainder and hands off one shared continuation per chunk through the normal channel service. Optional execution/results metadata preserves old reads. API newly submitted Digest settings validate before any definition mutation; legacy status-only updates remain supported. UI provides valid-window/cap guidance and shared delivery execution references. No vendor branding or unnecessary em dash was introduced.
+
+Separate local concurrency fix e2131d1 prevents conditional execution writes/cancellation from overwriting changed state; source tests33top/75including selected passed. Full feature candidate RED includes the actual committed e2131d1 placeholder failing the corrected persistence-aware test. Actual isolated Redis/-race queue6top/18 and store6top/26 passed, then engine/store16top/42. Fresh whole-feature review found4material issues: blocked oldest50groups starve later tenants; completed-prefix rescans prevent bounded progress; retry plans miss definition changes; replacement leader changes frozen top-level payload. Corrected review-red2 reproduced all4; one repair pass adds durable per-member/chunk cursors, retry rotation preserving collection deadlines, persistent definition-failure handling and frozen first-event payloads. Review-green20top/50 passed. A submillisecond deadline regression RED then exact timestamp guard addresses early sealing.
+
+Final complete orchestrator/queue packages with private ephemeral Redis and -race:49top/103including passes;4top/9standalone Redis cases skipped, no failures. Selected affected source Go gate86top/177including passes/18top33skips preceded review repair; overlapping totals are not additive. UI39checks passed; TypeScript/Vite build exited0 in28.23s. These counts do not equal completed product features.
+
+Native built editor390/768/1440: all Digest fields43.996px high and fit328.37/517.92/736.34px widths; document scroll widths376/754/1426. Mobile0s window and1.5batch limit disable Add Step;1h30m/cap2 enables it. Keyboard Tab→Cancel→Enter discards unsaved step; Back returns list; viewport reset. Pre-build cached navigation initially requested an obsolete dynamic chunk, current-build reload recovered; no data save. Selected application label still shows its known lazy-placeholder gap, not certified fixed.
+
+workflow-digest-before-phase01-snapshot.json12:22:49.970UTC preserves exact prior72notifications/67mail/5inactiveWorkflows/7terminal executions and all profiles/templates/files/providers/rules/runtime/foreign data. API12/fb12642 and worker14/1e2d04e remain unchanged. Feature source commit/build/guarded paired refresh and actual Mailpit summary/cap/cancel plus saved fixture history/device/reload are still pending. No release/full Workflow sign-off;3/16 core checkpoints unchanged. Production registrations/activity/paying customers/revenue unknown/unverified, no distribution work authorized/performed.
+
+
 ## 2026-12-02 11:35 UTC: read/unread Workflow branches live verified
 
 Read-state source1e2d04e is committed locally; no push/production. Guarded fourteenth worker activation11:28:07.961UTC/image02eb004d/source1e2d04e/container7c3dc684 retained exact API12/fb12642 and103 other containers, keys/env/mounts/ports/network/commands and billing OFF/Mailpit/mock. Original protection before/after reports no additional changes; old invoice reminder delta remains explicitly unresolved historical evidence.

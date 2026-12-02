@@ -70,7 +70,7 @@ const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({ stepResults, appI
                                 </span>
                             </div>
 
-                            <div className="flex items-center gap-3 mt-0.5">
+                            <div className="flex flex-wrap items-center gap-3 mt-0.5">
                                 <span className={`text-xs font-medium ${cfg.color}`}>
                                     {cfg.label}
                                 </span>
@@ -97,10 +97,16 @@ const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({ stepResults, appI
                                 )}
                                 {result.digest_count != null && (
                                     <span className="text-xs text-muted-foreground">
-                                        {result.digest_count} digested
+                                        {result.digest_count > 0 ? `${result.digest_count} ${result.digest_count === 1 ? 'event' : 'events'} aggregated` : 'No aggregation recorded'}
                                     </span>
                                 )}
                             </div>
+
+                            {result.digest_execution_id && (
+                                <p className="mt-1 text-xs text-muted-foreground break-all">
+                                    Delivery execution: <code>{result.digest_execution_id}</code>
+                                </p>
+                            )}
 
                             {result.error && (
                                 <p className="mt-1 text-xs text-red-500 bg-red-50 dark:bg-red-950/30 px-2 py-1 rounded">

@@ -70,6 +70,11 @@ func (e *Engine) Start(ctx context.Context) {
 	e.wg.Add(1)
 	go e.delayedPoller(ctx)
 
+	if e.redisClient != nil {
+		e.wg.Add(1)
+		go e.workflowDigestPoller(ctx)
+	}
+
 	// Recovery — re-enqueues stale executions
 	e.wg.Add(1)
 	go e.recovery(ctx)
@@ -144,6 +149,18 @@ func (e *Engine) executeStep(ctx context.Context, item *queue.WorkflowQueueItem,
 		e.failExecution(ctx, exec, "workflow environment differs from admitted execution; reconcile before retrying")
 		return
 	}
+	if item.DigestAttemptID != "" {
+		promoted, err := e.resumeWorkflowDigestContinuation(ctx, exec, wf, item)
+		if err != nil {
+			logger.Error("Workflow Digest continuation rejected", zap.Error(err))
+			return
+		}
+		if !promoted {
+			return
+		}
+	} else if exec.DigestContinuation != nil && exec.CurrentStepID == exec.DigestContinuation.DigestStepID && item.StepID != exec.CurrentStepID {
+		return // Ordinary recovery must never bypass a prepared handoff.
+	}
 	// Find the current step
 	var step *workflow.Step
 	for i := range wf.Steps {
@@ -160,6 +177,9 @@ func (e *Engine) executeStep(ctx context.Context, item *queue.WorkflowQueueItem,
 		return
 	}
 
+	if result, exists := exec.StepResults[step.ID]; exists && result.Status == workflow.StepStatusCompleted && exec.CurrentStepID != step.ID {
+		return // Reject an already-consumed continuation or stale Digest timer.
+	}
 	// Check skip_if condition
 	if step.SkipIf != nil {
 		skip, conditionErr := e.evaluateCondition(ctx, step.SkipIf, exec)
@@ -198,14 +218,8 @@ func (e *Engine) executeStep(ctx context.Context, item *queue.WorkflowQueueItem,
 		return // Don't advance — the delayed item will re-enter the queue
 
 	case workflow.StepTypeDigest:
-		count, err := e.executeDigestStep(ctx, exec, step)
-		if err != nil {
-			result.Status = workflow.StepStatusFailed
-			result.Error = err.Error()
-		} else {
-			result.Status = workflow.StepStatusCompleted
-			result.DigestCount = count
-		}
+		e.executeWorkflowDigestStep(ctx, exec, wf, step, logger)
+		return
 
 	case workflow.StepTypeCondition:
 		// Evaluate condition and advance to either on_success or on_failure
@@ -314,21 +328,6 @@ func (e *Engine) executeDelayStep(ctx context.Context, exec *workflow.WorkflowEx
 		StepID: step.ID, Status: workflow.StepStatusCompleted, StartedAt: &startedAt, CompletedAt: &now,
 	}
 	e.advanceToNext(ctx, exec, wf, step, workflow.StepStatusCompleted, logger)
-}
-
-// executeDigestStep is a placeholder for digest integration within workflows.
-func (e *Engine) executeDigestStep(ctx context.Context, exec *workflow.WorkflowExecution, step *workflow.Step) (int, error) {
-	// In workflow context, digest steps accumulate events.
-	// The actual digest logic is handled by DigestManager in the notification pipeline.
-	// Here, we log and advance — the workflow step represents the point
-	// where accumulation was configured.
-	e.logger.Info("Digest step executed in workflow",
-		zap.String("execution_id", exec.ID),
-		zap.String("step_id", step.ID),
-		zap.String("digest_key", step.Config.DigestKey),
-		zap.String("window", step.Config.Window))
-
-	return 0, nil
 }
 
 func (e *Engine) advanceToNext(ctx context.Context, exec *workflow.WorkflowExecution, wf *workflow.Workflow, currentStep *workflow.Step, status workflow.StepStatus, logger *zap.Logger) {

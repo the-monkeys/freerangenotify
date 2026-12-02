@@ -348,6 +348,62 @@ Authorization: Bearer ${FRN_API_KEY}
 
 This endpoint accepts preference fields, not a `channels` array. Update timezone and language through `PUT /v1/users/{user_id}`. Read the current preferences before changing them and preserve fields your editor does not expose.
 
+### Workflow Digest aggregation
+
+Local release candidate: source and isolated Redis checks are verified; the source-pinned API/worker and Mailpit walkthrough are pending. This section describes the candidate contract, not a production deployment claim.
+
+A Workflow Digest step collects trigger payloads, then continues the following channel step once for each batch. It is separate from standalone Digest Rules. Both workflow and Digest features must be enabled and the worker must run with Redis. Use your application's API credential from your backend throughout, retaining the owning environment and subscriber ID.
+
+```http
+POST /v1/workflows/
+Authorization: Bearer ${FRN_API_KEY}
+Content-Type: application/json
+
+{
+  "name": "Project updates",
+  "trigger_id": "project_update",
+  "status": "active",
+  "steps": [
+    {"id":"collect","name":"Collect updates","type":"digest","order":1,
+     "config":{"digest_key":"project_id","window":"30s","max_batch":20},
+     "on_success":"summary"},
+    {"id":"summary","name":"Send summary","type":"channel","order":2,
+     "config":{"channel":"email","template_id":"YOUR_OWNED_TEMPLATE_ID"}}
+  ]
+}
+```
+
+Create returns201 with the workflow in `data`. Keep its ID and step IDs when editing. A positive Go duration is required, such as `30s`, `1.5m` or `1h30m`; `1d`, zero and negative windows are rejected. `max_batch` must be a nonnegative integer. Zero means unlimited. A cap20 with21 collected events creates20-event and1-event continuations; overflow is retained.
+
+Trigger it once per event:
+
+```http
+POST /v1/workflows/trigger
+Authorization: Bearer ${FRN_API_KEY}
+Content-Type: application/json
+
+{
+  "trigger_id":"project_update",
+  "user_id":"YOUR_SUBSCRIBER_ID",
+  "transaction_id":"YOUR_EVENT_ID",
+  "payload":{"project_id":"project-42","customer_name":"Local Customer","title":"Update one"}
+}
+```
+
+Accepted execution returns202 in `data`. Acceptance does not mean email delivery. The existing transaction-ID retry check covers active executions; it is not a permanent deduplication guarantee after completion. Reconcile a timeout by reading recorded execution/notification IDs instead of blindly triggering again.
+
+Events group by application, environment, workflow definition/version, Digest step, subscriber and configured key. If a top-level payload field matches `digest_key`, each distinct JSON value forms a separate group. If the field is absent, events share the missing-value group for that configured key. The first registration starts the window. Duplicate processing of one execution does not reset its deadline or add an event; two separately admitted executions with identical payloads count as two events.
+
+The batch preserves its first collected event's top-level variables, including if its delivery execution changes, and receives `events` (complete original payloads), `event_count` and `digest_group`. Go templates may use `{{.event_count}}` and `{{range .events}}{{.title}}{{end}}`. `Events`, `Count`, `FirstEvent` and `LastEvent` are compatibility aliases. Declare the variables your template needs. The channel step uses normal notification validation, routing and delivery; historical channel enums remain supported.
+
+Cancel an execution with `POST /v1/workflows/executions/{id}/cancel`. Contributions cancelled before collection are excluded. Once a batch is collected, its payload/count are immutable; later cancellation does not retract that contribution. Cancelling a leader before handoff can select another active contributor. Cancellation after admission still follows the existing execution/delivery boundary; there is no cross-store/provider rollback. All-cancelled groups do not send. A changed workflow graph/version while waiting fails the pending Digest safely instead of sending through the changed graph.
+
+`GET /v1/workflows/executions?limit=20&offset=0` returns the application's scoped page with `data` and `total`; add `workflow_id` to filter. Default limit20, maximum100; send a nonnegative offset. `GET /v1/workflows/executions/{id}` returns one owned execution in `data`. Digest results include `digest_count`, optional `digest_batch_id` and `digest_execution_id`. Contributing executions complete their aggregation when the shared continuation is admitted; delivery/failure appears on the continuing execution's channel result and notification ID. A terminal Digest completes collection without sending. Old execution documents omit the new optional fields and remain readable.
+
+Malformed or invalid newly submitted Digest settings return400 before saving, missing/invalid credentials return401 and another application's known IDs return404. Status-only updates preserve stored legacy definitions; they do not silently rewrite old configuration. A runtime storage failure remains waiting/recoverable or records a failure, never a fabricated successful count0.
+
+Redis retains pending groups, plans and receipts across a worker restart using its configured persistence. Finished evidence expires after7days. Queue admission uses an immutable receipt to reconcile retries, but generic workflow recovery and provider dispatch remain at least once. Redis data loss, arbitrary channel-worker crashes and production-scale throughput are not certified exactly once by this change. Full environment isolation remains subject to the known deferred issues below.
+
 ### Subscriber to email workflow
 
 Use the same application's credential throughout. First create or look up the subscriber using the user endpoints above and retain `data.user_id`. Use `external_id` to associate that subscriber with your customer record.
