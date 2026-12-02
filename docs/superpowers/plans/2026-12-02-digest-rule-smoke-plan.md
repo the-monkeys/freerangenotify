@@ -12,6 +12,14 @@ Acceptance remains partial until API validation, roles, max-batch semantics, tem
 
 Production/growth measures remain unknown; local registrations/deliveries are excluded from production growth. No outreach/distribution action authorized here.
 
+## Batch-size follow-up, 2026-12-02
+
+The existing documents/IMPLEMENTATION_PLAN.md contract defines MaxBatch as maximum events per digest message, with0 unlimited. DigestManager currently never uses the field. Preserve the collection window and split its captured events into messages of at most the configured positive cap; retain0/unlimited behavior. Do not discard excess events or reinterpret the cap as an early-send threshold.
+
+1. Reproduce with the actual DigestManager and private ephemeral Redis inside an isolated network-disabled test build. Use in-memory notification service/repository boundaries; no live stack, original queues, Mailpit or external provider calls. Cover caps1/2/0, exact event IDs/counts, application/user/template routing, a failed later chunk, and an event arriving while a chunk sends. Record RED before source edits.
+2. Implement bounded chunks while preserving progress: remove only exact members whose consolidated send succeeded, and mark only their source IDs. Leave failed/unprocessed members for retry. Do not delete the accumulator wholesale. Atomically retire the flush schedule only when the accumulator is empty, so concurrent arrivals retain a scheduled flush. Check Redis mutation errors explicitly. Investigate existing multi-worker/crash/uncertain-send limitations separately rather than claim exactly-once behavior without evidence.
+3. Run targeted GREEN and appropriate orchestrator compatibility checks. Record the whole-scope review/remaining risks. Commit this verified fix separately. Runtime worker activation requires a new explicitly pinned worker-only candidate with current API retained, original-data/recurrence guards and billing jobs OFF; do not reuse completed API-only helpers or resend the earlier digest journey. Until activation/live verification, record source-tested/runtime-unverified accurately.
+
 
 ### Confirmed follow-up repairs after bounded live delivery
 

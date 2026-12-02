@@ -168,95 +168,104 @@ func (dm *DigestManager) flushReady(ctx context.Context) {
 				zap.Error(err))
 			continue
 		}
-		// Remove from flush schedule
-		dm.redisClient.ZRem(ctx, digestFlushKey, redisKey)
 	}
 }
 
+// A new event can arrive after the flush snapshot. Retire the schedule only
+// when the accumulator is still empty in the same Redis operation.
+var retireEmptyDigestSchedule = redis.NewScript(`
+if redis.call('ZCARD', KEYS[1]) == 0 then
+    return redis.call('ZREM', KEYS[2], KEYS[1])
+end
+return 0
+`)
+
+func (dm *DigestManager) finishDigestFlush(ctx context.Context, redisKey string) error {
+	if _, err := retireEmptyDigestSchedule.Run(ctx, dm.redisClient, []string{redisKey, digestFlushKey}).Result(); err != nil {
+		return fmt.Errorf("failed to reconcile digest schedule: %w", err)
+	}
+	return nil
+}
+
 func (dm *DigestManager) flushOneDigest(ctx context.Context, redisKey string) error {
-	// Get all accumulated events
-	results, err := dm.redisClient.ZRangeByScore(ctx, redisKey, &redis.ZRangeBy{
-		Min: "-inf",
-		Max: "+inf",
-	}).Result()
+	// Capture one collection window. Later arrivals belong to a subsequent flush.
+	results, err := dm.redisClient.ZRangeByScore(ctx, redisKey, &redis.ZRangeBy{Min: "-inf", Max: "+inf"}).Result()
 	if err != nil {
 		return err
 	}
-
 	if len(results) == 0 {
-		return nil
+		return dm.finishDigestFlush(ctx, redisKey)
 	}
 
-	// Parse events
 	var events []map[string]interface{}
-	for _, r := range results {
+	var members []interface{}
+	for _, raw := range results {
 		var event map[string]interface{}
-		if err := json.Unmarshal([]byte(r), &event); err != nil {
+		if err := json.Unmarshal([]byte(raw), &event); err != nil || event == nil {
 			continue
 		}
 		events = append(events, event)
+		members = append(members, raw)
+	}
+	if len(events) == 0 {
+		return fmt.Errorf("digest accumulator has no readable events")
 	}
 
-	// Parse the redis key: frn:digest:{app_id}:{digest_key}:{user_id}:{group_val}
 	parts := parseDigestKey(redisKey)
 	if parts == nil {
-		dm.logger.Error("Failed to parse digest key", zap.String("key", redisKey))
-		dm.redisClient.Del(ctx, redisKey)
-		return nil
+		return fmt.Errorf("invalid digest accumulator key")
 	}
 
-	// Look up rule to get channel and template (required for email, push, etc.)
+	// Retain the existing fallback for unavailable rules; policy changes belong
+	// to a separate rule-lifecycle decision.
 	rule, err := dm.digestRepo.GetActiveByKey(ctx, parts.appID, parts.digestKey)
 	channel := notification.ChannelInApp
 	templateID := ""
+	batchSize := len(events)
 	if err == nil && rule != nil {
 		channel = notification.Channel(rule.Channel)
 		templateID = rule.TemplateID
-	}
-
-	// Send a consolidated digest notification (rule's template_id is required for email/push channels)
-	req := notification.SendRequest{
-		AppID:       parts.appID,
-		UserID:      parts.userID,
-		Channel:     channel,
-		TemplateID:  templateID,
-		Priority:    notification.PriorityNormal,
-		Title:       fmt.Sprintf("You have %d new notifications", len(events)),
-		Body:        fmt.Sprintf("%d notifications have been batched for you.", len(events)),
-		Data: map[string]interface{}{
-			"events":       events,
-			"event_count":  len(events),
-			"digest_group": parts.groupVal,
-		},
-	}
-
-	if _, err := dm.notifService.Send(ctx, req); err != nil {
-		return fmt.Errorf("failed to send digest notification: %w", err)
-	}
-
-	// Mark accumulated notifications as digested (so UI shows correct status)
-	ids := make([]string, 0, len(events))
-	for _, e := range events {
-		if nid, ok := e["notification_id"].(string); ok && nid != "" {
-			ids = append(ids, nid)
-		}
-	}
-	if len(ids) > 0 && dm.notifRepo != nil {
-		if err := dm.notifRepo.BulkUpdateStatus(ctx, ids, notification.StatusDigested); err != nil {
-			dm.logger.Warn("Failed to mark notifications as digested",
-				zap.Strings("notification_ids", ids),
-				zap.Error(err))
+		if rule.MaxBatch > 0 && rule.MaxBatch < batchSize {
+			batchSize = rule.MaxBatch
 		}
 	}
 
-	dm.logger.Info("Digest flushed",
-		zap.String("key", redisKey),
-		zap.Int("event_count", len(events)))
+	for start := 0; start < len(events); start += batchSize {
+		end := start + batchSize
+		if end > len(events) {
+			end = len(events)
+		}
+		batch := events[start:end]
+		req := notification.SendRequest{
+			AppID: parts.appID, UserID: parts.userID, Channel: channel,
+			TemplateID: templateID, Priority: notification.PriorityNormal,
+			Title: fmt.Sprintf("You have %d new notifications", len(batch)),
+			Body:  fmt.Sprintf("%d notifications have been batched for you.", len(batch)),
+			Data:  map[string]interface{}{"events": batch, "event_count": len(batch), "digest_group": parts.groupVal},
+		}
+		if _, err := dm.notifService.Send(ctx, req); err != nil {
+			return fmt.Errorf("failed to send digest notification: %w", err)
+		}
 
-	// Clear the accumulator
-	dm.redisClient.Del(ctx, redisKey)
-
-	return nil
+		ids := make([]string, 0, len(batch))
+		for _, event := range batch {
+			if id, ok := event["notification_id"].(string); ok && id != "" {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) > 0 && dm.notifRepo != nil {
+			if err := dm.notifRepo.BulkUpdateStatus(ctx, ids, notification.StatusDigested); err != nil {
+				dm.logger.Warn("Failed to mark notifications as digested", zap.Strings("notification_ids", ids), zap.Error(err))
+			}
+		}
+		// Preserve successful progress when a later chunk fails, and never
+		// delete events that arrived after the snapshot.
+		if err := dm.redisClient.ZRem(ctx, redisKey, members[start:end]...).Err(); err != nil {
+			return fmt.Errorf("failed to acknowledge admitted digest events: %w", err)
+		}
+		dm.logger.Info("Digest flushed", zap.String("key", redisKey), zap.Int("event_count", len(batch)))
+	}
+	return dm.finishDigestFlush(ctx, redisKey)
 }
 
 // Shutdown gracefully stops the digest manager.
