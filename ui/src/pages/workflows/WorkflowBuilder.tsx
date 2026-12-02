@@ -17,15 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/ca
 import { ArrowLeft, Plus, ChevronDown, Loader2, Play, Save } from 'lucide-react';
 import { toast } from 'sonner';
 
-interface BuilderStep {
-    name: string;
-    type: WorkflowStep['type'];
-    order: number;
-    config: WorkflowStep['config'];
-    on_success?: string;
-    on_failure?: string;
-    skip_if?: WorkflowStep['skip_if'];
-}
+type BuilderStep = Omit<WorkflowStep, 'id'> & { id?: string };
 
 const WorkflowBuilder: React.FC = () => {
     const formId = useId();
@@ -79,7 +71,7 @@ const WorkflowBuilder: React.FC = () => {
                     setDescription(w.description || '');
                     setTriggerId(w.trigger_id);
                     setStatus(w.status);
-                    setSteps(w.steps.map(({ id: _id, ...rest }) => rest));
+                    setSteps(w.steps.map(step => ({ ...step })));
                 })
                 .catch(() => toast.error('Failed to load workflow'))
                 .finally(() => setLoadingWorkflow(false));
@@ -109,7 +101,7 @@ const WorkflowBuilder: React.FC = () => {
 
     const updateStep = (index: number, step: BuilderStep) => {
         setSteps(prev =>
-            prev.map((s, i) => (i === index ? { ...step, order: i + 1 } : s))
+            prev.map((s, i) => (i === index ? { ...s, ...step, order: i + 1 } : s))
         );
         setEditingStepIndex(null);
         setShowStepEditor(false);
@@ -147,7 +139,8 @@ const WorkflowBuilder: React.FC = () => {
             };
 
             if (isEditMode && id) {
-                await workflowsAPI.update(apiKey, id, payload);
+                const saved = await workflowsAPI.update(apiKey, id, payload);
+                setSteps(saved.steps.map(step => ({ ...step })));
                 if (targetStatus) setStatus(targetStatus);
                 toast.success(`Workflow ${targetStatus === 'active' ? 'activated' : 'saved'}`);
             } else {
@@ -354,7 +347,7 @@ const WorkflowBuilder: React.FC = () => {
                         {steps.map((step, index) => (
                             <React.Fragment key={index}>
                                 <WorkflowStepCard
-                                    step={{ ...step, id: `step-${index}` }}
+                                    step={{ ...step, id: step.id || `step-${index}` }}
                                     index={index}
                                     onEdit={() => {
                                         setEditingStepIndex(index);
