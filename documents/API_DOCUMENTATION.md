@@ -350,7 +350,7 @@ This endpoint accepts preference fields, not a `channels` array. Update timezone
 
 ### Workflow Digest aggregation
 
-Local release candidate: source and isolated Redis checks are verified; the source-pinned API/worker and Mailpit walkthrough are pending. This section describes the candidate contract, not a production deployment claim.
+Local release candidate: the source-pinned API/worker and local Mailpit walkthrough verified grouping, capped remainders, subscriber/group isolation, cancellation before collection, saved reload and credential denials. These are local checks, not a production deployment claim. Worker-process recovery and full Workflow-tab acceptance remain separately recorded in the local campaign.
 
 A Workflow Digest step collects trigger payloads, then continues the following channel step once for each batch. It is separate from standalone Digest Rules. Both workflow and Digest features must be enabled and the worker must run with Redis. Use your application's API credential from your backend throughout, retaining the owning environment and subscriber ID.
 

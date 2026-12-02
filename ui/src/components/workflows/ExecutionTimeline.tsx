@@ -103,7 +103,7 @@ const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({ stepResults, appI
                             </div>
 
                             {result.digest_execution_id && (
-                                <p className="mt-1 text-xs text-muted-foreground break-all">
+                                <p className="mt-1 text-xs text-muted-foreground whitespace-normal break-all">
                                     Delivery execution: <code>{result.digest_execution_id}</code>
                                 </p>
                             )}

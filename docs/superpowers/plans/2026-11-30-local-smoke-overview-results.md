@@ -3,6 +3,27 @@
 
 
 
+
+## 2026-12-02 12:47 UTC: live Workflow Digest grouping/cap/isolation/cancel pass; tablet reference repair
+
+Feature93be99b is committed locally and source-pinned API+worker15 activated12:29:33.557UTC. API3e0887d5/imagec5589846 and workerc2896c57/image1b86b1fb retain exact prior keys/envhashd7f87829306f0b860c5c60395fdd3eb10d35cde10d1097ae6db6f14c4a98c673, commands, working dirs, mounts, ports and network;102other containers unchanged. Mandatory billing flags remainOFF, SMTPMailpit/paymentmock. Protection checks before/after show no additional original changes; known older invoice reminder delta is not silently rebaselined.
+
+API negative create/update7x400 passed without mutations. New real foreign SDK key probes passed missing401, known foreign workflow/update/trigger/history/execution404, own inactive trigger400, foreign All with spoofed app ID200/total0. The first empty-data assertion expected[] but existing response isnull; completed receipts were reconciled with full no-change guards, no probe replay. Full environments remain deferred.
+
+Three disposable definitions created, base browser edit30→35s/SaveDraft/reload adopted exact version2 with IDs/branch/template/rest preserved. Positive actual API→worker→Redis→Elasticsearch→Mailpit journeys:
+
+- Base2events:2Completed executions,1summary/count2, exact original event payloads and intended subscriber.
+- Cap2/3events:3Completed, exactly2summaries/counts2+1 with all3titles retained, exact2local mails.
+- Isolation4events:4Completed,3summaries/counts2+1+1 separated by subscriberA/B and grouping value, no crossed event/recipient.
+- Cancel2events: first9ecae266 Cancelled before collection, second12a5bf6e Completed,1summary/count1 containing only retained event. Same source cancellation CAS preserved state.
+
+All summaries use retained owned count templateececbb93; template-rendered subject/body counts and local recipients checked. No live paid SMS or external webhook calls. Cleanup baseline workflow-digest-journey-phase01-cleanup-after.json12:46:51.167UTC:79full notifications/74mail/8inactiveWorkflows/18terminal executions(15Completed/3Cancelled). Original72/67/5/7 plus preceding case records/configuration and foreign app exact. All journey prepare/validation/create/adopt-ui/boundary/reconcile/base/cap/isolation/cancel/cleanup modes COMPLETE; never replay. Live worker-process recovery remains a separate new bounded acceptance case, not yet run.
+
+Native shared history showed contributor count2 and shared leader11b856df. At768px, new delivery reference inherited table-cell nowrap and overflowed its251px column to346px, overlapping Payload. Scoped paragraph whitespace-normal repairs it without changing the table or payload. Native GREEN390/768/1440: reference client/scroll493/493(table-local mobile pan),251/251(tablet wraps33.2px height),451/451desktop; code whitespace normal. Document scroll376/754/1426, no page overflow.24focused UI regressions passed, TypeScript/Vite exited0 in22.41s. Disclosures collapsed/viewport reset. Separate local UI fix commit accompanies this evidence; API/worker remain93be99b.
+
+Full Workflows still has existing unnamed hover-only step actions, picker label hydration, deep-link convenience, remaining condition/definition/role/device/control cases. No full tab/release sign-off.3/16 complete checkpoints unchanged; production registrations/activity/payers/revenue unknown/unverified, no outreach/distribution authorized/performed.
+
+
 ## 2026-12-02 12:24 UTC: Workflow Digest source candidate and review repairs verified
 
 User-approved real aggregation replaces the placeholder in the local source candidate. It registers tenant/environment/workflow-version/step/subscriber/group-scoped events, waits at the original deadline, seals windows, preserves every capped remainder and hands off one shared continuation per chunk through the normal channel service. Optional execution/results metadata preserves old reads. API newly submitted Digest settings validate before any definition mutation; legacy status-only updates remain supported. UI provides valid-window/cap guidance and shared delivery execution references. No vendor branding or unnecessary em dash was introduced.
