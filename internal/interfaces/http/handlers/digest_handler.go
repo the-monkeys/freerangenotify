@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	stderrors "errors"
 	"strconv"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/the-monkeys/freerangenotify/internal/domain/digest"
 	"github.com/the-monkeys/freerangenotify/internal/domain/resourcelink"
+	appErrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 	"github.com/the-monkeys/freerangenotify/pkg/validator"
 	"go.uber.org/zap"
 )
@@ -25,6 +27,9 @@ func (h *DigestHandler) SetDigestRepo(repo digest.Repository)     { h.digestRepo
 
 // NewDigestHandler creates a new digest handler.
 func NewDigestHandler(service digest.Service, v *validator.Validator, logger *zap.Logger) *DigestHandler {
+	if logger == nil {
+		logger = zap.NewNop()
+	}
 	return &DigestHandler{service: service, validator: v, logger: logger}
 }
 
@@ -65,9 +70,7 @@ func (h *DigestHandler) Create(c *fiber.Ctx) error {
 
 	rule, err := h.service.Create(c.Context(), appID, &req)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
@@ -107,9 +110,7 @@ func (h *DigestHandler) List(c *fiber.Ctx) error {
 
 	rules, total, err := h.service.List(c.Context(), appID, envID, linkedIDs, limit, offset)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -137,9 +138,7 @@ func (h *DigestHandler) Get(c *fiber.Ctx) error {
 
 	rule, err := h.service.Get(c.Context(), id, appID)
 	if err != nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -174,11 +173,16 @@ func (h *DigestHandler) Update(c *fiber.Ctx) error {
 		})
 	}
 
+	if err := h.validator.Validate(req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error":   "validation failed",
+			"details": err.Error(),
+		})
+	}
+
 	rule, err := h.service.Update(c.Context(), id, appID, &req)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -261,13 +265,29 @@ func (h *DigestHandler) Delete(c *fiber.Ctx) error {
 				"message": "Digest rule is not associated with this application",
 			})
 		}
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
 		"success": true,
 		"message": "digest rule deleted",
 	})
+}
+
+// serviceError preserves the digest API's error:string envelope and typed status.
+// Unexpected service failures are logged privately rather than echoed to clients.
+func (h *DigestHandler) serviceError(c *fiber.Ctx, err error) error {
+	status := fiber.StatusInternalServerError
+	message := "internal server error"
+	var typed *appErrors.AppError
+	if stderrors.As(err, &typed) {
+		status = typed.GetHTTPStatus()
+		if status < fiber.StatusInternalServerError {
+			message = typed.Message
+		}
+	}
+	if status >= fiber.StatusInternalServerError {
+		h.logger.Error("Digest rule service failed", zap.Error(err))
+	}
+	return c.Status(status).JSON(fiber.Map{"error": message})
 }
