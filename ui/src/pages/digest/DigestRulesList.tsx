@@ -241,8 +241,12 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
             }
             setShowEditor(false);
             refetch();
-        } catch {
-            toast.error('Failed to save digest rule');
+        } catch (error) {
+            const response = (error as { response?: { status?: number; data?: { error?: unknown } } } | null)?.response;
+            const detail = response?.data?.error;
+            const actionable = typeof response?.status === 'number' && response.status >= 400 && response.status < 500
+                && typeof detail === 'string' && detail.trim().length > 0 && detail.length <= 400;
+            toast.error(actionable ? detail : 'Failed to save digest rule');
         } finally {
             setSaving(false);
         }
