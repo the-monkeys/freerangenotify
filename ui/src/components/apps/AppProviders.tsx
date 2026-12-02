@@ -7,7 +7,7 @@ import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { SlidePanel } from '../ui/slide-panel';
 import ConfirmDialog from '../ConfirmDialog';
 import EmptyState from '../EmptyState';
@@ -329,11 +329,11 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>Provider Signing Key</DialogTitle>
+                        <DialogDescription>
+                            Save this signing key for <strong>{signingKeyDialog?.name}</strong>. It will not be shown again.
+                        </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-3">
-                        <p className="text-sm text-muted-foreground">
-                            Save this signing key for <strong>{signingKeyDialog?.name}</strong>. It will not be shown again.
-                        </p>
                         <div className="flex items-center gap-2">
                             <code className="flex-1 bg-muted px-3 py-2 rounded border border-border text-xs font-mono break-all select-all">
                                 {signingKeyDialog?.key}

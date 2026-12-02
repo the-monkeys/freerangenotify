@@ -1,5 +1,11 @@
 # Local smoke campaign: restart context
 
+## 2026-12-02 03:34 UTC: provider dialog semantics and touched copy
+
+- Wired the existing signing-key guidance through DialogDescription, resolving the Radix dialog aria-describedby reference without changing key generation, display, clipboard or API behavior. Real Radix primitives with only the SSR Portal boundary rendered inline verified both title and description IDs resolve (`provider-dialog-description-render-result.json`); uses a synthetic render-only key. Actual live key-dialog reopen was not repeated, so no new credential was created/rotated for this check and no clean-browser-console claim is made.
+- Replaced the Upcoming navigation item's unnecessary em dash with a colon; visible disabled WhatsApp behavior unchanged. First parenthesized aria-label failed the existing navigation regression, so wording was adjusted without weakening it.15 focused checks passed (`provider-dialog-copy-final-green.log`); included in final84-check run/build22.28s. No data/runtime change. Scope is a semantic/copy repair, not completed keyboard/screen-reader certification.
+
+
 ## 2026-12-02 03:33 UTC: provider routing checkpoint and review repair
 
 - Unified new webhook composition committed857c6d4. Fresh whole-scope review found one material issue: the new Providers link dropped the current environment. Regression reproduced the exact missing query parameter; fixed by retaining only the environment for the same application, excluding unrelated query/credential data and another application's environment.84 focused UI tests passed (`provider-review-verified-green.log`); build22.28s (`provider-review-ui-build.log`). Native Templates → Providers → Templates round trip on the existing development environment4695d378-9660-4e5c-976f-a06f5da9d14f retained it throughout. No template/provider save/send occurred on the protected Overview app. Main default-environment Notifications restored. Full Environments feature remains deferred.
