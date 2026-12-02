@@ -77,7 +77,7 @@ const AppDetailContent: React.FC = () => {
     const overviewSaveInFlight = useRef(false);
     const [webhookUrl, setWebhookUrl] = useState('');
     const [settings, setSettings] = useState<ApplicationSettings>({});
-    const { webhooks, refetch: refreshProviders } = useAppProviders(id);
+    const { webhooks, loading: providersLoading, error: providersError, refetch: refreshProviders } = useAppProviders(id);
     const overviewDirty = !!app && (appName !== app.app_name || description !== (app.description || ''));
     const overviewDirtyRef = useRef(overviewDirty);
     overviewDirtyRef.current = overviewDirty;
@@ -342,7 +342,7 @@ const AppDetailContent: React.FC = () => {
                     <TemplateLibrary key={messagingScope} />
                 )}
                 {app && activeTab === 'notifications' && (
-                    <AppNotifications key={messagingScope} apiKey={messagingApiKey} webhooks={webhooks} onUnreadCount={handleUnreadCount} ownerPhoneVerified={app.owner_phone_verified} ownerUserId={app.admin_user_id} onOwnerPhoneVerified={refreshOwnerPhoneStatus} />
+                    <AppNotifications key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} providersLoading={providersLoading} providersError={providersError} webhooks={webhooks} onUnreadCount={handleUnreadCount} ownerPhoneVerified={app.owner_phone_verified} ownerUserId={app.admin_user_id} onOwnerPhoneVerified={refreshOwnerPhoneStatus} />
                 )}
 
                 {activeTab === 'files' && (

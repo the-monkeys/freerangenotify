@@ -39,10 +39,15 @@ import UserSearchSelect from './UserSearchSelect';
 import UserMultiSelect from './UserMultiSelect';
 import CostEstimate from './notifications/CostEstimate';
 import FailureContext from './notifications/FailureContext';
+import { DeliveryChannelOptions } from './notifications/DeliveryChannelOptions';
+import { WebhookProviderGuidance } from './notifications/WebhookProviderGuidance';
 
 interface AppNotificationsProps {
     apiKey: string;
     webhooks?: Record<string, string>;
+    appId?: string;
+    providersLoading?: boolean;
+    providersError?: string | null;
     onUnreadCount?: (count: number) => void;
 	ownerPhoneVerified?: boolean;
 	ownerUserId?: string;
@@ -101,7 +106,7 @@ const SEND_FORM_INFO_CLASS = 'text-sm text-muted-foreground';
 const SEND_FORM_SECTION_CLASS = 'rounded-lg border border-border bg-background';
 type PreviewSource = 'quick' | 'advanced' | 'broadcast';
 
-const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, onUnreadCount, ownerPhoneVerified, ownerUserId, onOwnerPhoneVerified }) => {
+const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webhooks, providersLoading, providersError, onUnreadCount, ownerPhoneVerified, ownerUserId, onOwnerPhoneVerified }) => {
     const [page, setPage] = useState(1);
     const [pageSize] = useState(20);
     const [filters, setFilters] = useState<{ status?: string; channel?: string; from?: string; to?: string }>({});
@@ -1562,7 +1567,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         )}
                                     </div>
                                     <div className="space-y-2">
-                                                                             <Select value={quickTemplateId} onValueChange={(value) => {
+                                        <Label htmlFor="quickTemplate">Template</Label>
+                                        <Select value={quickTemplateId} onValueChange={(value) => {
 
                                             setQuickTemplateId(value);
                                             setQuickMetaPreviewOpen(false);
@@ -1595,12 +1601,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 }
                                             }
                                         }}>
-                                            <SelectTrigger>
+                                            <SelectTrigger id="quickTemplate" className="w-full min-h-11">
                                                 <SelectValue placeholder="Select a template" />
                                             </SelectTrigger>
                                             <SelectContent>
                                                 {(templates || []).map(t => (
-                                                    <SelectItem key={t.id} value={t.id} disabled={t.channel === 'whatsapp'}>{t.name} ({t.channel}{t.channel === 'whatsapp' ? ' — Upcoming' : ''})</SelectItem>
+                                                    <SelectItem key={t.id} value={t.id} disabled={t.channel === 'whatsapp'}>{t.name} ({t.channel}{t.channel === 'whatsapp' ? ' (Upcoming)' : ''})</SelectItem>
                                                 ))}
 
                                                 {metaApproved.length > 0 && (
@@ -1820,9 +1826,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                 {quickSelectedTemplate?.channel === 'webhook' && (
                                     webhooks && Object.keys(webhooks).length > 0 ? (
                                         <div className="space-y-2 border-t border-border/50 pt-4 mt-2">
-                                            <Label htmlFor="quickWebhookTarget">Webhook Endpoint</Label>
+                                            <Label htmlFor="quickWebhookTarget">Saved webhook provider</Label>
                                             <Select value={quickWebhookTarget} onValueChange={setQuickWebhookTarget}>
-                                                <SelectTrigger>
+                                                <SelectTrigger id="quickWebhookTarget" className="w-full min-h-11">
                                                     <SelectValue placeholder="Select webhook endpoint" />
                                                 </SelectTrigger>
                                                 <SelectContent>
@@ -1831,12 +1837,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     ))}
                                                 </SelectContent>
                                             </Select>
-                                            <p className="text-xs text-muted-foreground">The notification will be delivered to this webhook endpoint.</p>
+                                            <WebhookProviderGuidance appId={appId} loading={providersLoading} error={providersError} />
                                         </div>
                                     ) : (
                                         <div className="rounded-md border border-dashed border-border bg-muted/30 p-4 text-center mt-2">
-                                            <p className="text-sm text-muted-foreground">No webhook endpoints configured.</p>
-                                            <p className="text-xs text-muted-foreground mt-1">Go to the <strong>Providers</strong> tab to add webhook endpoints.</p>
+                                            <WebhookProviderGuidance appId={appId} empty loading={providersLoading} error={providersError} />
                                         </div>
                                     )
                                 )}
@@ -1988,7 +1993,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                         {/* ── Bulk Send Tab ── */}
                         <TabsContent value="advanced">
                             <form onSubmit={handleSendNotification} className={SEND_FORM_SHELL_CLASS}>
-                                <p className={`${SEND_FORM_INFO_CLASS} mb-2`}>Send the <strong>same notification</strong> to multiple users at once. Select 2+ recipients to trigger a bulk send.</p>
+                                <p className={`${SEND_FORM_INFO_CLASS} mb-2`}>{formData.channel === 'webhook' ? 'Send the same notification to one or more saved webhook providers.' : <>Send the <strong>same notification</strong> to multiple users at once. Select 2+ recipients to trigger a bulk send.</>}</p>
                                 <CostEstimate
                                     rates={ratesError ? null : billingRates} usage={billingUsage} billingEnabled={billingEnabled} loading={ratesLoading || billingLoading}
                                     channel={formData.channel}
@@ -2008,10 +2013,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             onChange={setSelectedUsers}
                                             disabled={WEBHOOK_LIKE_CHANNELS.includes(formData.channel)}
                                         />
-                                        <p className="text-xs text-muted-foreground">Select notification recipients. These are users created in the Users tab.</p>
+                                        <p className="text-xs text-muted-foreground">{WEBHOOK_LIKE_CHANNELS.includes(formData.channel) ? 'Select saved providers below. No subscriber is required.' : 'Select notification recipients. These are users created in the Subscribers tab.'}</p>
                                     </div>
                                     <div className="space-y-2">
-                                        <Label htmlFor="channel">Channel</Label>
+                                        <Label htmlFor="advancedChannel">Channel</Label>
                                         <Select
                                             value={formData.channel}
                                             onValueChange={(value) => {
@@ -2033,26 +2038,16 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 }
                                             }}
                                         >
-                                            <SelectTrigger>
+                                            <SelectTrigger id="advancedChannel" className="w-full min-h-11">
                                                 <SelectValue />
                                             </SelectTrigger>
                                             <SelectContent>
-                                                <SelectItem value="email">Email</SelectItem>
-                                                {/* <SelectItem value="push">Push</SelectItem>
-                                                */}
-                                                <SelectItem value="sms">SMS</SelectItem>
-                                                <SelectItem value="whatsapp" disabled>WhatsApp (Upcoming)</SelectItem>
-                                                <SelectItem value="webhook">Webhook</SelectItem>
-                                                <SelectItem value="discord">Discord</SelectItem>
-                                                <SelectItem value="slack">Slack</SelectItem>
-                                                <SelectItem value="teams">Microsoft Teams</SelectItem>
-                                                <SelectItem value="in_app">In-App</SelectItem>
-                                                <SelectItem value="sse">SSE (Server-Sent Events)</SelectItem>
+                                                <DeliveryChannelOptions legacyChannels={templates.map(template => template.channel)} />
                                             </SelectContent>
                                         </Select>
                                     </div>
                                     <div className="space-y-2">
-                                        <Label htmlFor="template">Template</Label>
+                                        <Label htmlFor="advancedTemplate">Template</Label>
                                         <Select
                                             value={formData.template_id || ''}
                                             onValueChange={(value) => {
@@ -2080,7 +2075,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 }
                                             }}
                                         >
-                                            <SelectTrigger>
+                                            <SelectTrigger id="advancedTemplate" className="w-full min-h-11">
                                                 <SelectValue placeholder="Select a template" />
                                             </SelectTrigger>
                                             <SelectContent>
@@ -2203,24 +2198,20 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                     {formData.channel === 'webhook' && (
                                         webhooks && Object.keys(webhooks).length > 0 ? (
                                             <div className="space-y-2 md:col-span-2">
-                                                <Label>Webhook Endpoints (Select one or more)</Label>
+                                                <Label>Saved webhook providers (select one or more)</Label>
                                                 <WebhookTargetSelect
                                                     targets={Object.keys(webhooks)}
                                                     value={selectedTargets}
                                                     onChange={setSelectedTargets}
                                                 />
                                                 <p className="text-xs text-muted-foreground">
-                                                    If multiple endpoints are selected, a separate notification will be sent to each.
+                                                    If multiple providers are selected, a separate notification will be sent to each.
                                                 </p>
+                                                <WebhookProviderGuidance appId={appId} loading={providersLoading} error={providersError} />
                                             </div>
                                         ) : (
                                             <div className="md:col-span-2 rounded-md border border-dashed border-border bg-muted/30 p-4 text-center">
-                                                <p className="text-sm text-muted-foreground">
-                                                    No webhook endpoints configured.
-                                                </p>
-                                                <p className="text-xs text-muted-foreground mt-1">
-                                                    Go to the <strong>Providers</strong> tab to add webhook endpoints, then come back here to send.
-                                                </p>
+                                                <WebhookProviderGuidance appId={appId} empty loading={providersLoading} error={providersError} />
                                             </div>
                                         )
                                     )}
@@ -2281,12 +2272,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                     )}
 
                                     <div className="space-y-2">
-                                        <Label htmlFor="priority">Priority</Label>
+                                        <Label htmlFor="advancedPriority">Priority</Label>
                                         <Select
                                             value={formData.priority}
                                             onValueChange={(value) => setFormData({ ...formData, priority: value as any })}
                                         >
-                                            <SelectTrigger>
+                                            <SelectTrigger id="advancedPriority" className="w-full min-h-11">
                                                 <SelectValue />
                                             </SelectTrigger>
                                             <SelectContent>
@@ -2556,7 +2547,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                 <CardContent>
                                     <form onSubmit={handleBroadcastSubmit} className="space-y-4">
                                         <div className="rounded-md border border-amber-300/60 bg-amber-100/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-                                            Broadcast impacts every recipient matched by this app or topic filter.
+                                            Broadcast impacts every recipient matched by this app or topic filter. Use Quick Send or Bulk Send for saved webhook providers.
                                         </div>
                                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                             <div className="space-y-2">
@@ -3579,11 +3570,11 @@ const WebhookTargetSelect: React.FC<{
             <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span>Selected {value.length} of {targets.length}</span>
                 <div className="flex gap-2">
-                    <button type="button" className="hover:text-foreground underline-offset-2 hover:underline" onClick={() => onChange(targets)}>Select all</button>
-                    <button type="button" className="hover:text-foreground underline-offset-2 hover:underline" onClick={() => onChange([])}>Clear</button>
+                    <button type="button" className="min-h-11 px-2 hover:text-foreground underline-offset-2 hover:underline" onClick={() => onChange(targets)}>Select all</button>
+                    <button type="button" className="min-h-11 px-2 hover:text-foreground underline-offset-2 hover:underline" onClick={() => onChange([])}>Clear</button>
                 </div>
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-2 p-3 border border-border rounded-lg bg-card/30">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 p-3 border border-border rounded-lg bg-card/30">
                 {targets.map(name => (
                     <div key={name} className="flex items-center gap-2 rounded-md border border-border/70 bg-background px-2.5 py-2">
                         <Checkbox
@@ -3597,7 +3588,7 @@ const WebhookTargetSelect: React.FC<{
                                 }
                             }}
                         />
-                        <Label htmlFor={`webhook-${name}`} className="text-sm cursor-pointer">{name}</Label>
+                        <Label htmlFor={`webhook-${name}`} className="text-sm cursor-pointer break-all">{name}</Label>
                     </div>
                 ))}
             </div>

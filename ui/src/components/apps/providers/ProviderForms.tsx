@@ -312,8 +312,8 @@ const SigVersionSelect: React.FC<{ value: ProviderSignatureVersion; onChange: (v
         <Select value={value} onValueChange={v => onChange(v as ProviderSignatureVersion)}>
             <SelectTrigger id={fieldId}><SelectValue /></SelectTrigger>
             <SelectContent>
-                <SelectItem value="v1">v1 — HMAC-SHA256 over body (legacy)</SelectItem>
-                <SelectItem value="v2">v2 — HMAC-SHA256 over timestamp + body (replay-safe)</SelectItem>
+                <SelectItem value="v1">v1: HMAC-SHA256 over body (legacy)</SelectItem>
+                <SelectItem value="v2">v2: HMAC-SHA256 over timestamp + body (replay-safe)</SelectItem>
             </SelectContent>
         </Select>
     </div>;

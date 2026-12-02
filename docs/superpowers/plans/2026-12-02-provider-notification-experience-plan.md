@@ -32,6 +32,7 @@ Use existing components and responsive styles. API operations remain scoped to t
 
 ## Progress
 
-- Plan/design recorded; product implementation not started at this checkpoint.
+- Neutral SMS copy83494b1, provider filter7138e49 and shared app-scoped provider cached9f707a verified and committed. Unified new webhook choices/guidance now verified with79 focused tests, build20.02s and native390/768/1440. See newest results for exact scope and open cases.
+- Live separate-owner API provider management denials passed; owner-local unknown provider returns existing400 contract. SDK cross-app send boundary and full role matrix remain unverified. Synthetic boundary app/account retained; local Mailpit now59 (two expected auth emails).
 - Core release checkpoints remain3/16. Providers is now being tested alongside Notifications and Files; all three are in progress, ten later areas await their full pass. Exact testcase denominator/backlog inventory remains incomplete.
 - Production registrations/activity/payers/revenue remain unknown. Local fixtures do not count as production growth. No outreach/distribution action authorized or performed.

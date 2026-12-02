@@ -13,6 +13,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Pagination } from './Pagination';
 import TemplateEditor from './TemplateEditor';
+import { DeliveryChannelOptions } from './notifications/DeliveryChannelOptions';
+import { WebhookProviderGuidance } from './notifications/WebhookProviderGuidance';
 import TemplateDiffViewer from './templates/TemplateDiffViewer';
 import TemplateTestPanel from './templates/TemplateTestPanel';
 import TemplateControlsPanel from './templates/TemplateControlsPanel';
@@ -656,52 +658,22 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                                 />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="channel">Channel</Label>
+                                <Label htmlFor="templateChannel">Channel</Label>
                                 <Select
                                     value={formData.channel}
                                     onValueChange={(value) => setFormData({ ...formData, channel: value as any })}
                                     disabled={!!editingTemplate}
                                 >
-                                    <SelectTrigger>
+                                    <SelectTrigger id="templateChannel" className="w-full min-h-11">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="email">Email</SelectItem>
-                                        {/* <SelectItem value="push">Push</SelectItem> */}
-                                        <SelectItem value="sms">SMS</SelectItem>
-                                        <SelectItem value="whatsapp">WhatsApp</SelectItem>
-                                        <SelectItem value="webhook">Webhook</SelectItem>
-                                        <SelectItem value="discord">Discord</SelectItem>
-                                        <SelectItem value="slack">Slack</SelectItem>
-                                        <SelectItem value="teams">Microsoft Teams</SelectItem>
-                                        <SelectItem value="in_app">In-App</SelectItem>
-                                        <SelectItem value="sse">SSE (Server-Sent Events)</SelectItem>
+                                        <DeliveryChannelOptions legacyChannels={editingTemplate ? [editingTemplate.channel] : []} />
                                     </SelectContent>
                                 </Select>
                             </div>
                         </div>
-                        {formData.channel === 'webhook' && (
-                            <div className="space-y-2">
-                                <Label htmlFor="payloadKind">Payload Kind</Label>
-                                <Select
-                                    value={(formData as any).payload_kind || 'generic'}
-                                    onValueChange={(value) => setFormData({ ...formData, payload_kind: value } as any)}
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="generic">Generic (standard FRN envelope)</SelectItem>
-                                        <SelectItem value="discord">Discord (embed format)</SelectItem>
-                                        <SelectItem value="slack">Slack (Block Kit format)</SelectItem>
-                                        <SelectItem value="teams">Teams (Adaptive Card format)</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                                <p className="text-xs text-muted-foreground">
-                                    Override the payload format for generic webhook URLs. Useful for Zapier, n8n, or self-hosted receivers.
-                                </p>
-                            </div>
-                        )}
+                        {formData.channel === 'webhook' && <WebhookProviderGuidance appId={appId} />}
                         {formData.channel === 'webhook' && webhooks && Object.keys(webhooks).length > 0 && (
                             <div className="space-y-2">
                                 <Label htmlFor="webhookTarget">Webhook Target</Label>
@@ -709,7 +681,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                                     value={formData.webhook_target || '__default__'}
                                     onValueChange={(value) => setFormData({ ...formData, webhook_target: value === '__default__' ? '' : value })}
                                 >
-                                    <SelectTrigger>
+                                    <SelectTrigger id="webhookTarget" className="w-full min-h-11">
                                         <SelectValue placeholder="Default (Application Webhook URL)" />
                                     </SelectTrigger>
                                     <SelectContent>
