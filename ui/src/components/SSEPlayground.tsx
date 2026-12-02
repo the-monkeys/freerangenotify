@@ -179,7 +179,7 @@ export default function SSEPlayground() {
                 {/* Setup: App + User selection */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2">
-                        <Label>Application</Label>
+                        <Label htmlFor="sseReceiverApp">Application</Label>
                         <Select
                             value={selectedAppId}
                             onValueChange={(v) => {
@@ -191,7 +191,7 @@ export default function SSEPlayground() {
                             }}
                             disabled={loadingApps || connected}
                         >
-                            <SelectTrigger>
+                            <SelectTrigger id="sseReceiverApp" className="min-h-11 w-full">
                                 <SelectValue placeholder={loadingApps ? 'Loading...' : 'Select an app'} />
                             </SelectTrigger>
                             <SelectContent>
@@ -205,7 +205,7 @@ export default function SSEPlayground() {
                     </div>
 
                     <div className="space-y-2">
-                        <Label>User</Label>
+                        <Label htmlFor="sseReceiverUser">User</Label>
                         <Select
                             value={selectedUserId}
                             onValueChange={(v) => {
@@ -214,7 +214,7 @@ export default function SSEPlayground() {
                             }}
                             disabled={!selectedAppId || loadingUsers || connected}
                         >
-                            <SelectTrigger>
+                            <SelectTrigger id="sseReceiverUser" className="min-h-11 w-full">
                                 <SelectValue placeholder={loadingUsers ? 'Loading...' : 'Select a user'} />
                             </SelectTrigger>
                             <SelectContent>
@@ -264,13 +264,13 @@ export default function SSEPlayground() {
                             {/* Connect via */}
                             <div className="space-y-2">
                                 <Label className="text-xs text-muted-foreground">Connect using</Label>
-                                <div className="flex gap-2">
+                                <div className="flex flex-wrap gap-2">
                                     <Button
                                         size="sm"
                                         variant={connectMode === 'external_id' ? 'default' : 'outline'}
                                         onClick={() => { disconnect(); setConnectMode('external_id'); }}
                                         disabled={!selectedUser.external_id}
-                                        className="text-xs"
+                                        className="min-h-11 text-xs"
                                     >
                                         External ID
                                         <Badge variant="secondary" className="ml-1.5 text-[9px]">Production</Badge>
@@ -279,7 +279,7 @@ export default function SSEPlayground() {
                                         size="sm"
                                         variant={connectMode === 'internal_id' ? 'default' : 'outline'}
                                         onClick={() => { disconnect(); setConnectMode('internal_id'); }}
-                                        className="text-xs"
+                                        className="min-h-11 text-xs"
                                     >
                                         Internal ID
                                     </Button>
@@ -310,20 +310,14 @@ export default function SSEPlayground() {
                             <Button
                                 onClick={connectSSE}
                                 disabled={!selectedUserId || !apiKey || loadingUsers}
-                                className="flex-1"
+                                className="min-h-11 flex-1"
                             >
-                                {connecting ? (
-                                    <>
-                                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                                        Connecting...
-                                    </>
-                                ) : (
-                                    'Connect & Listen'
-                                )}
+                                Connect & Listen
                             </Button>
                         ) : (
-                            <Button variant="destructive" onClick={disconnect} className="flex-1">
-                                Disconnect
+                            <Button variant="destructive" onClick={disconnect} className="min-h-11 flex-1">
+                                {connecting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                                {connecting ? 'Stop connecting' : 'Disconnect'}
                             </Button>
                         )}
                     </div>
@@ -346,7 +340,7 @@ export default function SSEPlayground() {
                             <code className="flex-1 text-[11px] bg-muted px-2 py-1.5 rounded font-mono break-all select-all">
                                 {sseURL}
                             </code>
-                            <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={copyURL}>
+                            <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label="Copy connection URL" onClick={copyURL}>
                                 {copied ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
                             </Button>
                         </div>
@@ -371,7 +365,7 @@ export default function SSEPlayground() {
                                 <Badge variant="outline" className="text-xs">{events.filter(e => e.type === 'notification').length}</Badge>
                             </h4>
                             {events.length > 0 && (
-                                <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setEvents([])}>
+                                <Button variant="ghost" size="sm" className="min-h-11 text-xs" onClick={() => setEvents([])}>
                                     <Trash2 className="h-3 w-3 mr-1" />
                                     Clear
                                 </Button>
