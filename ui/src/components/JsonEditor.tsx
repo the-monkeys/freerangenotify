@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useId } from 'react';
 import { Textarea } from './ui/textarea';
 
 interface JsonEditorProps {
@@ -22,6 +22,7 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
     required = false,
     disabled = false,
 }) => {
+    const fieldId = useId();
     const [error, setError] = useState<string | null>(null);
 
     const handleBlur = useCallback(() => {
@@ -42,22 +43,26 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
     return (
         <div className="space-y-1.5">
             {label && (
-                <label className="text-sm font-medium text-foreground">
+                <label htmlFor={fieldId} className="text-sm font-medium text-foreground">
                     {label}
                     {required && <span className="text-destructive ml-0.5">*</span>}
                 </label>
             )}
             <Textarea
+                id={fieldId}
+                aria-required={required || undefined}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error || hint ? `${fieldId}-description` : undefined}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 onBlur={handleBlur}
                 placeholder={placeholder}
                 rows={rows}
                 disabled={disabled}
-                className={`font-mono text-sm ${error ? 'border-destructive ring-destructive/20' : ''}`}
+                className={`field-sizing-fixed font-mono text-sm ${error ? 'border-destructive ring-destructive/20' : ''}`}
             />
-            {error && <p className="text-xs text-destructive">{error}</p>}
-            {!error && hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+            {error && <p id={`${fieldId}-description`} className="text-xs text-destructive">{error}</p>}
+            {!error && hint && <p id={`${fieldId}-description`} className="text-xs text-muted-foreground">{hint}</p>}
         </div>
     );
 };
