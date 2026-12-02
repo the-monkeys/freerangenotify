@@ -313,6 +313,9 @@ func (s *workflowService) GetExecution(ctx context.Context, executionID, appID s
 }
 
 func (s *workflowService) ListExecutions(ctx context.Context, workflowID, appID string, limit, offset int) ([]*workflow.WorkflowExecution, int64, error) {
+	if appID == "" {
+		return nil, 0, errors.BadRequest("application scope is required")
+	}
 	if limit <= 0 {
 		limit = 20
 	}
@@ -331,7 +334,7 @@ func (s *workflowService) ListExecutions(ctx context.Context, workflowID, appID 
 		}
 	}
 
-	return s.repo.ListExecutions(ctx, workflowID, limit, offset)
+	return s.repo.ListExecutionsByApp(ctx, appID, workflowID, limit, offset)
 }
 
 func normalizedWorkflowEnvironment(id string) string {

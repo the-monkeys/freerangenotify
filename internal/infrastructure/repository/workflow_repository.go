@@ -206,6 +206,44 @@ func (r *WorkflowRepository) ListExecutions(ctx context.Context, workflowID stri
 		"size": limit,
 	}
 
+	return r.searchExecutionPage(ctx, query)
+}
+
+// ListExecutionsByApp supports an optional workflow filter inside a mandatory
+// application and environment boundary. The older filtered method is retained
+// for internal compatibility; HTTP service reads use this scoped entry point.
+func (r *WorkflowRepository) ListExecutionsByApp(ctx context.Context, appID, workflowID string, limit, offset int) ([]*workflow.WorkflowExecution, int64, error) {
+	if appID == "" {
+		return nil, 0, fmt.Errorf("application scope is required")
+	}
+	filters := []interface{}{map[string]interface{}{"term": map[string]interface{}{"app_id": appID}}}
+	if workflowID != "" {
+		filters = append(filters, map[string]interface{}{"term": map[string]interface{}{"workflow_id": workflowID}})
+	}
+	env := channelconnection.EnvironmentID(ctx)
+	if env == "default" {
+		filters = append(filters, map[string]interface{}{"bool": map[string]interface{}{
+			"minimum_should_match": 1,
+			"should": []interface{}{
+				map[string]interface{}{"term": map[string]interface{}{"environment_id": "default"}},
+				map[string]interface{}{"term": map[string]interface{}{"environment_id": ""}},
+				map[string]interface{}{"bool": map[string]interface{}{"must_not": []interface{}{map[string]interface{}{"exists": map[string]interface{}{"field": "environment_id"}}}}},
+			},
+		}})
+	} else {
+		filters = append(filters, map[string]interface{}{"term": map[string]interface{}{"environment_id": env}})
+	}
+	query := map[string]interface{}{
+		"query":            map[string]interface{}{"bool": map[string]interface{}{"filter": filters}},
+		"sort":             []map[string]interface{}{{"started_at": map[string]interface{}{"order": "desc"}}},
+		"from":             offset,
+		"size":             limit,
+		"track_total_hits": true,
+	}
+	return r.searchExecutionPage(ctx, query)
+}
+
+func (r *WorkflowRepository) searchExecutionPage(ctx context.Context, query map[string]interface{}) ([]*workflow.WorkflowExecution, int64, error) {
 	result, err := r.executions.Search(ctx, query)
 	if err != nil {
 		return nil, 0, err

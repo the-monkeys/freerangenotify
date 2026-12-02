@@ -381,7 +381,8 @@ func (h *WorkflowHandler) ListExecutions(c *fiber.Ctx) error {
 	limit, _ := strconv.Atoi(c.Query("limit", "20"))
 	offset, _ := strconv.Atoi(c.Query("offset", "0"))
 
-	executions, total, err := h.service.ListExecutions(c.Context(), workflowID, appID, limit, offset)
+	envID, _ := c.Locals("environment_id").(string)
+	executions, total, err := h.service.ListExecutions(channelconnection.WithEnvironment(c.Context(), envID), workflowID, appID, limit, offset)
 	if err != nil {
 		return h.serviceError(c, err)
 	}
