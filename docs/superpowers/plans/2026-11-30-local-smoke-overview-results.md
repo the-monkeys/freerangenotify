@@ -1,5 +1,12 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
+## 2026-12-02 04:55 UTC: retained Digest history repair verified in source
+
+- Digest history now filters an application-scoped keyword derived from retained metadata source, rather than querying the intentionally unindexed metadata.digest_key path. Existing app/status/user/channel/pagination filters remain; exact totals use size0 search with track_total_hits, while ordinary counts keep the existing count path. Runtime fields merge with legacy provider-ID lookup instead of overwriting it. No notification serialization, mapping, index or document rewrite/backfill changed.
+- RED reproduced empty retained history, the runtime-count contract, combined-field loss and unscoped access; ordinary-count control stayed passing. Targeted and broader handler/repository short suites passed as recorded above. Real read-only Elasticsearch probe returned the same2 saved Digested events in owning app and0 in separate app, with mapping/documents intact. First cold source query6275ms under build load; subsequent other-app query14ms is not a same-data warm benchmark. New API/UI and20 warm-read samples remain pending.
+- Fresh independent final review reported no material findings in both Go fixes and the API-only operational helpers. It confirmed error-string compatibility, pre-service validation, scoped source/history counts, field merging, worker retention, core override ordering, protection flags and immutable-image rollback. Review did not perform Docker/browser/API/heavy tests and does not close linked-delete/full-Digest gaps. HTTP source fix8d6c3c1 separately committed. No API candidate built/activated yet; old API/worker3bf31ca still active and the same62-record/60-mail inactive-rule baseline remains current. No production/growth/push/CI/paid send.
+
+
 ## 2026-12-02 04:55 UTC: Digest HTTP error/validation repair verified in source
 
 - Digest handlers now preserve typed service4xx statuses and the existing error:string envelope, validate partial Update DTOs before service mutation, and log unexpected5xx details privately instead of returning them. Successful create/list/get/update/delete payloads remain compatible. Linked-resource transfer/unlink behavior was not redesigned.
