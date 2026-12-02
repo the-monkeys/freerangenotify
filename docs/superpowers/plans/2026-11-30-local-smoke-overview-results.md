@@ -1,5 +1,11 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
+## 2026-12-02 05:45 UTC: positive Digest window validation verified in source
+
+- New service regressions confirmed Create/Update accepted0,0s,-5m,-1ns; malformed Update with a name changed the fetched rule object before rejection. This is a service-level reproduction using an owned in-memory repository, not a claim of stored production mutation. A shared positive-duration check now runs before Create or any Update field mutation. Valid1ns/1.5s/5m/24h inputs, valid window edits, status-only edits and foreign-app404 remain compatible. No rule migration, arbitrary new minimum, batch semantics or worker changes.
+- Three top-level/17 including-subcase service checks pass. Targeted file-pair GREEN and full service-package compilation with the same targeted tests passed (`digest-window-green.log`, `digest-window-package-verified.log`); the latter incurred a slow first native Windows compilation. No runtime service or fixture changed. This is not the full service test suite. API activation and actual400/preservation checks remain pending, and current API64ac7c2 still accepts non-positive durations. Ninth API-only helpers prepared with exact eighth API image/retained worker pins; never rerun eighth completed helpers.
+- Native Providers chooser additionally opened all5 types; empty Discord Register was blocked by native required-field validation before creation. Mobile Slack inputs/signature/Register measured32px, a separate touch-sizing repair is in progress; no provider configured or key changed. Current data baseline remains digest-mobile-layout-phase01-observe-snapshot.json,62 notifications/60 mail/inactive rule. Production/growth unknown, no outreach/push/CI/production/paid send.
+
 ## 2026-12-02 05:25 UTC: mobile Digest menu/history layout repaired
 
 - Scoped Digest row menu now uses256px width bounded by viewport and44px items, retaining existing Radix portal/collision/keyboard behavior. The shared menu component was not changed. History guidance now describes completed batches without printing internal status/metadata filter syntax or an unbroken key. Existing query/filter/result IDs are unchanged. New long-key render regression failed before copy edit; all19 row/form/panel/copy checks passed. Built UI passed15.81s, existing chunk-size advisory retained.
