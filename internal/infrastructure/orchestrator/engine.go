@@ -161,11 +161,17 @@ func (e *Engine) executeStep(ctx context.Context, item *queue.WorkflowQueueItem,
 	}
 
 	// Check skip_if condition
-	if step.SkipIf != nil && e.evaluateCondition(step.SkipIf, exec) {
-		logger.Info("Step skipped by condition",
-			zap.String("step_id", step.ID))
-		e.advanceToNext(ctx, exec, wf, step, workflow.StepStatusSkipped, logger)
-		return
+	if step.SkipIf != nil {
+		skip, conditionErr := e.evaluateCondition(ctx, step.SkipIf, exec)
+		if conditionErr != nil {
+			e.failCondition(ctx, exec, step, conditionErr, logger)
+			return
+		}
+		if skip {
+			logger.Info("Step skipped by condition", zap.String("step_id", step.ID))
+			e.advanceToNext(ctx, exec, wf, step, workflow.StepStatusSkipped, logger)
+			return
+		}
 	}
 
 	// Execute based on step type
@@ -203,7 +209,11 @@ func (e *Engine) executeStep(ctx context.Context, item *queue.WorkflowQueueItem,
 
 	case workflow.StepTypeCondition:
 		// Evaluate condition and advance to either on_success or on_failure
-		matched := e.evaluateCondition(step.Config.Condition, exec)
+		matched, conditionErr := e.evaluateCondition(ctx, step.Config.Condition, exec)
+		if conditionErr != nil {
+			e.failCondition(ctx, exec, step, conditionErr, logger)
+			return
+		}
 		result.Status = workflow.StepStatusCompleted
 		completedAt := time.Now()
 		result.CompletedAt = &completedAt
@@ -383,7 +393,51 @@ func (e *Engine) failExecution(ctx context.Context, exec *workflow.WorkflowExecu
 		zap.String("reason", reason))
 }
 
-func (e *Engine) evaluateCondition(cond *workflow.Condition, exec *workflow.WorkflowExecution) bool {
+// Read state comes from the notification referenced by this execution's step.
+// The application/environment boundary is enforced without reinterpreting legacy
+// external recipient aliases as canonical user IDs.
+func (e *Engine) evaluateCondition(ctx context.Context, cond *workflow.Condition, exec *workflow.WorkflowExecution) (bool, error) {
+	if cond == nil || cond.Operator != workflow.OpNotRead {
+		return e.evaluateValueCondition(cond, exec), nil
+	}
+	result, exists := exec.StepResults[cond.Field]
+	if !exists {
+		return true, nil
+	} // Retain the existing missing-step contract.
+	if result.NotificationID == "" || result.Status != workflow.StepStatusCompleted {
+		return false, nil
+	}
+	if e.notifService == nil {
+		return false, fmt.Errorf("notification read lookup unavailable")
+	}
+	n, err := e.notifService.Get(channelconnection.WithEnvironment(ctx, exec.EnvironmentID), result.NotificationID, exec.AppID)
+	if err != nil {
+		return false, err
+	}
+	if n == nil || n.AppID != exec.AppID || normalizedEngineEnvironment(n.EnvironmentID) != normalizedEngineEnvironment(exec.EnvironmentID) {
+		return false, fmt.Errorf("notification read lookup is outside execution scope")
+	}
+	return n.Status != notification.StatusRead && n.ReadAt == nil, nil
+}
+
+func normalizedEngineEnvironment(id string) string {
+	if id == "" {
+		return "default"
+	}
+	return id
+}
+
+func (e *Engine) failCondition(ctx context.Context, exec *workflow.WorkflowExecution, step *workflow.Step, err error, logger *zap.Logger) {
+	now := time.Now()
+	if exec.StepResults == nil {
+		exec.StepResults = make(map[string]workflow.StepResult)
+	}
+	exec.StepResults[step.ID] = workflow.StepResult{StepID: step.ID, Status: workflow.StepStatusFailed, StartedAt: &now, CompletedAt: &now, Error: "Unable to evaluate workflow condition"}
+	logger.Error("Workflow condition evaluation failed", zap.String("execution_id", exec.ID), zap.String("step_id", step.ID), zap.Error(err))
+	e.failExecution(ctx, exec, "Unable to evaluate workflow condition")
+}
+
+func (e *Engine) evaluateValueCondition(cond *workflow.Condition, exec *workflow.WorkflowExecution) bool {
 	if cond == nil {
 		return false
 	}
@@ -408,13 +462,6 @@ func (e *Engine) evaluateCondition(cond *workflow.Condition, exec *workflow.Work
 		a, _ := strconv.ParseFloat(fmt.Sprintf("%v", val), 64)
 		b, _ := strconv.ParseFloat(fmt.Sprintf("%v", cond.Value), 64)
 		return a < b
-	case workflow.OpNotRead:
-		// Check if a previous step's notification was not read
-		stepID := cond.Field
-		if result, ok := exec.StepResults[stepID]; ok {
-			return result.NotificationID != "" && result.Status == workflow.StepStatusCompleted
-		}
-		return true // Step not executed → treat as "not read"
 	default:
 		return false
 	}

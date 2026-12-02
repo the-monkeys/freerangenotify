@@ -1,5 +1,15 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
+
+## 2026-12-02 11:22 UTC: Workflow unread-condition source repair; Digest release scope approved
+
+User explicitly chose real Workflow Digest aggregation before release. Standalone Digest Rules remain separate. Workflows is still in progress; core checkpoint totals remain3/16. Production registration/activity/revenue records remain unknown/unverified and unchanged; no outreach authorized/performed.
+
+Confirmed defect: `not_read` previously inspected only a completed send step and notification ID, so a notification already read still chose the unread branch. Source now loads the referenced notification through the owning application/environment, recognizes Read or retained ReadAt, and fails with a generic recorded condition error if lookup fails or returns another scope. Both explicit condition and skip_if follow this behavior. Legacy missing/unsent-step handling, recipient aliases and explicit terminal branches are preserved.
+
+Initial isolated RED captured in private evidence before implementation. Final `go test ./internal/infrastructure/orchestrator -short -count=1 -json` exited0:22 top-level/34 including subcase passes;4 top-level/9 Redis integration skips. Tests cover read/unread/retained read timestamp, unavailable/absent/foreign scope records, recipient alias/default environment compatibility, missing/unsent steps and skip_if failure without outbound dispatch. Diff check passed. This is source verification only: worker remains thirteenth/a5474d2, API twelfth/fb12642; guarded worker refresh and bounded live read/unread reminder branches remain unverified. No data or API writes in this slice. Current baseline remains workflow-cancel-refresh-phase01-after.json,69 notifications/64 Mailpit/4 inactive workflows/5 terminal executions.
+
+
 ## 2026-12-02 11:02 UTC: live delay/terminal/cancel paths and immediate Cancel feedback verified
 
 - Thirteenth worker sourcea5474d2ec0b1d02f2716ded3e0d155f147186dca/imagesha256:4c054d01dc28b5905681c79632297535213e9ae89827877f923803f6d1d0f476/tagworker:workflow-delay-a5474d2ec0b1 activated10:51:22.715UTC, container2e7f175789fb8367cbeea7654704cbb00bde4a4a0febd170ba45426b7484d51c. Global active executions0 before activation. Exact API12 container8a4b5c3d/image9c24b357/sourcefb12642 retained;103 other containers unchanged. Same keys/config/mounts/ports/network/commands/envhashd7f87829306f0b860c5c60395fdd3eb10d35cde10d1097ae6db6f14c4a98c673/Mailpit/mock/billing OFF. All8 ended recurrence records and original-data protection pass, known older invoice delta retained; rollback prepared/unused.
