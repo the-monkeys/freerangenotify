@@ -1,5 +1,12 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
+## 2026-12-02 04:06 UTC: shared side-panel visibility and nested Escape
+
+- Closed panels retain child draft state but now use aria-hidden/inert, excluding their inputs and Close buttons from assistive technology and keyboard navigation. Close is a non-submit44px button. Escape consumed by a nested popup no longer closes the parent panel. Native Digest form previously exposed three fields after Cancel and Escape closed both dropdown and form; both symptoms reproduced.
+- Render/event regressions first failed on missing hidden/inert/non-submit semantics; nested-popup test separately failed1 actual close versus0 expected. Final combined52 checks passed (`digest-panel-copy-final-green.log`), UI build1m26s (`digest-panel-copy-verified-ui-build.log`). Native closed form had0 accessible fields/Close controls and no New Digest Rule in native AX. Native Escape from the empty template popup dismissed only the popup, retaining the form. A locator press on the disabled option could not focus it; native Escape supplied the successful keyboard verification.
+- Open-panel focus trapping/return focus, multiple overlapping panels and full keyboard/theme/device sweeps remain unverified. This repair preserves design/animations and does not claim full modal accessibility. No digest rule or notification action executed; preservation04:06:08.401Z `digest-form-panel-preservation-phase01-snapshot.json` matched all59 main notification records,3 profiles,4 templates,59 mail IDs,2 files/provider config and0 digest rules. The first read helper assumed empty data=[]; actual API data=null,total0 was inspected and observation corrected with no write replay. Current overall count3/16 complete; Notifications/Files/Providers/Digest Rules in progress,9 later areas await full pass. Production/growth data unknown; no outreach/push/CI/production/paid send.
+
+
 ## 2026-12-02 03:43 UTC: Files list error and retry recovery
 
 - Confirmed render regression: a failed Files list only produced a toast while showing false empty-store guidance or previous-page rows. Added recoverable inline alert/Retry, hid stale page actions while loading/failed, and announced Loading files instead of the literal escaped ellipsis text. Successful lists retain their original upload/actions/empty/filter behavior. No API/storage contract changed.

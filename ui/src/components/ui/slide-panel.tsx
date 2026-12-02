@@ -18,7 +18,7 @@ interface SlidePanelProps {
 const SlidePanel: React.FC<SlidePanelProps> = ({ open, onClose, title, size = 'default', children }) => {
     useEffect(() => {
         const handleEsc = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onClose();
+            if (e.key === 'Escape' && !e.defaultPrevented) onClose();
         };
         if (open) {
             document.addEventListener('keydown', handleEsc);
@@ -34,12 +34,15 @@ const SlidePanel: React.FC<SlidePanelProps> = ({ open, onClose, title, size = 'd
         <>
             {/* Backdrop */}
             <div
+                aria-hidden="true"
                 className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-300 ${open ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
                 onClick={onClose}
             />
 
             {/* Panel */}
             <div
+                aria-hidden={!open}
+                inert={!open}
                 className={`
                     fixed top-0 right-0 z-50 h-full bg-background shadow-2xl
                     flex flex-col
@@ -54,8 +57,9 @@ const SlidePanel: React.FC<SlidePanelProps> = ({ open, onClose, title, size = 'd
                         {title || 'Preview'}
                     </h3>
                     <button
+                        type="button"
                         onClick={onClose}
-                        className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                        className="min-h-11 min-w-11 inline-flex items-center justify-center p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                         aria-label="Close panel"
                     >
                         <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
