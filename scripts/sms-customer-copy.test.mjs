@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';import test from 'node:test';
 import {loadUI,React,renderToStaticMarkup} from './ui-render-helper.mjs';import {createRequire} from 'node:module';
 const {JSDOM}=createRequire(new URL('../ui/package.json',import.meta.url))('jsdom');
@@ -36,3 +37,6 @@ test('operator-managed SMS rate URLs do not appear in disabled customer configur
  for(const input of document.querySelectorAll('input'))assert.doesNotMatch(input.value,/msg91/i);
  assert.equal(document.querySelector('input[type="url"]').placeholder,'Managed by FreeRange');
 });
+
+for(const file of ['channels.md','otp.md'])test('public '+file+' uses neutral SMS and OTP wording',()=>{const text=readFileSync(new URL('../ui/src/docs/'+file,import.meta.url),'utf8');assert.ok(!/msg\s*91|twilio|—/i.test(text),'Published copy must use neutral service wording');assert.match(text,/SMS/);assert.match(text,/OTP/);});
+test('legacy template display text does not advertise the retired transport vendor',()=>{const ts=createRequire(new URL('../ui/package.json',import.meta.url))('typescript'),text=readFileSync(new URL('../ui/src/pages/whatsapp/WhatsAppRichTemplates.tsx',import.meta.url),'utf8'),source=ts.createSourceFile('legacy.tsx',text,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),copy=[];function visit(node){if(ts.isJsxText(node))copy.push(node.text);ts.forEachChild(node,visit);}visit(source);assert.ok(!/msg\s*91|twilio/i.test(copy.join(' ')),'Visible legacy labels must be neutral');});

@@ -1,6 +1,6 @@
 # OTP as a service
 
-Call OTP endpoints from your backend with an application API key. Use exactly one of `recipient`, `user_id`, or `external_id`. A registered user must have the address required by the channel. Direct recipients use an email address or an E.164 phone number. Email needs an available email/SMTP provider; SMS needs a registered MSG91 OTP binding, sender, credentials and verified application owner. WhatsApp is Upcoming and unavailable in this release. See [Channels](/docs/channels).
+Call OTP endpoints from your backend with an application API key. Use exactly one of `recipient`, `user_id`, or `external_id`. A registered user must have the address required by the channel. Direct recipients use an email address or an E.164 phone number. Email needs an available email/SMTP provider; SMS needs a registered SMS OTP binding, sender, credentials and verified application owner. WhatsApp is Upcoming and unavailable in this release. See [Channels](/docs/channels).
 
 ## Send an email code
 
@@ -112,7 +112,7 @@ JSON
 
 ## SMS requirements
 
-MSG91 SMS OTP supports numeric codes of 4–9 digits. A request for 10 digits or alphanumeric SMS rejects before replacing the active proof; email retains its existing format options. Omit `template_body` to use the registered OTP binding's approved text. An explicit custom body must match that binding; its code placeholder must still use the OTP contract. Never supply the generated code in notification data. New SMS OTP history responses mask code/content, and private admitted payloads remain encrypted for worker delivery.
+SMS OTP supports numeric codes of 4–9 digits. A request for 10 digits or alphanumeric SMS rejects before replacing the active proof; email retains its existing format options. Omit `template_body` to use the registered OTP binding's approved text. An explicit custom body must match that binding; its code placeholder must still use the OTP contract. Never supply the generated code in notification data. New SMS OTP history responses mask code/content, and private admitted payloads remain encrypted for worker delivery.
 
 Verify/resend uses FreeRange's proof, original expiry and attempt limits. A definitive rejected phone-bootstrap resend preserves a prior valid proof where safe; an unknown provider outcome does not trigger automatic resending. Configuration success is not evidence of handset receipt.
 

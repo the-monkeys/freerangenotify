@@ -1,5 +1,12 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
+## 2026-12-02 04:08 UTC: neutral public SMS/OTP documentation
+
+- Removed internal SMS vendor naming from the public Channels/OTP documents and the retired transport's visible legacy-template status label. SMS setup now refers to approved configuration supplied for the deployment; separate ordinary SMS/OTP APIs, owner verification, approved binding/variable rules, numeric code limits and safe retirement behavior remain documented. Removed unnecessary em dashes from the touched public headings and used Unknown for the touched legacy status fallback. Historical provider objects, IDs, stored data, internal keys/enums and JSON examples were preserved; this is customer-copy cleanup, not a promise that an implementation vendor is cryptographically undiscoverable.
+- Three added content boundaries failed before edits. They passed within the final52-check suite/build1m26s (`digest-panel-copy-final-green.log`, `digest-panel-copy-verified-ui-build.log`). Inbuilt browser loaded /docs/channels with SMS and OTP heading and /docs/otp with SMS requirements; both rendered main regions contained neither internal SMS vendor nor retired SMS transport name. Legacy WhatsApp feature remains excluded from this release's live tests; its visible label was checked statically only. Main local Digest Rules restored,0 saved rules.
+- Other verified local slices: panel ad32cb4 and Digest form c4a84fa. Full release/area counts unchanged (3/16 complete;4 in progress;9 await full pass). Original data,59-notification/59-mail baseline and growth records unchanged; no outreach/push/CI/production/paid/live delivery.
+
+
 ## 2026-12-02 04:07 UTC: Digest form labels and channel/template consistency
 
 - Six Digest form controls now have programmatically associated labels, full-width44px selectors/inputs and44px Create/Cancel. Empty template guidance is disabled, with a sentinel distinct from a stored template ID. Changing the channel clears the old template selection; reselecting the same channel preserves it. Existing custom/historical template IDs remain unchanged unless the user changes channel. Wire payloads/API remain unchanged.
