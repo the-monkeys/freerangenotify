@@ -1,19 +1,19 @@
 # Local smoke campaign: restart context
 
-Last reconciled: 2026-12-02 01:10 UTC / 06:40 IST. Update this guide at checkpoints; preserve the dated evidence in the results log. This guide is a restart index, not a replacement for test evidence.
+Last reconciled: 2026-12-02 01:24 UTC / 06:54 IST, after final Broadcast history proof. Update this guide at checkpoints; preserve the dated evidence in the results log. This guide is a restart index, not a replacement for test evidence.
 
 ## Start here after an interruption
 
 1. Read this guide, [full plan](2026-11-30-local-application-quality-plan.md), and the newest entries in [results](2026-11-30-local-smoke-overview-results.md).
 2. Verify branch, HEAD and dirty/staged paths before edits. Preserve unrelated work listed below. Do not resend an existing journey merely because its browser state was lost.
 3. Inspect owned runtime identities/health and retained fixture snapshots before writes. Billing background jobs must remain disabled on the retained database.
-4. Resume the actual Broadcast delivery journey after the verified Bulk receipt/history repair described below. Continue independent checks when an external prerequisite blocks a case.
+4. Resume remaining Notifications channel/mode, history-action/filter/pagination and responsive/role cases, then outstanding Files acceptance. Quick/Bulk/Broadcast receipt-history repairs below are verified; do not replay their sends. Continue independent checks when an external prerequisite blocks a case.
 5. Record PASS / FAIL / BLOCKED / NOT TESTED, actual evidence paths and remaining gaps. Keep one local commit per verified fix. Update this guide when the current task or baseline changes.
 
 ## Scope and authorization
 
 - Workspace: `C:\Users\Dave\the_monkeys\FreeRangeNotify`.
-- Branch: `codex/business-billing-end-to-end`; Quick Send slice `d6d7294`, documentation checkpoint `3692fb4`, then the verified Bulk receipt/history repair described below (resolve its exact commit from the local Git log). Always inspect current HEAD; later checkpoints may follow.
+- Branch: `codex/business-billing-end-to-end`; Quick Send slice `d6d7294`, documentation checkpoint `3692fb4`, Bulk receipt/history repair `9fb13d8`, then the Broadcast history repair below (resolve its exact commit from the local Git log). Always inspect current HEAD; later checkpoints may follow.
 - Local only: no push, PR, CI, production operation, paid/live provider delivery or unrelated service change. Preserve all data, histories, secrets and unrelated/staged work. Commit identity: GorillaGigabytes.
 - User order: Overview, Subscribers, Templates/Library, Notifications, Files, Digest Rules, Workflows, Schedules, Topics, Team, Providers, Import, Settings, Integration, Billing Setup, account Billing/Licensing.
 - Test controls, links, validations, errors, persistence, roles, keyboard and responsive phone/tablet/desktop. A navigation check is not feature completion.
@@ -49,14 +49,18 @@ Last reconciled: 2026-12-02 01:10 UTC / 06:40 IST. Update this guide at checkpoi
 - Separate accessibility gaps: three Bulk select buttons unnamed and about32px; recipient dialog checkboxes unnamed. Not repaired yet.
 - Evidence: `live-sse-bulk-ui-*`, `observe-sse-bulk-ui.mjs` (completed; do not rerun).
 
-### Broadcast: confirmation passed, delivery still open
+### Broadcast: three-recipient delivery and history repair verified
 
 - Previous draft: SSE, template below, name `LocalSSEBroadcastUIABC20261202`; Preview rendered correctly, then closed. No Yes/Broadcast confirmation clicked. Reload for Bulk assets cleared that draft; current form is closed.
-- Earlier observation missed confirmation. Fresh full accessibility/DOM state found the inline confirmation visible; Cancel removed it and preserved the draft. One subsequent semantic Send Broadcast click reproduced visible confirmation immediately, and Cancel removed it again. No confirmed submit defect and no Broadcast delivery yet.
+- Earlier observation missed confirmation. Fresh full accessibility/DOM state found the inline confirmation visible; Cancel removed it and preserved the draft. One subsequent semantic Send Broadcast click reproduced visible confirmation immediately, and Cancel removed it again. No confirmed submit defect; the positive delivery proof follows below.
 - Source/compiled review: forms are siblings, Button forwards submit type, handler sets confirming state. Isolated React/JSDOM check with actual handler/Button/confirmation passes with zero deliveries. Confirmation is inline beneath the submit row, not a dialog; check whole DOM and below-fold visibility first.
-- No React internal state inspection or API bypass presented as UI proof. Remaining work is real guarded Broadcast acceptance/fan-out, outcome/retry behavior and responsive/role matrix.
+- One subsequent guarded Yes/Broadcast delivered SSE to A/B/C, rendered title/body, all three stored/search Sent01:12:59.405Z. IDs A `b4fba130-4bab-4101-a280-d50afea55e32`, B `0bbdc58b-3dae-4a6b-8d9d-3316ba5e75f7`, C `8499c88b-4872-41bb-ad42-9866f41a8957`. All48 prior full records/profiles/mail/files/templates exact. Evidence `live-sse-broadcast-ui-*`; observer completed and closed. Do not resend.
+- Original FAIL: after success the list stayed48 with no new rows until manual page Refresh/reload showed all three Sent/total51. No transport failure. Verified repair uses bounded current-page reads, scope/cache fencing and captured acknowledgements; no automatic send retry. Workflow and legacy webhook refresh behavior retained. Actual backend full success need not emit recipient outcomes; partial samples may be capped1000, so all ordinary Broadcasts reconcile actual scoped pages/totals.
+- Review corrected two uncommitted candidate mistakes: assuming full recipient receipts; protecting all older rows froze worker progress and lost a Read value if its row left the page. Contract REDs and separate forward-progress/reentry REDs retained. Final93 focused tests pass (`broadcast-feedback-reviewed-green.log`), final build20.23s (`broadcast-feedback-reviewed-ui-build.log`), focused final source review cleared. Earlier84/89/91-case passes/builds are not final proof. Captured Read/Cancelled/Archived/Snoozed/archived_at survives page omission; Pending/Queued/Processing can progress. Scope/cache mutations fence polling; delayed indexing beyond the four reads still requires Refresh.
+- Final source-matched UI proof: one confirmed three-recipient schedule for2030-12-18T06:30Z, name `LocalSSEBroadcastHistoryABC20261202`. Real Pending IDs `12cd2623-9278-46d4-82c9-5fbe6d29fa17`, `17be3f8d-417b-429c-870c-1d43d522eab9`, `9fdd3afa-95c3-42cd-aaf4-029bf5c8b683` appeared automatically, stable total54. Initiation toast observed. All cancelled/retained01:24:03.980Z; all51 previous complete records and other fixtures exact. Reload verified Cancelled at390/768/1440 with no document overflow. Default1189/dark/form closed restored, no console errors/warnings. Evidence `broadcast-feedback-live-phase01-*`, `broadcast-feedback-browser-final-result.json`. Helper completed; never rerun or resend.
+- No React internal state inspection or API bypass presented as UI proof. Full outcome/retry and responsive/role matrix remains open.
 - Review artifact: `broadcast-submit-source-diagnostic.review.mjs`. Reviewer `msg91_setup_review` completed this scoped source check.
-- Earlier checkpoint: all46 notification documents unchanged after confirmation attempts. This proves no new notification document, not necessarily no API request/job. Latest total48 includes only the two subsequent cancelled Bulk fixtures.
+- Earlier checkpoint: all46 notification documents unchanged after confirmation attempts. This proves no new notification document, not necessarily no API request/job. Later totals48/51/54 are explained by the subsequent verified Bulk/Broadcast fixtures below.
 - Before a real Broadcast: verify all three owned recipients, exclusive intent and three scoped observers; execute one confirmed send only. No external/paid channels.
 
 ## Retained fixture and read-only baseline
@@ -72,7 +76,9 @@ Ignored evidence root: `.superpowers/sdd/2026-12-01-msg91-twilio-retirement-plan
 - Email template `43155e6f-969f-4621-971f-bc652fef768e`; SMS template `7790e9be-e9e0-48b7-bbf1-939fdbd462aa`.
 - KEEP files `file_cf382f0e39114be28cde72e29d9055a9` (61bytes) and `file_88fcc48406684a1eaa69cef02ed4d4b4` (41bytes). Native downloads/hash checks passed. Do not delete/reupload them to repeat tests.
 - Read-only checkpoint `smoke-resume-checkpoint-01-result.json` and `-snapshot.json`, 00:54:07.256Z: 46 notifications (23Read,18Sent,5Cancelled), 3 full subscriber profiles, 57 Mailpit IDs, 2 file metadata records, 3 main-app template documents. Notifications exactly match Bulk-after snapshot; templates exactly match template-journey snapshot; profiles/mail/files exact.
-- Latest baseline `bulk-feedback-live-phase01-recovery-after-snapshot.json`,01:09:40.200Z:48 notifications (23Read,18Sent,7Cancelled), same3 profiles/57 mail IDs/2 files/3 app template documents. All46 earlier records exact.
+- Bulk baseline `bulk-feedback-live-phase01-recovery-after-snapshot.json`,01:09:40.200Z:48 notifications (23Read,18Sent,7Cancelled), same3 profiles/57 mail IDs/2 files/3 app template documents. All46 earlier records exact.
+- Earlier settled baseline `live-sse-broadcast-ui-after-snapshot.json`,01:12:59.405Z:51 notifications (23Read,21Sent,7Cancelled), same3 profiles/57 mail IDs/2 files/3 app templates. All48 earlier records exact.
+- Newest settled baseline `broadcast-feedback-live-phase01-after-snapshot.json`,01:24:03.980Z:54 notifications (23Read,21Sent,10Cancelled), same3 profiles/57 mail IDs/2 files/3 app templates. All51 earlier records exact. Use this for the next guarded journey.
 - `checkpoint-smoke-state-20261202-01.mjs` completed, no notification writes. Exclusive evidence files: do not rerun/overwrite. Use a new checkpoint name for subsequent read-only reconciliation.
 - Eight ended Count2 recurrence records are protected against `live-rich-webhook-after-snapshot.json`. Never mark them read/cancel/archive or silently replace that guard baseline.
 - CSV partial-send fixtures and cancelled future fixtures remain retained. Never rerun an existing exclusive send helper.
@@ -92,7 +98,7 @@ Ignored evidence root: `.superpowers/sdd/2026-12-01-msg91-twilio-retirement-plan
 
 - Original invoice `48a344a08f81482f481b18f73e94d256113a9c89a525f2e61b6140c46ba5fce0-invoice`, app `7966589d-0b1b-473b-840d-c607ca33cc88`.
 - Earlier reminder at06:16:30Z changed billing_sequence4→5, updated_at and dunning metadata. Amount/status/ownership unchanged; previously authorized fake-provider change separately recorded. Never restore/rebaseline silently.
-- Latest protection compare01:09:40.609Z: same discrepancy, every other protected field exact, no additional delta. Totals12 protected apps,129 global template documents,20 subscriptions,51 invoices,71 payments.
+- Latest protection compare01:24:04.346Z: same discrepancy, every other protected field exact, no additional delta. Totals12 protected apps,129 global template documents,20 subscriptions,51 invoices,71 payments.
 - Read-only compare helper: `.superpowers/sdd/2026-11-30-local-application-quality-plan/containment-protection.mjs compare`.
 - Later billing tests require isolated safe fixtures/database; never re-enable jobs on this retained original database.
 

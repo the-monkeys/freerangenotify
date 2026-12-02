@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { expireApiQueryCache, getApiQueryCacheRevision, mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
-import { startHistoryRevalidation, upsertCreatedHistory } from '../lib/history-revalidation';
+import { mergeFetchedHistory, startHistoryRevalidation, upsertCreatedHistory } from '../lib/history-revalidation';
 import { useBillingState } from '../hooks/use-billing-state';
 import { billingAPI, notificationsAPI, usersAPI, templatesAPI, quickSendAPI, workflowsAPI, topicsAPI, digestRulesAPI, mediaAPI } from '../services/api';
 import type { Notification, NotificationRequest, Template, BroadcastNotificationRequest } from '../types';
@@ -188,6 +188,24 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         };
     };
     useEffect(setupAdvancedHistoryScope, [advancedHistoryScope]);
+
+    const reconcileBroadcastHistory = (revisionBeforeSend: number) => {
+        const current = advancedHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === revisionBeforeSend;
+        expireApiQueryCache(`notifs-${apiKey}-`);
+        if (!current) return;
+        const beforeSend = new Map(notifications.map(record => [record.notification_id, record]));
+        let expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
+        advancedHistoryScope.stop = startHistoryRevalidation({
+            read: () => notificationsAPI.list(apiKey, page, pageSize, filters),
+            isCurrent: () => advancedHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === expectedRevision,
+            apply: result => {
+                mutateApiQueryCache<typeof result>(notificationsCacheKey,
+                    existing => mergeFetchedHistory(existing, result, beforeSend, filters));
+                expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
+            },
+            onError: () => toast.warning('Broadcast accepted, but history could not refresh yet. Use Refresh to check status.'),
+        });
+    };
 
     const reconcileAdvancedHistory = (receipts: Partial<Notification>[], revisionBeforeSend: number) => {
         const current = advancedHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === revisionBeforeSend;
@@ -1169,6 +1187,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
         setConfirmingBroadcast(false);
         setIsSubmitting(true);
+        advancedHistoryScope.stop?.();
+        advancedHistoryScope.stop = null;
+        const historyRevisionBeforeSend = getApiQueryCacheRevision(notificationsCacheKey);
 
         try {
             const customData = parseCustomData(dataInput);
@@ -1221,6 +1242,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 ...richPayload,
             };
 
+            let refreshFromList = true;
             // Webhook broadcasts are not a "fan-out to users" operation; they are
             // a single delivery to one (or more) webhook endpoints.
             if (payload.channel === 'webhook') {
@@ -1253,12 +1275,18 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                     broadcastAttempt.current = { body, key };
                 }
                 const result = await notificationsAPI.broadcast(apiKey, payload, broadcastAttempt.current.key);
+                if (!useWorkflow) {
+                    // Full success normally has no recipient outcomes; partial
+                    // outcomes may be capped. Reconcile the actual scoped page.
+                    reconcileBroadcastHistory(historyRevisionBeforeSend);
+                    refreshFromList = false;
+                }
                 if (result?.partial === true || (typeof result?.unknown === 'number' && result.unknown > 0)) {
                     const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString() : 'unknown';
                     const message = `Broadcast partially accepted: ${count(result.sent)} accepted, ${count(result.rejected ?? 0)} rejected, ${count(result.unknown ?? 0)} unknown, ${count(result.not_attempted ?? 0)} not attempted. Review operation ${result.operation_id ?? 'in notification history'} before another broadcast.`;
                     setBroadcastOutcome(message);
                     toast.warning(message);
-                    refresh();
+                    if (refreshFromList) refresh();
                     return;
                 }
                 broadcastAttempt.current = null;
@@ -1274,7 +1302,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             setFormMetaVars({});
             setFormMetaPreviewOpen(false);
             clearFormMedia();
-            refresh();
+            if (refreshFromList) refresh();
             toast.success(useWorkflow ? 'Workflows triggered successfully.' : 'Broadcast initiated successfully.');
         } catch (error) {
             console.error('Failed to broadcast notification:', error);
