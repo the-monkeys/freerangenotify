@@ -62,6 +62,7 @@ const WorkflowExecutions: React.FC = () => {
     const [page, setPage] = useState(1);
     const [expandedId, setExpandedId] = useState<string | null>(null);
     const [cancellingId, setCancellingId] = useState<string | null>(null);
+    const [confirmedCancellations, setConfirmedCancellations] = useState<{ apiKey: string | null; ids: Set<string> }>({ apiKey: null, ids: new Set() });
 
     const offset = (page - 1) * PAGE_SIZE;
 
@@ -103,8 +104,12 @@ const WorkflowExecutions: React.FC = () => {
         setCancellingId(execId);
         try {
             await workflowsAPI.cancelExecution(apiKey, execId);
+            setConfirmedCancellations(previous => ({
+                apiKey,
+                ids: new Set([...(previous.apiKey === apiKey ? previous.ids : []), execId]),
+            }));
             toast.success('Execution cancelled');
-            refetch();
+            await refetch();
         } catch {
             toast.error('Failed to cancel execution');
         } finally {
@@ -112,7 +117,14 @@ const WorkflowExecutions: React.FC = () => {
         }
     };
 
-    const executions: WorkflowExecution[] = data?.executions || [];
+    // Search can briefly lag a confirmed cancellation. Keep the accepted status
+    // visible while retaining any later terminal result returned by the server.
+    const executions: WorkflowExecution[] = (data?.executions || []).map(execution =>
+        confirmedCancellations.apiKey === apiKey && confirmedCancellations.ids.has(execution.id)
+            && (execution.status === 'running' || execution.status === 'paused')
+            ? { ...execution, status: 'cancelled' }
+            : execution
+    );
     const total: number = data?.total || 0;
 
     const filtered = statusFilter === 'all'
