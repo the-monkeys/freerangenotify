@@ -3,7 +3,7 @@ import test from 'node:test';
 import {loadUI,React} from './ui-render-helper.mjs';
 const scope='dashboard:owned-app:development-id';
 const storage={getItem:key=>key==='last_app_id'?'owned-app':'dashboard:owned-app'};
-const hooks=effects=>({...React,useState:initial=>[typeof initial==='function'?initial():initial,()=>{}],useRef:value=>({current:value}),useEffect:fn=>effects.push(fn),useMemo:fn=>fn(),useCallback:fn=>fn});
+const hooks=effects=>({...React,useId:()=> 'workflow-scope-test',useState:initial=>[typeof initial==='function'?initial():initial,()=>{}],useRef:value=>({current:value}),useEffect:fn=>effects.push(fn),useMemo:fn=>fn(),useCallback:fn=>fn});
 
 test('workflow routes never expose raw credentials or accept malformed dashboard references',()=>{
  const {readDashboardScope,withDashboardScope}=loadUI('lib/dashboardScope.ts');

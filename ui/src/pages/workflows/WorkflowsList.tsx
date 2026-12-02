@@ -199,7 +199,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embed
                             Multi-step notification flows
                         </p>
                     </div>
-                    <Button onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
+                    <Button type="button" className="min-h-11" onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
                         <Plus className="h-4 w-4 mr-2" />
                         New Workflow
                     </Button>
@@ -211,7 +211,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embed
                     <p className="text-sm text-muted-foreground">
                         {total} workflow{total !== 1 ? 's' : ''}
                     </p>
-                    <Button size="sm" onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
+                    <Button type="button" className="min-h-11" size="sm" onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
                         <Plus className="h-4 w-4 mr-1.5" />
                         New Workflow
                     </Button>
@@ -238,10 +238,10 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embed
             {apiKey && (
                 <>
                     {/* Filters */}
-                    <div className="flex items-center gap-3">
-                        <div className="w-40">
+                    <div className="flex flex-wrap items-center gap-3">
+                        <div className="w-full sm:w-40">
                             <Select value={statusFilter} onValueChange={setStatusFilter}>
-                                <SelectTrigger className="h-9">
+                                <SelectTrigger className="w-full min-h-11" aria-label="Workflow status">
                                     <SelectValue placeholder="Status" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -253,10 +253,11 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embed
                             </Select>
                         </div>
                         <Input
+                            aria-label="Search workflows"
                             placeholder="Search workflows..."
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            className="max-w-xs h-9"
+                            className="w-full sm:max-w-xs min-h-11"
                         />
                     </div>
 

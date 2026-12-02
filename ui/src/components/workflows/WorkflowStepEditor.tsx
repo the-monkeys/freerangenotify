@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import type { WorkflowStep, WorkflowStepType, StepConfig, StepCondition, Template } from '../../types';
 import { templatesAPI } from '../../services/api';
 import ResourcePicker from '../ResourcePicker';
@@ -49,6 +49,7 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
     onSave,
     onCancel,
 }) => {
+    const formId = useId();
     const [type, setType] = useState<WorkflowStepType>(step?.type || 'channel');
     const [name, setName] = useState(step?.name || '');
     const [config, setConfig] = useState<StepConfig>(step?.config || {});
@@ -95,15 +96,15 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
         <div className="space-y-6 p-1">
             {/* Step Type */}
             <div className="space-y-2">
-                <Label>Step Type</Label>
+                <Label htmlFor={`${formId}-type`}>Step Type</Label>
                 <Select value={type} onValueChange={(v) => setType(v as WorkflowStepType)}>
-                    <SelectTrigger>
+                    <SelectTrigger id={`${formId}-type`} className="w-full min-h-11">
                         <SelectValue placeholder="Select step type" />
                     </SelectTrigger>
                     <SelectContent>
                         {STEP_TYPES.map(st => (
-                            <SelectItem key={st.value} value={st.value}>
-                                {st.label} — {st.description}
+                            <SelectItem key={st.value} value={st.value} className="min-h-11">
+                                {st.label}: {st.description}
                             </SelectItem>
                         ))}
                     </SelectContent>
@@ -112,8 +113,9 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
 
             {/* Name */}
             <div className="space-y-2">
-                <Label>Step Name</Label>
+                <Label htmlFor={`${formId}-name`}>Step Name</Label>
                 <Input
+                    id={`${formId}-name`} className="min-h-11"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder={`e.g., Send welcome email`}
@@ -127,17 +129,17 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
             {type === 'channel' && (
                 <div className="space-y-4">
                     <div className="space-y-2">
-                        <Label>Channel <span className="text-destructive">*</span></Label>
+                        <Label htmlFor={`${formId}-channel`}>Channel <span className="text-destructive">*</span></Label>
                         <Select
                             value={config.channel || ''}
                             onValueChange={(v) => setConfig({ ...config, channel: v, template_id: '' })}
                         >
-                            <SelectTrigger>
+                            <SelectTrigger id={`${formId}-channel`} className="w-full min-h-11" aria-required="true">
                                 <SelectValue placeholder="Select channel" />
                             </SelectTrigger>
                             <SelectContent>
                                 {CHANNELS.map(ch => (
-                                    <SelectItem key={ch} value={ch}>{ch}</SelectItem>
+                                    <SelectItem key={ch} value={ch} className="min-h-11">{ch}</SelectItem>
                                 ))}
                             </SelectContent>
                         </Select>
@@ -170,8 +172,9 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
                     )}
 
                     <div className="space-y-2">
-                        <Label>Provider (optional)</Label>
+                        <Label htmlFor={`${formId}-provider`}>Provider (optional)</Label>
                         <Input
+                            id={`${formId}-provider`} className="min-h-11"
                             value={config.provider || ''}
                             onChange={(e) => setConfig({ ...config, provider: e.target.value })}
                             placeholder="e.g., sendgrid, custom-smtp"
@@ -186,8 +189,9 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
             {/* ── Delay Config ── */}
             {type === 'delay' && (
                 <div className="space-y-2">
-                    <Label>Duration <span className="text-destructive">*</span></Label>
+                    <Label htmlFor={`${formId}-duration`}>Duration <span className="text-destructive">*</span></Label>
                     <Input
+                        id={`${formId}-duration`} className="min-h-11" aria-required="true"
                         value={config.duration || ''}
                         onChange={(e) => setConfig({ ...config, duration: e.target.value })}
                         placeholder="e.g., 30m, 1h, 24h, 7d"
@@ -203,8 +207,9 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
             {type === 'digest' && (
                 <div className="space-y-4">
                     <div className="space-y-2">
-                        <Label>Digest Key <span className="text-destructive">*</span></Label>
+                        <Label htmlFor={`${formId}-digest-key`}>Digest Key <span className="text-destructive">*</span></Label>
                         <Input
+                            id={`${formId}-digest-key`} className="min-h-11" aria-required="true"
                             value={config.digest_key || ''}
                             onChange={(e) => setConfig({ ...config, digest_key: e.target.value })}
                             placeholder="e.g., user_activities"
@@ -214,8 +219,9 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
                         </p>
                     </div>
                     <div className="space-y-2">
-                        <Label>Window <span className="text-destructive">*</span></Label>
+                        <Label htmlFor={`${formId}-window`}>Window <span className="text-destructive">*</span></Label>
                         <Input
+                            id={`${formId}-window`} className="min-h-11" aria-required="true"
                             value={config.window || ''}
                             onChange={(e) => setConfig({ ...config, window: e.target.value })}
                             placeholder="e.g., 1h, 30m"
@@ -225,15 +231,16 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
                         </p>
                     </div>
                     <div className="space-y-2">
-                        <Label>Max Batch</Label>
+                        <Label htmlFor={`${formId}-max-batch`}>Max Batch</Label>
                         <Input
+                            id={`${formId}-max-batch`} className="min-h-11"
                             type="number"
                             value={config.max_batch ?? ''}
                             onChange={(e) => setConfig({ ...config, max_batch: parseInt(e.target.value) || 0 })}
                             placeholder="0 = unlimited"
                         />
                         <p className="text-xs text-muted-foreground">
-                            Maximum events per digest — 0 means unlimited
+                            Maximum events per digest. 0 means unlimited
                         </p>
                     </div>
                 </div>
@@ -243,8 +250,9 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
             {type === 'condition' && (
                 <div className="space-y-4">
                     <div className="space-y-2">
-                        <Label>Field <span className="text-destructive">*</span></Label>
+                        <Label htmlFor={`${formId}-field`}>Field <span className="text-destructive">*</span></Label>
                         <Input
+                            id={`${formId}-field`} className="min-h-11" aria-required="true"
                             value={config.condition?.field || ''}
                             onChange={(e) => setConfig({
                                 ...config,
@@ -262,7 +270,7 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
                         </p>
                     </div>
                     <div className="space-y-2">
-                        <Label>Operator <span className="text-destructive">*</span></Label>
+                        <Label htmlFor={`${formId}-operator`}>Operator <span className="text-destructive">*</span></Label>
                         <Select
                             value={config.condition?.operator || 'eq'}
                             onValueChange={(v) => setConfig({
@@ -275,19 +283,20 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
                                 },
                             })}
                         >
-                            <SelectTrigger>
+                            <SelectTrigger id={`${formId}-operator`} className="w-full min-h-11" aria-required="true">
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
                                 {OPERATORS.map(op => (
-                                    <SelectItem key={op.value} value={op.value}>{op.label}</SelectItem>
+                                    <SelectItem key={op.value} value={op.value} className="min-h-11">{op.label}</SelectItem>
                                 ))}
                             </SelectContent>
                         </Select>
                     </div>
                     <div className="space-y-2">
-                        <Label>Value</Label>
+                        <Label htmlFor={`${formId}-value`}>Value</Label>
                         <Input
+                            id={`${formId}-value`} className="min-h-11"
                             value={config.condition?.value?.toString() || ''}
                             onChange={(e) => setConfig({
                                 ...config,
@@ -309,10 +318,10 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
 
             {/* Footer */}
             <div className="flex justify-end gap-3 pt-4 border-t border-border">
-                <Button variant="outline" onClick={onCancel}>
+                <Button type="button" className="min-h-11" variant="outline" onClick={onCancel}>
                     Cancel
                 </Button>
-                <Button onClick={handleSave} disabled={!isValid()}>
+                <Button type="button" className="min-h-11" onClick={handleSave} disabled={!isValid()}>
                     {step?.name ? 'Update Step' : 'Add Step'}
                 </Button>
             </div>

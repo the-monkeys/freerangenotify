@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { readDashboardScope, withDashboardScope } from '../../lib/dashboardScope';
 import { workflowsAPI, usersAPI, applicationsAPI, topicsAPI } from '../../services/api';
@@ -28,6 +28,7 @@ interface BuilderStep {
 }
 
 const WorkflowBuilder: React.FC = () => {
+    const formId = useId();
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const [params] = useSearchParams();
@@ -238,9 +239,9 @@ const WorkflowBuilder: React.FC = () => {
     return (
         <div className="p-6 max-w-4xl mx-auto space-y-6">
             {/* Header */}
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                    <Button variant="ghost" size="sm" onClick={() => navigate(withDashboardScope('/workflows', apiKey))}>
+                    <Button type="button" className="min-h-11" variant="ghost" size="sm" onClick={() => navigate(withDashboardScope('/workflows', apiKey))}>
                         <ArrowLeft className="h-4 w-4 mr-1" />
                         Back
                     </Button>
@@ -251,6 +252,7 @@ const WorkflowBuilder: React.FC = () => {
                 <div className="flex items-center gap-2">
                     {status === 'active' ? (
                         <Button
+                            type="button" className="min-h-11"
                             onClick={() => handleSave('active')}
                             disabled={saving}
                         >
@@ -260,6 +262,7 @@ const WorkflowBuilder: React.FC = () => {
                     ) : (
                         <>
                             <Button
+                                type="button" className="min-h-11"
                                 variant="outline"
                                 onClick={() => handleSave()}
                                 disabled={saving}
@@ -268,6 +271,7 @@ const WorkflowBuilder: React.FC = () => {
                                 Save Draft
                             </Button>
                             <Button
+                                type="button" className="min-h-11"
                                 onClick={() => handleSave('active')}
                                 disabled={saving}
                             >
@@ -284,20 +288,22 @@ const WorkflowBuilder: React.FC = () => {
                 <CardContent className="pt-6 space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="space-y-2">
-                            <Label>Name <span className="text-destructive">*</span></Label>
+                            <Label htmlFor={`${formId}-name`}>Name <span className="text-destructive">*</span></Label>
                             <Input
+                                id={`${formId}-name`} className="min-h-11" aria-required="true"
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
                                 placeholder="e.g., Welcome Onboarding Flow"
                             />
                         </div>
                         <div className="space-y-2">
-                            <Label>Trigger ID <span className="text-destructive">*</span></Label>
+                            <Label htmlFor={`${formId}-trigger`}>Trigger ID <span className="text-destructive">*</span></Label>
                             <Input
+                                id={`${formId}-trigger`} aria-required="true"
                                 value={triggerId}
                                 onChange={(e) => setTriggerId(e.target.value)}
                                 placeholder="e.g., user_signup"
-                                className="font-mono"
+                                className="font-mono min-h-11"
                             />
                             <p className="text-xs text-muted-foreground">
                                 Unique identifier used to trigger this workflow via API
@@ -305,8 +311,9 @@ const WorkflowBuilder: React.FC = () => {
                         </div>
                     </div>
                     <div className="space-y-2">
-                        <Label>Description</Label>
+                        <Label htmlFor={`${formId}-description`}>Description</Label>
                         <Textarea
+                            id={`${formId}-description`}
                             value={description}
                             onChange={(e) => setDescription(e.target.value)}
                             placeholder="Describe what this workflow does..."
@@ -329,6 +336,7 @@ const WorkflowBuilder: React.FC = () => {
                             No steps yet. Add your first step to define the notification flow.
                         </p>
                         <Button
+                            type="button" className="min-h-11"
                             variant="outline"
                             onClick={() => {
                                 setEditingStepIndex(null);
@@ -368,9 +376,10 @@ const WorkflowBuilder: React.FC = () => {
                         <div className="flex flex-col items-center pt-2">
                             <div className="w-px h-4 bg-border" />
                             <Button
+                                type="button"
                                 variant="outline"
                                 size="sm"
-                                className="mt-1"
+                                className="mt-1 min-h-11"
                                 onClick={() => {
                                     setEditingStepIndex(null);
                                     setShowStepEditor(true);
@@ -421,6 +430,7 @@ const WorkflowBuilder: React.FC = () => {
                                 rows={4}
                             />
                             <Button
+                                type="button" className="min-h-11"
                                 onClick={handleTrigger}
                                 disabled={!testUserId || triggering}
                             >
@@ -469,6 +479,7 @@ const WorkflowBuilder: React.FC = () => {
                                 rows={4}
                             />
                             <Button
+                                type="button" className="min-h-11"
                                 onClick={handleTriggerByTopic}
                                 disabled={!testTopicId || triggeringByTopic}
                             >
