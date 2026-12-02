@@ -188,7 +188,7 @@ func (e *Engine) executeStep(ctx context.Context, item *queue.WorkflowQueueItem,
 		}
 
 	case workflow.StepTypeDelay:
-		e.executeDelayStep(ctx, exec, step, item, logger)
+		e.executeDelayStep(ctx, exec, wf, step, logger)
 		return // Don't advance — the delayed item will re-enter the queue
 
 	case workflow.StepTypeDigest:
@@ -261,63 +261,49 @@ func (e *Engine) executeChannelStep(ctx context.Context, exec *workflow.Workflow
 	return notif.NotificationID, nil
 }
 
-// executeDelayStep schedules re-execution after the configured duration.
-func (e *Engine) executeDelayStep(ctx context.Context, exec *workflow.WorkflowExecution, step *workflow.Step, item *queue.WorkflowQueueItem, logger *zap.Logger) {
+// executeDelayStep resumes the waiting step at its original deadline, then advances.
+func (e *Engine) executeDelayStep(ctx context.Context, exec *workflow.WorkflowExecution, wf *workflow.Workflow, step *workflow.Step, logger *zap.Logger) {
 	d, err := time.ParseDuration(step.Config.Duration)
 	if err != nil {
 		logger.Error("Invalid delay duration", zap.String("duration", step.Config.Duration))
 		e.failExecution(ctx, exec, "invalid delay duration: "+step.Config.Duration)
 		return
 	}
-
-	// Record the step as running (it's "waiting")
-	now := time.Now()
-	exec.StepResults[step.ID] = workflow.StepResult{
-		StepID:    step.ID,
-		Status:    workflow.StepStatusRunning,
-		StartedAt: &now,
+	if exec.StepResults == nil {
+		exec.StepResults = make(map[string]workflow.StepResult)
 	}
-	exec.UpdatedAt = time.Now()
-	e.workflowRepo.UpdateExecution(ctx, exec)
-
-	// Find next step to enqueue after delay (on_success, or next step by order if unset)
-	nextStepID := step.OnSuccess
-	if nextStepID == "" {
-		// BUG FIX: Previously used step.ID which re-enqueued the delay step itself, causing
-		// an infinite loop. Now find the next step by order in the workflow.
-		wf, wfErr := e.workflowRepo.GetWorkflow(ctx, exec.WorkflowID)
-		if wfErr != nil {
-			logger.Error("Failed to get workflow for delay step fallback", zap.Error(wfErr))
-			e.failExecution(ctx, exec, "cannot resolve next step after delay")
+	previous, exists := exec.StepResults[step.ID]
+	if exists && previous.Status == workflow.StepStatusCompleted && exec.CurrentStepID != step.ID {
+		// A timer already consumed before advancing must not enqueue the next step again.
+		return
+	}
+	now := time.Now()
+	startedAt := now
+	if exists && previous.StartedAt != nil {
+		startedAt = *previous.StartedAt
+	}
+	executeAt := startedAt.Add(d)
+	if now.Before(executeAt) {
+		exec.StepResults[step.ID] = workflow.StepResult{StepID: step.ID, Status: workflow.StepStatusRunning, StartedAt: &startedAt}
+		exec.UpdatedAt = now
+		if err := e.workflowRepo.UpdateExecution(ctx, exec); err != nil {
+			logger.Error("Failed to persist workflow delay", zap.Error(err))
 			return
 		}
-		for i := range wf.Steps {
-			if wf.Steps[i].ID == step.ID && i+1 < len(wf.Steps) {
-				nextStepID = wf.Steps[i+1].ID
-				logger.Info("Delay step on_success empty, using next step by order",
-					zap.String("next_step_id", nextStepID))
-				break
-			}
+		// Stable fields produce the same Redis sorted-set member during early recovery.
+		if err := e.wfQueue.EnqueueWorkflowDelayed(ctx, queue.WorkflowQueueItem{
+			ExecutionID: exec.ID, StepID: step.ID, EnqueuedAt: startedAt,
+		}, executeAt); err != nil {
+			logger.Error("Failed to schedule workflow delay", zap.Error(err))
+			return
 		}
-		if nextStepID == "" {
-			logger.Info("Delay step is last step, execution will complete after delay")
-			// No next step — after delay we'll complete. Enqueue self to trigger completion path.
-			nextStepID = step.ID
-		}
+		logger.Info("Delay step scheduled", zap.String("execution_id", exec.ID), zap.String("step_id", step.ID), zap.Time("execute_at", executeAt))
+		return
 	}
-
-	executeAt := time.Now().Add(d)
-	e.wfQueue.EnqueueWorkflowDelayed(ctx, queue.WorkflowQueueItem{
-		ExecutionID: exec.ID,
-		StepID:      nextStepID,
-		EnqueuedAt:  time.Now(),
-	}, executeAt)
-
-	logger.Info("Delay step scheduled",
-		zap.String("execution_id", exec.ID),
-		zap.String("step_id", step.ID),
-		zap.Duration("delay", d),
-		zap.Time("execute_at", executeAt))
+	exec.StepResults[step.ID] = workflow.StepResult{
+		StepID: step.ID, Status: workflow.StepStatusCompleted, StartedAt: &startedAt, CompletedAt: &now,
+	}
+	e.advanceToNext(ctx, exec, wf, step, workflow.StepStatusCompleted, logger)
 }
 
 // executeDigestStep is a placeholder for digest integration within workflows.
