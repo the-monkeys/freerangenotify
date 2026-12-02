@@ -1,0 +1,114 @@
+# Local smoke campaign: restart context
+
+Last reconciled: 2026-12-02 00:54 UTC / 06:24 IST. Update this guide at checkpoints; preserve the dated evidence in the results log. This guide is a restart index, not a replacement for test evidence.
+
+## Start here after an interruption
+
+1. Read this guide, [full plan](2026-11-30-local-application-quality-plan.md), and the newest entries in [results](2026-11-30-local-smoke-overview-results.md).
+2. Verify branch, HEAD and dirty/staged paths before edits. Preserve unrelated work listed below. Do not resend an existing journey merely because its browser state was lost.
+3. Inspect owned runtime identities/health and retained fixture snapshots before writes. Billing background jobs must remain disabled on the retained database.
+4. Resume the Broadcast confirmation diagnosis and Bulk receipt/history repair described below. Continue independent checks when an external prerequisite blocks a case.
+5. Record PASS / FAIL / BLOCKED / NOT TESTED, actual evidence paths and remaining gaps. Keep one local commit per verified fix. Update this guide when the current task or baseline changes.
+
+## Scope and authorization
+
+- Workspace: `C:\Users\Dave\the_monkeys\FreeRangeNotify`.
+- Branch: `codex/business-billing-end-to-end`; latest product commit `d6d7294`. Documentation checkpoints may follow it.
+- Local only: no push, PR, CI, production operation, paid/live provider delivery or unrelated service change. Preserve all data, histories, secrets and unrelated/staged work. Commit identity: GorillaGigabytes.
+- User order: Overview, Subscribers, Templates/Library, Notifications, Files, Digest Rules, Workflows, Schedules, Topics, Team, Providers, Import, Settings, Integration, Billing Setup, account Billing/Licensing.
+- Test controls, links, validations, errors, persistence, roles, keyboard and responsive phone/tablet/desktop. A navigation check is not feature completion.
+- Environments isolation/legacy issues explicitly deferred to the next release. The separately annotated Add Environment selector repair was authorized and handled. Cross-application privacy remains in scope.
+- WhatsApp remains Upcoming, excluded from live testing. Retire Twilio from both SMS and WhatsApp while preserving stored history/data. MSG91 uses separate SMS and OTP APIs; require the sending application's owner's verified phone.
+- MSG91 live SMS/OTP is BLOCKED pending approved provider templates/configuration, designated handset and paid-send authorization. The user clarified no redesign was requested; the migration code changes are authorized. Real Slack/Discord access is still pending.
+
+## Honest progress and release estimate
+
+- Core area checkpoints: 3/16 = 18.75% (19% rounded); 13/16 open = 81.25% (81%). Overview, Subscribers and Templates/Library checkpointed; Notifications and Files in progress; eleven later areas open.
+- This is an equal-area milestone count, not weighted effort or individual-case completion. A complete test-case denominator has not been inventoried. Device/role/provider gaps remain explicit in the results.
+- Last provisional forecast given to the user: roughly 6–8 more calendar days, a conditional 8–10 December 2026 planning window. It is not a release commitment. Billing acceptance, privacy defects, provider prerequisites and new failures can move it.
+
+## Current work and findings
+
+### Quick Send: verified scoped repair
+
+- `d6d7294`: actual accepted receipt ID, truthful acceptance message, bounded direct detail reads, merge only the newly created row, cache revision fencing, cancellation and scope cleanup. No fabricated optimistic IDs or automatic write retry.
+- Final 50 affected tests passed; final TypeScript/Vite build 21.24s; focused review cleared. Preview at port3002 serves these assets. API/worker source stays `3bf31ca`.
+- Live immediate SSE receipt `07276eec-dca0-4ace-8b6f-4987fc464016` delivered rendered content. Final scheduled receipt `74949c53-275a-4233-9b87-3dba200027a0` appeared automatically with its real ID and was cancelled/retained before delivery. Earlier intermediate scheduled fixture `f3edb3ea-48be-4f92-974c-035ba283acfb` also cancelled/retained.
+- Evidence: `quick-feedback-*`, `quick-history-*`, `sse-quick-ui-settled-*`. Older intermediate failures remain evidence, not final proof.
+
+### Bulk SSE: transport passed, UI history failed
+
+- One UI Bulk Send selected exactly A/B using search `msg91-local-`, selected the saved SSE template, edited Preview variable to `LocalSSEBulkUIEditedAB20261202`, re-rendered and sent once.
+- Actual A record `abfee28b-a2af-477c-bfc4-3a549f93f1ae`; B `4e894b61-402b-4348-9fd7-728803713944`. Both scoped observers received correct rendered content; stored status Sent at 00:42:15.793Z. All previous44 complete notifications and other fixture data exact.
+- FAIL: immediate UI invented `0a37cb07-c126-4499-8314-96dc8c3670f3` and `c79363f3-31e5-41db-9a95-29125b6c37bd`, Untitled/Queued. Reload showed real receipts/Sent. Do not resend this journey.
+- Next repair: receipt-based history in advanced send paths; preserve overlap guards, webhook allSettled handling, rich payloads and recurrence. Quick Send's verified helper may be reused carefully. Bulk toast wording was not captured live.
+- Separate accessibility gaps: three Bulk select buttons unnamed and about32px; recipient dialog checkboxes unnamed. Not repaired yet.
+- Evidence: `live-sse-bulk-ui-*`, `observe-sse-bulk-ui.mjs` (completed; do not rerun).
+
+### Broadcast: confirmation not reached, diagnosis open
+
+- Browser draft: SSE, template below, name `LocalSSEBroadcastUIABC20261202`; Preview rendered correctly, then closed. No Yes/Broadcast confirmation clicked.
+- Pointer, keyboard and native accessibility activation focused Send Broadcast but no confirmation was observed. No native dialog or console error; form had no native invalid controls. Do not call this a confirmed product defect yet.
+- Source/compiled review: forms are siblings, Button forwards submit type, handler sets confirming state. Isolated React/JSDOM check with actual handler/Button/confirmation passes with zero deliveries. Confirmation is inline beneath the submit row, not a dialog; check whole DOM and below-fold visibility first.
+- If absent, diagnose live event/validation/submit path and loaded chunk identity before a fix. No React internal state inspection or API bypass presented as UI proof.
+- Review artifact: `broadcast-submit-source-diagnostic.review.mjs`. Reviewer `msg91_setup_review` completed this scoped source check.
+- Latest checkpoint: all46 notification documents unchanged after attempts. This proves no new notification document, not necessarily no API request/job.
+- Before a real Broadcast: verify all three owned recipients, exclusive intent and three scoped observers; execute one confirmed send only. No external/paid channels.
+
+## Retained fixture and read-only baseline
+
+Ignored evidence root: `.superpowers/sdd/2026-12-01-msg91-twilio-retirement-plan/`. Do not commit credentials, tokens, capability URLs or these private artifacts. Reuse established local bootstrap without printing secrets.
+
+- App `8b0f07a8-76ee-563e-81ea-d07231a57a71`, MSG91 Local Setup Review20261201.
+- Owner `960861c9-6e24-4486-864c-48cbf9895c4b`; owner phone unverified.
+- Subscriber A `70ddd513-10cc-4eab-a22a-58a9a812c10c`, `msg91-local-a@example.test`.
+- Subscriber B `988b894d-4cf4-4389-8b37-b023c2a443fd`, `msg91-local-b@example.test`.
+- Subscriber C `b83b50cd-9ab4-4d12-9703-04d8b2656a72`, `msg91-webhook-c@example.test`, external ID `local-webhook-c-20261202`. Its old local webhook receiver is stopped; do not call it or edit A/B routing.
+- SSE template `69918818-d56e-4679-ae40-516e5f60ccba`, `local_sse_template_journey_20261202_01`, subject `Local SSE Template {{.name}} 20261202`, body `Hello {{.name}}`, locale en. Retain it.
+- Email template `43155e6f-969f-4621-971f-bc652fef768e`; SMS template `7790e9be-e9e0-48b7-bbf1-939fdbd462aa`.
+- KEEP files `file_cf382f0e39114be28cde72e29d9055a9` (61bytes) and `file_88fcc48406684a1eaa69cef02ed4d4b4` (41bytes). Native downloads/hash checks passed. Do not delete/reupload them to repeat tests.
+- Read-only checkpoint `smoke-resume-checkpoint-01-result.json` and `-snapshot.json`, 00:54:07.256Z: 46 notifications (23Read,18Sent,5Cancelled), 3 full subscriber profiles, 57 Mailpit IDs, 2 file metadata records, 3 main-app template documents. Notifications exactly match Bulk-after snapshot; templates exactly match template-journey snapshot; profiles/mail/files exact.
+- `checkpoint-smoke-state-20261202-01.mjs` completed, no notification writes. Exclusive evidence files: do not rerun/overwrite. Use a new checkpoint name for subsequent read-only reconciliation.
+- Eight ended Count2 recurrence records are protected against `live-rich-webhook-after-snapshot.json`. Never mark them read/cancel/archive or silently replace that guard baseline.
+- CSV partial-send fixtures and cancelled future fixtures remain retained. Never rerun an existing exclusive send helper.
+
+## Runtime and containment
+
+- Owned project `frn-biz-9148443b4bbc45709f66d4309a25fc7e`, container prefix `frn-biz-ui-9148443b4bbc45709f66d4309a25fc7e-`.
+- API18761, Docker UI18762, Elasticsearch18763, Redis18764, Mailpit18765; current built frontend preview3002.
+- Active seventh backend source `3bf31ca61f674792e913af8ce47f662924d65a55`, activated 2026-12-01 23:46:31.961Z. API image `sha256:c30a95a61d4a406776e566e89d92f96c6ee3a37e90cb2fc23cf6d8e78ad13e04`; worker `sha256:a5b655bc9c8842a61ffb2717abdce5d956970b5d73d1e0aa70a122ac14140f54`.
+- Latest inspector 00:54:05.754Z: API healthy, worker running. Current evidence `runtime-seventh-prerequisites.json`; prior archived as `runtime-seventh-prerequisites-before-resume-checkpoint-01.json`.
+- SMTP is local Mailpit; payment provider mock; both billing flags/jobs OFF. Required final compose override `.superpowers/sdd/2026-11-30-local-application-quality-plan/core-no-billing-jobs.override.yml`. Preserve mounts/ports/env identities and unrelated services.
+- State file `.superpowers/sdd/2026-11-11-business-billing-end-to-end/local-compose-state.json`.
+- Seventh build/refresh helpers pin sixth-generation preimages and are stale for another refresh. Any eighth refresh needs new artifact names, expected current images, reviewed guards, preflight and committed Go source. UI-only fixes do not need API/worker refresh.
+- Earlier temporary resource pause was authorized coordination, restored 2026-12-01 17:01:11Z; not an application regression.
+
+## Original data protection: unresolved known discrepancy
+
+- Original invoice `48a344a08f81482f481b18f73e94d256113a9c89a525f2e61b6140c46ba5fce0-invoice`, app `7966589d-0b1b-473b-840d-c607ca33cc88`.
+- Earlier reminder at06:16:30Z changed billing_sequence4→5, updated_at and dunning metadata. Amount/status/ownership unchanged; previously authorized fake-provider change separately recorded. Never restore/rebaseline silently.
+- Latest protection compare00:54:07.599Z: same discrepancy, every other protected field exact, no additional delta. Totals12 protected apps,129 global template documents,20 subscribers,51 invoices,71 payments.
+- Read-only compare helper: `.superpowers/sdd/2026-11-30-local-application-quality-plan/containment-protection.mjs compare`.
+- Later billing tests require isolated safe fixtures/database; never re-enable jobs on this retained original database.
+
+## Browser recovery and harness notes
+
+- Inbuilt browser2, main tab11, app Notifications; other preexisting error tab10 untouched. IDs may renumber after reset: inventory if necessary.
+- Current draft is Broadcast described above; default1189CSS/dark, no override or history selection. No receiver/observer, clipboard capability or takeover pending. Last browser activity completed; re-read CUA documentation after compaction before use.
+- Use browser tools for visible UI; no independent hidden browser/CDP/fetch/React internals. Sanitize scoped SSE token strings in evidence; never store usable connection URLs in tracked docs.
+- Browser zoom110%; physical viewport overrides429×928→390CSS,845×1126→768CSS,1584×990→1440CSS,352×704→320CSS. Measure actual inner/document width and reset after cases. First resize snapshot may be animation.
+- datetime-local synthetic fill changed property without committing React input. Native six-segment stepper keyboard entry works; verify property and attribute agree. Treat the failed synthetic fill as harness behavior, not a product bug.
+- CSV native Space opened chooser; one Return timeout remains unverified. Do not infer a failed chooser implies upload failure.
+
+## Other recent verified slices and open boundaries
+
+- SSE privacy source/runtime: issuance ownership, connection canonical recipient, authenticated principals, scoped routing and transport expiry; functional/race evidence and live denial/control cases retained. Commits42867a2,3981bea,2d94b5f,3bf31ca.
+- Receiver/client49a0170,f8b0d28: cancellation/renewal,44px controls/labels, responsive320/390/768/1440, keyboard/connect/copy. Not complete real-device/screen-reader certification.
+- In-App API lifecycle send→Sent→unread→Read passed for one owned subscriber; all UI modes/device matrices remain open.
+- Files download/auth/tamper/expiry/upload and cancel/focus slices passed. Positive permanent deletion, retention, roles and full matrix remain open. Guide showing API-example HTML comments is an open presentation finding.
+- Rich owned HTTP webhook transport/fields passed; real Slack/Discord rendering not verified. Dual raw URL/named-target precedence and Topic recurrence propagation remain open.
+- Production registrations, activity, paying customers and revenue unknown; synthetic users excluded. Engineering backlog inventory incomplete. No distribution/outreach action authorized or performed. Review both engineering and growth records at handoff.
+
+## Unrelated dirty paths: preserve
+
+`cmd/frn/admin.go`, `cmd/frn/config.go`, `docker-compose.yml`, untracked `body.json`, `documents/biz-billing-ui-manual-test-guide.md`, `frn`, `output/`. Never use broad add/reset/clean commands.
