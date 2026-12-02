@@ -42,10 +42,12 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
     const [uploadProgress, setUploadProgress] = useState(0);
     const [search, setSearch] = useState('');
     const [pendingDelete, setPendingDelete] = useState<FileObject | null>(null);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const load = useCallback(async () => {
         setLoading(true);
+        setLoadError(null);
         try {
             const res = await filesAPI.list(apiKey, {
                 limit: PAGE_SIZE,
@@ -54,6 +56,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
             setFiles(res.files ?? []);
             setTotal(res.total ?? 0);
         } catch (e) {
+            setLoadError(extractErrorMessage(e, 'Files are temporarily unavailable.'));
             toast.error('Failed to load files: ' + extractErrorMessage(e));
         } finally {
             setLoading(false);
@@ -186,7 +189,11 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                     />
                 </div>
 
-                <div className="rounded-md border overflow-hidden">
+                {loadError && <div role="alert" className="rounded-md border border-destructive/40 p-4 space-y-2">
+                    <p className="text-sm">Could not load files. Try again.</p>
+                    <Button type="button" variant="outline" className="min-h-11" onClick={() => void load()}>Retry</Button>
+                </div>}
+                {!loadError && <div className="rounded-md border overflow-hidden">
                     <Table>
                         <TableHeader>
                             <TableRow>
@@ -200,10 +207,10 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {loading && filtered.length === 0 && (
+                            {loading && (
                                 <TableRow>
                                     <TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-8">
-                                        Loading\u2026
+                                        <span role="status">Loading files...</span>
                                     </TableCell>
                                 </TableRow>
                             )}
@@ -218,7 +225,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                                     </TableCell>
                                 </TableRow>
                             )}
-                            {filtered.map((f) => (
+                            {!loading && filtered.map((f) => (
                                 <TableRow key={f.file_id}>
                                     <TableCell className="font-medium truncate max-w-[220px]" title={f.name}>{f.name}</TableCell>
                                     <TableCell>
@@ -273,9 +280,9 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                             ))}
                         </TableBody>
                     </Table>
-                </div>
+                </div>}
 
-                {total > PAGE_SIZE && (
+                {!loadError && total > PAGE_SIZE && (
                     <div className="mt-4 flex justify-end">
                         <Pagination
                             currentPage={page}

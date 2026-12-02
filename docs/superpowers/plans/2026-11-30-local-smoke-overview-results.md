@@ -1,5 +1,12 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
+## 2026-12-02 03:43 UTC: Files list error and retry recovery
+
+- Confirmed render regression: a failed Files list only produced a toast while showing false empty-store guidance or previous-page rows. Added recoverable inline alert/Retry, hid stale page actions while loading/failed, and announced Loading files instead of the literal escaped ellipsis text. Successful lists retain their original upload/actions/empty/filter behavior. No API/storage contract changed.
+- Initial focused render/handler tests failed on actual missing error/loading behavior.16 focused Files/download/delete-dialog tests now pass (`files-list-state-verified-green.log`); UI build20.48s (`files-list-state-ui-build.log`). Native deliberately invalid local environment scope yielded Environment unavailable plus inline error, no false empty state; Retry repeated the safe denied read and retained the alert. At390/768/1440 CSS widths no document overflow; Retry44px. Normal default-environment Files navigation restored the exact two retained rows and removed alert/Retry. No service was stopped to simulate failure, no environment created, no file uploaded/deleted, and no notification action executed.
+- Preservation03:42:41.411Z (`files-list-state-preservation-phase01-snapshot.json`) retains all59 main notification records,3 profiles,4 app template documents,59 Mailpit IDs,2 file records and provider config against the saved checkpoint. Separate boundary receipt remains Failed; capture sidecars remain stopped. This is a verified Files recovery repair, not full Files acceptance: positive deletion/retention, roles, limits and the complete device/keyboard/performance matrix remain open. Overall core count3/16, inventory incomplete, production/growth data unknown, local synthetic accounts excluded; no outreach/push/CI/production/paid send.
+
+
 ## 2026-12-02 03:39 UTC: hide server-ineligible Snooze actions
 
 - Row/detail Snooze controls now share the server's existing status policy: pending/queued/processing/sent keep Snooze, snoozed keeps Unsnooze, Delivered/Read/Failed/Cancelled/Archived/Digested and unknown states show neither. Added explicit accessible names and44px targets. No server eligibility, queue, send or API contract changed. Earlier characterization of the visible Sent button itself as a confirmed defect is superseded: NotificationService.Snooze uses IsFinal(), which excludes Sent. Product-policy changes beyond that existing contract were not inferred.
