@@ -67,7 +67,7 @@ export const ProviderFormDiscord: React.FC<ProviderFormProps> = ({ onSubmit, loa
         }} className="space-y-4">
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-name`} className="text-xs">Provider Name</Label>
-                <Input id={`${fieldId}-name`} value={name} onChange={e => setName(e.target.value)} placeholder="my-discord-webhook" required />
+                <Input className="min-h-11" id={`${fieldId}-name`} value={name} onChange={e => setName(e.target.value)} placeholder="my-discord-webhook" required />
             </div>
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-url`} className="text-xs">Discord Webhook URL</Label>
@@ -77,7 +77,7 @@ export const ProviderFormDiscord: React.FC<ProviderFormProps> = ({ onSubmit, loa
                     onChange={e => setWebhookUrl(e.target.value)}
                     placeholder="https://discord.com/api/webhooks/..."
                     required
-                    className={webhookUrl.trim() && !urlValid ? 'border-destructive' : ''}
+                    className={`min-h-11 ${webhookUrl.trim() && !urlValid ? 'border-destructive' : ''}`}
                 />
                 {webhookUrl.trim() && !urlValid && (
                     <p className="text-xs text-destructive">{URL_PATTERNS.discord.hint}</p>
@@ -106,7 +106,7 @@ export const ProviderFormSlack: React.FC<ProviderFormProps> = ({ onSubmit, loadi
         }} className="space-y-4">
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-name`} className="text-xs">Provider Name</Label>
-                <Input id={`${fieldId}-name`} value={name} onChange={e => setName(e.target.value)} placeholder="my-slack-webhook" required />
+                <Input className="min-h-11" id={`${fieldId}-name`} value={name} onChange={e => setName(e.target.value)} placeholder="my-slack-webhook" required />
             </div>
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-url`} className="text-xs">Slack Incoming Webhook URL</Label>
@@ -116,7 +116,7 @@ export const ProviderFormSlack: React.FC<ProviderFormProps> = ({ onSubmit, loadi
                     onChange={e => setWebhookUrl(e.target.value)}
                     placeholder="https://hooks.slack.com/services/T.../B.../..."
                     required
-                    className={webhookUrl.trim() && !urlValid ? 'border-destructive' : ''}
+                    className={`min-h-11 ${webhookUrl.trim() && !urlValid ? 'border-destructive' : ''}`}
                 />
                 {webhookUrl.trim() && !urlValid && (
                     <p className="text-xs text-destructive">{URL_PATTERNS.slack.hint}</p>
@@ -146,7 +146,7 @@ export const ProviderFormTeams: React.FC<ProviderFormProps> = ({ onSubmit, loadi
         }} className="space-y-4">
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-name`} className="text-xs">Provider Name</Label>
-                <Input id={`${fieldId}-name`} value={name} onChange={e => setName(e.target.value)} placeholder="my-teams-webhook" required />
+                <Input className="min-h-11" id={`${fieldId}-name`} value={name} onChange={e => setName(e.target.value)} placeholder="my-teams-webhook" required />
             </div>
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-url`} className="text-xs">Microsoft Teams Webhook URL</Label>
@@ -156,7 +156,7 @@ export const ProviderFormTeams: React.FC<ProviderFormProps> = ({ onSubmit, loadi
                     onChange={e => setWebhookUrl(e.target.value)}
                     placeholder="https://...webhook.office.com/... or https://...logic.azure.com/workflows/..."
                     required
-                    className={webhookUrl.trim() && !urlValid ? 'border-destructive' : ''}
+                    className={`min-h-11 ${webhookUrl.trim() && !urlValid ? 'border-destructive' : ''}`}
                 />
                 {webhookUrl.trim() && !urlValid && (
                     <p className="text-xs text-destructive">{URL_PATTERNS.teams.hint}</p>
@@ -212,11 +212,11 @@ export const ProviderFormGeneric: React.FC<ProviderFormProps> = ({ onSubmit, loa
         }} className="space-y-4">
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-name`} className="text-xs">Provider Name</Label>
-                <Input id={`${fieldId}-name`} value={name} onChange={e => setName(e.target.value)} placeholder="my-webhook" required />
+                <Input className="min-h-11" id={`${fieldId}-name`} value={name} onChange={e => setName(e.target.value)} placeholder="my-webhook" required />
             </div>
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-url`} className="text-xs">Webhook URL</Label>
-                <Input id={`${fieldId}-url`} type="url" value={webhookUrl} onChange={e => setWebhookUrl(e.target.value)} placeholder="https://example.com/webhook" required />
+                <Input className="min-h-11" id={`${fieldId}-url`} type="url" value={webhookUrl} onChange={e => setWebhookUrl(e.target.value)} placeholder="https://example.com/webhook" required />
             </div>
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-headers`} className="text-xs">Custom Headers (JSON, optional)</Label>
@@ -274,12 +274,12 @@ export const ProviderFormCustom: React.FC<ProviderFormProps> = ({ onSubmit, load
         }} className="space-y-4">
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-name`} className="text-xs">Provider Name</Label>
-                <Input id={`${fieldId}-name`} value={name} onChange={e => setName(e.target.value)} placeholder="custom-provider" required />
+                <Input className="min-h-11" id={`${fieldId}-name`} value={name} onChange={e => setName(e.target.value)} placeholder="custom-provider" required />
             </div>
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-channel`} className="text-xs">Channel</Label>
                 <Select value={channel} onValueChange={setChannel}>
-                    <SelectTrigger id={`${fieldId}-channel`}><SelectValue /></SelectTrigger>
+                    <SelectTrigger id={`${fieldId}-channel`} className="w-full min-h-11"><SelectValue /></SelectTrigger>
                     <SelectContent>
                         {CHANNELS.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
                     </SelectContent>
@@ -287,7 +287,7 @@ export const ProviderFormCustom: React.FC<ProviderFormProps> = ({ onSubmit, load
             </div>
             <div className="space-y-1.5">
                 <Label htmlFor={`${fieldId}-url`} className="text-xs">Webhook URL</Label>
-                <Input id={`${fieldId}-url`} type="url" value={webhookUrl} onChange={e => setWebhookUrl(e.target.value)} placeholder="https://..." required />
+                <Input className="min-h-11" id={`${fieldId}-url`} type="url" value={webhookUrl} onChange={e => setWebhookUrl(e.target.value)} placeholder="https://..." required />
                 {webhookUrl.trim() && kind !== 'generic' && (
                     <Badge variant="secondary" className="text-xs">Detected: {kind}</Badge>
                 )}
@@ -310,7 +310,7 @@ const SigVersionSelect: React.FC<{ value: ProviderSignatureVersion; onChange: (v
     return <div className="space-y-1.5">
         <Label htmlFor={fieldId} className="text-xs">Signature Version</Label>
         <Select value={value} onValueChange={v => onChange(v as ProviderSignatureVersion)}>
-            <SelectTrigger id={fieldId}><SelectValue /></SelectTrigger>
+            <SelectTrigger id={fieldId} className="w-full min-h-11"><SelectValue /></SelectTrigger>
             <SelectContent>
                 <SelectItem value="v1">v1: HMAC-SHA256 over body (legacy)</SelectItem>
                 <SelectItem value="v2">v2: HMAC-SHA256 over timestamp + body (replay-safe)</SelectItem>
@@ -320,7 +320,7 @@ const SigVersionSelect: React.FC<{ value: ProviderSignatureVersion; onChange: (v
 };
 
 const SubmitButton: React.FC<{ loading: boolean; disabled?: boolean }> = ({ loading, disabled }) => (
-    <Button type="submit" className="w-full" disabled={loading || disabled}>
+    <Button type="submit" className="w-full min-h-11" disabled={loading || disabled}>
         {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
         Register
     </Button>

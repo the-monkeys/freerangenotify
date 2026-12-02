@@ -311,7 +311,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                         <ProviderTypePicker onSelect={setSelectedType} />
                     ) : (
                         <div className="space-y-3">
-                            <Button variant="ghost" size="sm" onClick={() => setSelectedType(null)}>
+                            <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={() => setSelectedType(null)}>
                                 <ArrowLeft className="h-4 w-4 mr-1" /> Back to type selection
                             </Button>
                             {selectedType === 'discord' && <ProviderFormDiscord kind="discord" onSubmit={handleRegister} loading={registering} />}
