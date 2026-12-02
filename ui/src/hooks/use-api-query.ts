@@ -8,12 +8,24 @@ interface UseApiQueryResult<T> {
 }
 
 const apiCache: Record<string, { data: any; timestamp: number }> = {};
+const cacheRevisions: Record<string, number> = {};
+
+export function getApiQueryCacheRevision(cacheKey: string): number {
+    return cacheRevisions[cacheKey] || 0;
+}
+
+const advanceCacheRevision = (cacheKey: string) => {
+    cacheRevisions[cacheKey] = getApiQueryCacheRevision(cacheKey) + 1;
+};
 
 /** Expire related reads after a write while retaining the mounted view until revalidation. */
 export function expireApiQueryCache(prefix: string): void {
     if (!prefix) return;
     for (const key of Object.keys(apiCache)) {
-        if (key.startsWith(prefix)) apiCache[key].timestamp = Number.NEGATIVE_INFINITY;
+        if (key.startsWith(prefix)) {
+            apiCache[key].timestamp = Number.NEGATIVE_INFINITY;
+            advanceCacheRevision(key);
+        }
     }
 }
 
@@ -41,6 +53,7 @@ export function mutateApiQueryCache<T>(
     if (!cacheKey) return;
     const current = (apiCache[cacheKey]?.data as T) ?? null;
     const next = updater(current);
+    advanceCacheRevision(cacheKey);
 
     if (next === null) {
         delete apiCache[cacheKey];
@@ -83,6 +96,7 @@ export function useApiQuery<T>(
 
     const updateCache = useCallback((newData: T) => {
         if (cacheKey) {
+            advanceCacheRevision(cacheKey);
             apiCache[cacheKey] = {
                 data: newData,
                 timestamp: Date.now(),

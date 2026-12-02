@@ -41,6 +41,9 @@ function exercise(send=async()=>{}) {
   setQuickSending:value=>state.sending.push(value),setQuickRichContent:value=>state.rich=value,
   quickSendAPI:{send:async(key,payload)=>{state.requests.push({key,payload:plain(payload)});return send();}},
   buildOptimisticNotification:value=>value,prependOptimisticNotifications(){},
+  expireApiQueryCache(){},refresh(){},
+  quickHistoryScope:{active:true,stop:null},startHistoryRevalidation:()=>()=>{},
+  getApiQueryCacheRevision:()=>0,notificationsCacheKey:'notifs-owned-app-1-{}',
   toast:{success(){},error:message=>state.errors.push(message)},extractErrorMessage:error=>error.message,
   ...extra,
  });

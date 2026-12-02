@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { expireApiQueryCache, mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
+import { expireApiQueryCache, getApiQueryCacheRevision, mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
+import { startHistoryRevalidation, upsertCreatedHistory } from '../lib/history-revalidation';
 import { useBillingState } from '../hooks/use-billing-state';
 import { billingAPI, notificationsAPI, usersAPI, templatesAPI, quickSendAPI, workflowsAPI, topicsAPI, digestRulesAPI, mediaAPI } from '../services/api';
 import type { Notification, NotificationRequest, Template, BroadcastNotificationRequest } from '../types';
@@ -167,6 +168,16 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
     const loading = notifsLoading;
     const refresh = refreshNotifications;
+    const quickHistoryScope = useMemo(() => ({ active: true, stop: null as (() => void) | null }), [notificationsCacheKey]);
+    const setupQuickHistoryScope = () => {
+        quickHistoryScope.active = true;
+        return () => {
+            quickHistoryScope.active = false;
+            quickHistoryScope.stop?.();
+            quickHistoryScope.stop = null;
+        };
+    };
+    useEffect(setupQuickHistoryScope, [quickHistoryScope]);
 
     if (!apiKey) {
         return (
@@ -1023,6 +1034,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             return;
         }
 
+        quickHistoryScope.stop?.();
+        quickHistoryScope.stop = null;
+        const historyRevisionBeforeSend = getApiQueryCacheRevision(notificationsCacheKey);
         quickSendInFlight.current = true;
         setQuickSending(true);
         try {
@@ -1062,7 +1076,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                             return Object.keys(cleaned).length > 0 ? cleaned : undefined;
                         })();
 
-            await quickSendAPI.send(apiKey, {
+            const accepted = await quickSendAPI.send(apiKey, {
                 to: isWebhookLike ? '' : quickTo,
                 template: (isMeta || isFreeform) ? undefined : (quickSelectedTemplate?.name || quickTemplateId),
                 channel: (isMeta || isFreeform) ? 'whatsapp' : undefined,
@@ -1076,18 +1090,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 // Rich webhook content as top-level fields (backend DTO contract).
                 ...(!isRichContentEmpty(quickRichContent) ? richContentToPayload(quickRichContent) : {}),
             });
-            prependOptimisticNotifications([
-                buildOptimisticNotification({
-                    userId: quickTo,
-                    channel: (isMeta || isFreeform) ? 'whatsapp' : ((quickSelectedTemplate?.channel || 'email') as Notification['channel']),
-                    priority: (quickPriority || 'normal') as Notification['priority'],
-                    templateId: (isMeta || isFreeform) ? quickTemplateId : quickSelectedTemplate?.id,
-                    data: Object.keys(quickData).length > 0 ? quickData : undefined,
-                    scheduledAt,
-                    metadata: selectedDigestRule ? { digest_key: selectedDigestRule.digest_key } : undefined,
-                }),
-            ]);
-            toast.success('Notification sent!');
+            toast.success('Notification accepted. Check delivery status in history.');
             setQuickTo('');
             setQuickTemplateId('');
             setQuickData({});
@@ -1105,6 +1108,29 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 URL.revokeObjectURL(quickMedia.previewUrl);
             }
             setQuickMedia(null);
+            const canRevalidate = quickHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === historyRevisionBeforeSend;
+            expireApiQueryCache(`notifs-${apiKey}-`);
+            if (canRevalidate && accepted?.notification_id) {
+                let expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
+                quickHistoryScope.stop = startHistoryRevalidation({
+                    read: async () => {
+                        const stored = await notificationsAPI.get(apiKey, accepted.notification_id);
+                        if (stored.notification_id !== accepted.notification_id
+                            || (accepted.user_id !== undefined && (stored.user_id || '') !== accepted.user_id)
+                            || (accepted.channel !== undefined && stored.channel !== accepted.channel)) {
+                            throw new Error('Created notification readback did not match its receipt');
+                        }
+                        return stored;
+                    },
+                    isCurrent: () => quickHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === expectedRevision,
+                    apply: result => {
+                        mutateApiQueryCache<{ notifications: Notification[]; total: number }>(notificationsCacheKey,
+                            current => upsertCreatedHistory(current, result, page, pageSize, filters));
+                        expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
+                    },
+                    onError: () => toast.warning('Notification accepted, but history could not refresh yet. Use Refresh to check status.'),
+                });
+            }
         } catch (error) {
             const msg = extractErrorMessage(error, 'Quick-send failed');
             if (msg.includes('phone_verification_required')) {
