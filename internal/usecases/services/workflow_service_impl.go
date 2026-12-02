@@ -282,23 +282,33 @@ func (s *workflowService) TriggerForUserIDs(ctx context.Context, appID, triggerI
 }
 
 func (s *workflowService) CancelExecution(ctx context.Context, executionID, appID string) error {
-	exec, err := s.repo.GetExecution(ctx, executionID)
-	if err != nil {
-		return errors.NotFound("execution", executionID)
+	for attempt := 0; attempt < 3; attempt++ {
+		exec, err := s.repo.GetExecution(ctx, executionID)
+		if err != nil || exec == nil || exec.AppID != appID {
+			return errors.NotFound("execution", executionID)
+		}
+		if exec.Status != workflow.ExecStatusRunning && exec.Status != workflow.ExecStatusPaused {
+			return errors.BadRequest("execution is not in a cancellable state")
+		}
+		now := time.Now()
+		replacement := *exec
+		replacement.Status = workflow.ExecStatusCancelled
+		replacement.CompletedAt = &now
+		replacement.UpdatedAt = now
+		if guarded, ok := s.repo.(workflow.ExecutionTransitionRepository); ok {
+			changed, err := guarded.UpdateExecutionIfCurrent(ctx, exec, &replacement)
+			if err != nil {
+				return err
+			}
+			if changed {
+				return nil
+			}
+			continue // A worker changed it; recheck ownership and cancellability.
+		}
+		// Preserve optional-capability compatibility for existing repository clients.
+		return s.repo.UpdateExecution(ctx, &replacement)
 	}
-	if exec.AppID != appID {
-		return errors.NotFound("execution", executionID)
-	}
-	if exec.Status != workflow.ExecStatusRunning && exec.Status != workflow.ExecStatusPaused {
-		return errors.BadRequest("execution is not in a cancellable state")
-	}
-
-	now := time.Now()
-	exec.Status = workflow.ExecStatusCancelled
-	exec.CompletedAt = &now
-	exec.UpdatedAt = now
-
-	return s.repo.UpdateExecution(ctx, exec)
+	return errors.BadRequest("execution changed while cancelling; refresh and try again")
 }
 
 func (s *workflowService) GetExecution(ctx context.Context, executionID, appID string) (*workflow.WorkflowExecution, error) {

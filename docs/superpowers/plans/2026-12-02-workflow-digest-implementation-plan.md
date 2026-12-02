@@ -32,10 +32,10 @@ Files: internal/domain/workflow/repository.go (optional ExecutionTransitionRepos
 
 Interface: UpdateExecutionIfCurrent(ctx context.Context, expected, replacement *workflow.WorkflowExecution) (bool,error). Do not extend the mandatory Repository interface. Concrete implementation reads source with seq_no/primary_term, compares deserialized current with expected, and writes with both optimistic-concurrency parameters. Conflict/no-longer-current is false,nil; malformed/scope-changing input is an error. Preserve unknown source fields by document update. Refresh behavior unchanged. Replacement UpdatedAt assigned by implementation only after validating expected; caller input must not be mutated on failure. Cancel uses this capability with3 bounded fresh-read retries, preserving ownership/state checks and legacy optional-interface fallback.
 
-- [ ] RED transport tests: stale status never writes; update has exact seq/term;409 returns false; source scope cannot change; transport errors propagate.
-- [ ] Implement and GREEN actual repository transport plus existing history regressions.
-- [ ] RED service cancellation conflict retries fresh state, foreign execution denied, completed/Cancelled not overwritten; implement and GREEN.
-- [ ] Commit this independently verified concurrency fix with its evidence, without claiming full Digest functionality.
+- [x] RED transport tests: stale status never writes; update has exact seq/term;409 returns false; source scope cannot change; transport errors propagate.
+- [x] Implement and GREEN actual repository transport plus existing history regressions.
+- [x] RED service cancellation conflict retries fresh state, foreign execution denied, completed/Cancelled not overwritten; implement and GREEN.
+- [x] Commit this independently verified concurrency fix with its evidence, without claiming full Digest functionality.
 
 ## Task2: atomic workflow handoff capability
 
@@ -88,3 +88,7 @@ Files: existing WorkflowStepEditor.tsx, execution timeline/history, ui/src/types
 - [ ] Reconcile results/resume context/remaining blockers. Full Workflow/core counts change only after all required tab acceptance, not by test or commit count. Growth unknown/unverified unchanged.
 
 Self-review: spec grouping/window/caps/isolation/history/cancellation/recovery/compatibility/device cases each map to tasks above; no additional review-focus gaps intentionally omitted. Exact serializer/transport/helper details remain implementer decisions within these invariants. Execution continues in this session as already requested.
+
+## Native execution ledger
+
+2026-12-02 11:43UTC Task1: repository RED4top/24including cases on missing guarded capability; service RED3top with cancellation races/error handling. Initial GREEN compile caught Elasticsearch SDK uses *int revision parameters, corrected before rerun. Focused repository/service GREEN then combined selected `TestWorkflow|TestDelayed|TestSchedule` in repository/orchestrator/services:33top/75including passed,0fail/0skip. This selection does not run Redis Digest integration cases or full service/repository suites. Optional capability preserves existing Repository implementations; Cancel fallback validated with paused execution and no premutation. No API/runtime/data writes. Source fix checkpoint before later feature runtime refresh; API12/worker14 unchanged. No full Digest or cancellation race live claim yet.
