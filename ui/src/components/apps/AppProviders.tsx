@@ -79,7 +79,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
     const [kindFilter, setKindFilter] = useState('all');
 
     const fetcher = useCallback(() => providersAPI.list(appId), [appId]);
-    const { data: providers, loading, refetch } = useApiQuery<CustomProvider[]>(fetcher, [appId], { cacheKey: `app-providers-${appId}` });
+    const { data: providers, loading, error, refetch } = useApiQuery<CustomProvider[]>(fetcher, [appId], { cacheKey: `app-providers-${appId}` });
 
     const filteredProviders = useMemo(() => {
         if (!providers || kindFilter === 'all') return providers;
@@ -172,25 +172,26 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
     return (
         <Card>
             <CardHeader>
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-3">
                     <CardTitle className="flex items-center gap-2">
                         <Plug className="h-5 w-5" />
                         Custom Providers
                     </CardTitle>
-                    <Button size="sm" onClick={() => setRegisterOpen(true)}>
+                    <Button size="sm" className="min-h-11" onClick={() => setRegisterOpen(true)}>
                         <Plus className="h-4 w-4 mr-2" />
                         Register Provider
                     </Button>
                 </div>
                 {/* Filter chips */}
                 {providers && providers.length > 0 && (
-                    <div className="flex gap-1.5 mt-3 flex-wrap">
+                    <div role="group" aria-label="Provider type filters" className="flex gap-1.5 mt-3 flex-wrap">
                         {FILTER_KINDS.map(f => (
                             <Button
                                 key={f.value}
                                 variant={kindFilter === f.value ? 'default' : 'outline'}
                                 size="sm"
-                                className="h-7 text-xs"
+                                className="min-h-11 text-xs"
+                                aria-pressed={kindFilter === f.value}
                                 onClick={() => setKindFilter(f.value)}
                             >
                                 {f.label}
@@ -202,11 +203,16 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
             <CardContent>
                 {loading ? (
                     <SkeletonTable columns={5} />
+                ) : error ? (
+                    <div role="alert" className="space-y-3">
+                        <p>Could not load providers.</p>
+                        <Button variant="outline" className="min-h-11" onClick={refetch}>Retry</Button>
+                    </div>
                 ) : !filteredProviders || filteredProviders.length === 0 ? (
                     <EmptyState
-                        title="No providers"
-                        description="No providers yet. Register Discord, Slack, Microsoft Teams, or a generic webhook to start delivering."
-                        action={{ label: 'Register Provider', onClick: () => setRegisterOpen(true) }}
+                        title={providers?.length ? 'No matching providers' : 'No providers'}
+                        description={providers?.length ? 'No providers match this filter. Choose another type or clear the filter.' : 'No providers yet. Register Discord, Slack, Microsoft Teams, or a generic webhook to start delivering.'}
+                        action={providers?.length ? { label: 'Clear filter', onClick: () => setKindFilter('all') } : { label: 'Register Provider', onClick: () => setRegisterOpen(true) }}
                     />
                 ) : (
                     <Table>
@@ -249,6 +255,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
+                                                    className="min-h-11 min-w-11"
                                                     onClick={() => handleSendTest(p)}
                                                     disabled={testingProviderId === p.provider_id || !p.active || p.imported || p.allowed_actions?.test===false}
                                                     aria-label="Send provider test"
@@ -263,6 +270,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
+                                                    className="min-h-11 min-w-11"
                                                     onClick={() => setRotateConfirm(p)}
                                                     disabled={rotatingProviderId === p.provider_id || p.imported || p.allowed_actions?.rotate===false}
                                                     aria-label="Rotate signing key"
@@ -277,7 +285,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
-                                                    className="text-destructive hover:text-destructive"
+                                                    className="min-h-11 min-w-11 text-destructive hover:text-destructive"
                                                     onClick={() => setRemoveConfirm(p)}
                                                     aria-label="Remove provider"
                                                 >
