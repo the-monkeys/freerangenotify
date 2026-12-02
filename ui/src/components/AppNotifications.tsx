@@ -25,7 +25,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Checkbox } from './ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 import { SlidePanel } from './ui/slide-panel';
-import { CheckSquare, Archive, BellOff, Bell, Eye, X, Send, Clock, Layers, XCircle, Download, UploadCloud, FileText, AlertCircle } from 'lucide-react';
+import { CheckSquare, Archive, Eye, X, Send, Clock, Layers, XCircle, Download, UploadCloud, FileText, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { extractErrorMessage } from '../lib/utils';
 import { TimezonePicker } from './TimezonePicker';
@@ -41,6 +41,7 @@ import CostEstimate from './notifications/CostEstimate';
 import FailureContext from './notifications/FailureContext';
 import { DeliveryChannelOptions } from './notifications/DeliveryChannelOptions';
 import { WebhookProviderGuidance } from './notifications/WebhookProviderGuidance';
+import { NotificationSnoozeActions } from './notifications/NotificationSnoozeActions';
 
 interface AppNotificationsProps {
     apiKey: string;
@@ -3188,25 +3189,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                                             <XCircle className="h-3.5 w-3.5" />
                                                         </Button>
                                                     )}
-                                                    {n.status === 'snoozed' ? (
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            title="Unsnooze"
-                                                            onClick={() => handleUnsnooze(n.notification_id)}
-                                                        >
-                                                            <Bell className="h-3.5 w-3.5 text-purple-600" />
-                                                        </Button>
-                                                    ) : (
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            title="Snooze 1h"
-                                                            onClick={() => handleSnooze(n.notification_id, 1)}
-                                                        >
-                                                            <BellOff className="h-3.5 w-3.5" />
-                                                        </Button>
-                                                    )}
+                                                    <NotificationSnoozeActions status={n.status} compact
+                                                        onSnooze={hours => handleSnooze(n.notification_id, hours)}
+                                                        onUnsnooze={() => handleUnsnooze(n.notification_id)} />
                                                 </TableCell>
                                             </TableRow>
                                         ))}
@@ -3349,26 +3334,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                         <Eye className="h-3.5 w-3.5 mr-1.5" />Mark Read
                                     </Button>
                                 )}
-                                {detailNotif.status === 'snoozed' ? (
-                                    <Button variant="outline" size="sm"
-                                        onClick={() => handleUnsnooze(detailNotif.notification_id)}
-                                    >
-                                        <Bell className="h-3.5 w-3.5 mr-1.5" />Unsnooze
-                                    </Button>
-                                ) : (
-                                    <>
-                                        <Button variant="outline" size="sm"
-                                            onClick={() => handleSnooze(detailNotif.notification_id, 1)}
-                                        >
-                                            <BellOff className="h-3.5 w-3.5 mr-1.5" />Snooze 1h
-                                        </Button>
-                                        <Button variant="outline" size="sm"
-                                            onClick={() => handleSnooze(detailNotif.notification_id, 24)}
-                                        >
-                                            <BellOff className="h-3.5 w-3.5 mr-1.5" />Snooze 24h
-                                        </Button>
-                                    </>
-                                )}
+                                <NotificationSnoozeActions status={detailNotif.status}
+                                    onSnooze={hours => handleSnooze(detailNotif.notification_id, hours)}
+                                    onUnsnooze={() => handleUnsnooze(detailNotif.notification_id)} />
                                 <Button variant="outline" size="sm"
                                     onClick={() => {
                                         notificationsAPI.bulkArchive(apiKey, { notification_ids: [detailNotif.notification_id], user_id: detailNotif.user_id })

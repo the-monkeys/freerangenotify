@@ -1,5 +1,12 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
+## 2026-12-02 03:39 UTC: hide server-ineligible Snooze actions
+
+- Row/detail Snooze controls now share the server's existing status policy: pending/queued/processing/sent keep Snooze, snoozed keeps Unsnooze, Delivered/Read/Failed/Cancelled/Archived/Digested and unknown states show neither. Added explicit accessible names and44px targets. No server eligibility, queue, send or API contract changed. Earlier characterization of the visible Sent button itself as a confirmed defect is superseded: NotificationService.Snooze uses IsFinal(), which excludes Sent. Product-policy changes beyond that existing contract were not inferred.
+-37 focused UI action/read tests pass (`notification-snooze-actions-green.log`), build22.15s (`notification-snooze-actions-ui-build.log`). New component contract initially failed absent-component; observed old browser rows supplied the UI mismatch evidence. Native first page7 Cancelled rows and Cancelled detail had no Snooze; Read-filter20 rows had none; Sent rows retained the named action. Filters reset, detail closed, no action executed. Full eligible Snooze/Unsnooze delivery and concurrency remain unverified.
+- Read-only preservation03:38:48.521Z (`notification-snooze-preservation-phase01-snapshot.json`) matched all59 main notifications, profiles/templates/mail/config/file state against the saved provider fanout checkpoint. Main statuses23Read/26Sent/10Cancelled; Mailpit59,3 profiles,4 template docs,2 retained files/providers. Separate boundary app still1 Failed receipt, capture services remain stopped. Core checkpoints3/16; no production/growth evidence changed and no outreach/push/CI/production/paid delivery.
+
+
 ## 2026-12-02 03:34 UTC: provider dialog semantics and touched copy
 
 - Wired the existing signing-key guidance through DialogDescription, resolving the Radix dialog aria-describedby reference without changing key generation, display, clipboard or API behavior. Real Radix primitives with only the SSR Portal boundary rendered inline verified both title and description IDs resolve (`provider-dialog-description-render-result.json`); uses a synthetic render-only key. Actual live key-dialog reopen was not repeated, so no new credential was created/rotated for this check and no clean-browser-console claim is made.
