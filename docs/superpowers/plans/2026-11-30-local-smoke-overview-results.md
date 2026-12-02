@@ -1,5 +1,11 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
+## 2026-12-02 05:25 UTC: mobile Digest menu/history layout repaired
+
+- Scoped Digest row menu now uses256px width bounded by viewport and44px items, retaining existing Radix portal/collision/keyboard behavior. The shared menu component was not changed. History guidance now describes completed batches without printing internal status/metadata filter syntax or an unbroken key. Existing query/filter/result IDs are unchanged. New long-key render regression failed before copy edit; all19 row/form/panel/copy checks passed. Built UI passed15.81s, existing chunk-size advisory retained.
+- Native390px mobile menu measured256px,x103.64→359.63 within viewport, all3 items248x44 and scrollWidth=clientWidth; complete View digested notifications label visible on one line. Enter opened history with both retained rows/2 total. At390/768/1440 CSS, history paragraph and parent scrollWidth equal clientWidth336/526/744 respectively; settled screenshots show no horizontal panel overflow. Document widths376/754/1426 remain within viewports. Main table's intentional local horizontal scroll remains. Default viewport restored, panel/menu closed, inactive rule unchanged.
+- Read-only digest-mobile-layout-phase01-observe snapshot/result05:24:38.559UTC matches exact62 notification documents,60 mail IDs, profiles/templates/files/providers/runtime and inactive rule after prior keyboard cleanup. No resend/write/rotation/deletion. Keyboard/target fix is separate4d866e9. Full Digest roles/max-batch/template/duration/device acceptance remains open; core3/16 and production/growth unknown unchanged. No outreach/push/CI/production/paid send.
+
 ## 2026-12-02 05:22 UTC: Digest status/menu keyboard and touch controls
 
 - Replaced pointer-only status Badge with a named native non-submit button, aria-pressed state and44px target while retaining the visual status badge and existing scoped Update payload. Row menu now has a rule-specific accessible name and44px target. No API/status policy changed. Five new render/actual-event regressions failed before edits, then all18 row/form/panel checks passed. UI build passed19.14s (existing large-chunk advisory remains).

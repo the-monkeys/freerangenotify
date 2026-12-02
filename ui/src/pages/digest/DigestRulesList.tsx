@@ -64,7 +64,7 @@ const DigestedNotificationsPanel: React.FC<{
     return (
         <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
-                Notifications batched and delivered by this digest rule (status=digested, metadata.digest_key={digestKey})
+                Notifications batched and delivered by this digest rule.
             </p>
             {loading ? (
                 <div className="py-8 text-center text-muted-foreground">Loading…</div>
@@ -434,17 +434,17 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
                                                         <MoreHorizontal className="h-4 w-4" />
                                                     </Button>
                                                 </DropdownMenuTrigger>
-                                                <DropdownMenuContent align="end">
-                                                    <DropdownMenuItem onClick={() => setViewingRule(rule)}>
+                                                <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-2rem)]">
+                                                    <DropdownMenuItem className="min-h-11" onClick={() => setViewingRule(rule)}>
                                                         <List className="h-3.5 w-3.5 mr-2" />
                                                         View digested notifications
                                                     </DropdownMenuItem>
-                                                    <DropdownMenuItem onClick={() => openEdit(rule)}>
+                                                    <DropdownMenuItem className="min-h-11" onClick={() => openEdit(rule)}>
                                                         <Pencil className="h-3.5 w-3.5 mr-2" />
                                                         Edit
                                                     </DropdownMenuItem>
                                                     <DropdownMenuItem
-                                                        className="text-destructive"
+                                                        className="min-h-11 text-destructive"
                                                         onClick={() => setDeleteTarget(rule)}
                                                     >
                                                         <Trash2 className="h-3.5 w-3.5 mr-2" />
