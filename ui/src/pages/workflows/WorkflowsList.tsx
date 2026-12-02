@@ -192,29 +192,39 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embed
         <div className={embedded ? 'space-y-4' : 'p-6 max-w-6xl mx-auto space-y-6'}>
             {/* Header */}
             {!embedded && (
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h1 className="text-2xl font-semibold text-foreground">Workflows</h1>
                         <p className="text-sm text-muted-foreground mt-1">
                             Multi-step notification flows
                         </p>
                     </div>
-                    <Button type="button" className="min-h-11" onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
-                        <Plus className="h-4 w-4 mr-2" />
-                        New Workflow
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button type="button" variant="outline" className="min-h-11" onClick={() => navigate(withDashboardScope('/workflows/executions', apiKey))}>
+                            Execution History
+                        </Button>
+                        <Button type="button" className="min-h-11" onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
+                            <Plus className="h-4 w-4 mr-2" />
+                            New Workflow
+                        </Button>
+                    </div>
                 </div>
             )}
 
             {embedded && (
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-sm text-muted-foreground">
                         {total} workflow{total !== 1 ? 's' : ''}
                     </p>
-                    <Button type="button" className="min-h-11" size="sm" onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
-                        <Plus className="h-4 w-4 mr-1.5" />
-                        New Workflow
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button type="button" variant="outline" className="min-h-11" onClick={() => navigate(withDashboardScope('/workflows/executions', apiKey))}>
+                            Execution History
+                        </Button>
+                        <Button type="button" className="min-h-11" size="sm" onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
+                            <Plus className="h-4 w-4 mr-1.5" />
+                            New Workflow
+                        </Button>
+                    </div>
                 </div>
             )}
 

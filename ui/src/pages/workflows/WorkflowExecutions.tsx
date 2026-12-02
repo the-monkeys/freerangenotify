@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { readDashboardScope, withDashboardScope } from '../../lib/dashboardScope';
 import { workflowsAPI, applicationsAPI } from '../../services/api';
 import type { WorkflowExecution, ExecutionStatus, Application, Workflow } from '../../types';
 import { useApiQuery } from '../../hooks/use-api-query';
@@ -40,13 +41,15 @@ const statusBadge: Record<ExecutionStatus, { variant: 'default' | 'secondary' | 
 const PAGE_SIZE = 15;
 
 const WorkflowExecutions: React.FC = () => {
+    const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const routeScope = readDashboardScope(searchParams.get('scope'));
     const [apiKey, setApiKey] = useState<string | null>(
-        localStorage.getItem('last_api_key')
+        searchParams.has('scope') ? routeScope : localStorage.getItem('last_api_key')
     );
     const [selectedAppId, setSelectedAppId] = useState<string | null>(
-        localStorage.getItem('last_app_id')
+        routeScope?.split(':')[1] || localStorage.getItem('last_app_id')
     );
-    const [searchParams] = useSearchParams();
     const workflowIdFromUrl = searchParams.get('workflow_id');
     const [workflowFilter, setWorkflowFilter] = useState<string>(workflowIdFromUrl || 'all');
 
@@ -144,34 +147,37 @@ const WorkflowExecutions: React.FC = () => {
                     <Activity className="h-5 w-5 text-muted-foreground" />
                     <h1 className="text-2xl font-semibold text-foreground">Workflow Executions</h1>
                 </div>
-                <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" className="min-h-11" onClick={() => navigate(withDashboardScope('/workflows', apiKey))}>
+                    Back to Workflows
+                </Button>
+                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
                     <Select
                         value={workflowFilter}
                         onValueChange={(v) => { setWorkflowFilter(v); setPage(1); }}
                     >
-                        <SelectTrigger className="w-[200px]">
+                        <SelectTrigger className="w-full min-h-11 sm:w-[200px]" aria-label="Workflow filter">
                             <SelectValue placeholder="All workflows" />
                         </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="all">All Workflows</SelectItem>
+                        <SelectContent className="max-w-[calc(100vw-2rem)]">
+                            <SelectItem value="all" className="min-h-11">All Workflows</SelectItem>
                             {workflows.map((w) => (
-                                <SelectItem key={w.id} value={w.id}>
+                                <SelectItem key={w.id} value={w.id} className="min-h-11 whitespace-normal break-words">
                                     {w.name} ({w.trigger_id})
                                 </SelectItem>
                             ))}
                         </SelectContent>
                     </Select>
                     <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as ExecutionStatus | 'all')}>
-                        <SelectTrigger className="w-[160px]">
+                        <SelectTrigger className="w-full min-h-11 sm:w-[160px]" aria-label="Execution status">
                             <SelectValue placeholder="All statuses" />
                         </SelectTrigger>
                         <SelectContent>
-                            <SelectItem value="all">All Statuses</SelectItem>
-                            <SelectItem value="running">Running</SelectItem>
-                            <SelectItem value="paused">Paused</SelectItem>
-                            <SelectItem value="completed">Completed</SelectItem>
-                            <SelectItem value="failed">Failed</SelectItem>
-                            <SelectItem value="cancelled">Cancelled</SelectItem>
+                            <SelectItem value="all" className="min-h-11">All Statuses</SelectItem>
+                            <SelectItem value="running" className="min-h-11">Running</SelectItem>
+                            <SelectItem value="paused" className="min-h-11">Paused</SelectItem>
+                            <SelectItem value="completed" className="min-h-11">Completed</SelectItem>
+                            <SelectItem value="failed" className="min-h-11">Failed</SelectItem>
+                            <SelectItem value="cancelled" className="min-h-11">Cancelled</SelectItem>
                         </SelectContent>
                     </Select>
                 </div>
@@ -221,10 +227,12 @@ const WorkflowExecutions: React.FC = () => {
                                                 onClick={() => setExpandedId(isExpanded ? null : exec.id)}
                                             >
                                                 <TableCell>
+                                                    <Button type="button" variant="ghost" className="h-11 w-11 p-0" aria-label={`${isExpanded ? 'Collapse' : 'Expand'} execution ${exec.id}`} aria-expanded={isExpanded} onClick={(e) => { e.stopPropagation(); setExpandedId(isExpanded ? null : exec.id); }}>
                                                     {isExpanded
                                                         ? <ChevronDown className="h-4 w-4 text-muted-foreground" />
                                                         : <ChevronRight className="h-4 w-4 text-muted-foreground" />
                                                     }
+                                                    </Button>
                                                 </TableCell>
                                                 <TableCell className="font-mono text-xs">
                                                     {exec.id.slice(0, 12)}…
@@ -244,6 +252,7 @@ const WorkflowExecutions: React.FC = () => {
                                                 <TableCell className="text-right">
                                                     {exec.status === 'running' && (
                                                         <Button
+                                                            type="button" className="h-11 w-11 p-0" aria-label={`Cancel execution ${exec.id}`}
                                                             variant="ghost"
                                                             size="sm"
                                                             onClick={(e) => {
