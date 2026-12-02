@@ -1,5 +1,12 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
+## 2026-12-02 04:07 UTC: Digest form labels and channel/template consistency
+
+- Six Digest form controls now have programmatically associated labels, full-width44px selectors/inputs and44px Create/Cancel. Empty template guidance is disabled, with a sentinel distinct from a stored template ID. Changing the channel clears the old template selection; reselecting the same channel preserves it. Existing custom/historical template IDs remain unchanged unless the user changes channel. Wire payloads/API remain unchanged.
+- Six label regressions and empty-choice regression failed initially. Actual Channel event regression then reproduced the stale email ID after changing to Push. Final combined52 checks and build1m26s passed with native verification: correct app email option, Email→Push reset to Select a template, no-template option disabled/unchecked, empty required submission showed the existing required-fields message. No create request was sent. Settled native screenshots at390x843,768x1023,1440x900 CSS fit without document overflow; controls/Close measured44px. Initial immediate resize screenshot was transitional; settled native screenshots supplied visual evidence. Cancel restored0 rules and closed inaccessible fields.
+- Digest rule creation/edit/status/history/delete-cancel, API ownership/input boundaries, actual batching/window/max-batch/template behavior and notification delivery remain unverified. Source triage notes in the restart guide are hypotheses to test, not a claimed disclosure or completed fix. Shared panel ad32cb4 is separately committed. Preserved baseline remains digest-form-panel-preservation-phase01-snapshot.json (59 main notifications,59 mail,0 rules). Core3/16 unchanged; production/growth unknown and no distribution/push/CI/production/paid send.
+
+
 ## 2026-12-02 04:06 UTC: shared side-panel visibility and nested Escape
 
 - Closed panels retain child draft state but now use aria-hidden/inert, excluding their inputs and Close buttons from assistive technology and keyboard navigation. Close is a non-submit44px button. Escape consumed by a nested popup no longer closes the parent panel. Native Digest form previously exposed three fields after Cancel and Escape closed both dropdown and form; both symptoms reproduced.

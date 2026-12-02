@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { digestRulesAPI, applicationsAPI, notificationsAPI, templatesAPI } from '../../services/api';
 import type { DigestRule, DigestRuleStatus, CreateDigestRuleRequest, Application, Notification, Template } from '../../types';
 import { useApiQuery } from '../../hooks/use-api-query';
@@ -110,6 +110,7 @@ const DigestedNotificationsPanel: React.FC<{
 };
 
 const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, embedded }) => {
+    const formId = useId();
     const [ownApiKey, setOwnApiKey] = useState<string | null>(
         propApiKey || localStorage.getItem('last_api_key')
     );
@@ -367,7 +368,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
             {embedded && (
                 <div className="flex items-center justify-between">
                     <p className="text-sm text-muted-foreground">{total} rule{total !== 1 ? 's' : ''}</p>
-                    <Button size="sm" onClick={openCreate}>
+                    <Button size="sm" className="min-h-11" onClick={openCreate}>
                         <Plus className="h-4 w-4 mr-1.5" />
                         New Rule
                     </Button>
@@ -486,23 +487,26 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
             >
                 <div className="space-y-4">
                     <div className="space-y-2">
-                        <Label>Name <span className="text-destructive">*</span></Label>
-                        <Input value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="e.g., Comment Digest" />
+                        <Label htmlFor={`${formId}-name`}> Name <span className="text-destructive">*</span></Label>
+                        <Input id={`${formId}-name`} value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="e.g., Comment Digest" className="min-h-11" aria-required="true" />
                     </div>
                     <div className="space-y-2">
-                        <Label>Digest Key <span className="text-destructive">*</span></Label>
-                        <Input value={formKey} onChange={(e) => setFormKey(e.target.value)} placeholder="e.g., comments" className="font-mono" />
+                        <Label htmlFor={`${formId}-key`}> Digest Key <span className="text-destructive">*</span></Label>
+                        <Input id={`${formId}-key`} value={formKey} onChange={(e) => setFormKey(e.target.value)} placeholder="e.g., comments" className="font-mono min-h-11" aria-required="true" />
                         <p className="text-xs text-muted-foreground">Notifications with this key will be grouped together</p>
                     </div>
                     <div className="space-y-2">
-                        <Label>Window</Label>
-                        <Input value={formWindow} onChange={(e) => setFormWindow(e.target.value)} placeholder="e.g., 5m, 1h" className="font-mono" />
+                        <Label htmlFor={`${formId}-window`}> Window</Label>
+                        <Input id={`${formId}-window`} value={formWindow} onChange={(e) => setFormWindow(e.target.value)} placeholder="e.g., 5m, 1h" className="font-mono min-h-11" />
                         <p className="text-xs text-muted-foreground">Time window for batching (e.g. 5m, 1h, 30s)</p>
                     </div>
                     <div className="space-y-2">
-                        <Label>Channel</Label>
-                        <Select value={formChannel} onValueChange={setFormChannel}>
-                            <SelectTrigger>
+                        <Label htmlFor={`${formId}-channel`}> Channel</Label>
+                        <Select value={formChannel} onValueChange={value => {
+                            setFormChannel(value);
+                            if (value !== formChannel) setFormTemplateId('');
+                        }}>
+                            <SelectTrigger id={`${formId}-channel`} className="w-full min-h-11">
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -513,9 +517,9 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
                         </Select>
                     </div>
                     <div className="space-y-2">
-                        <Label>Template <span className="text-destructive">*</span></Label>
+                        <Label htmlFor={`${formId}-template`}> Template <span className="text-destructive">*</span></Label>
                         <Select value={formTemplateId} onValueChange={setFormTemplateId} disabled={loadingTemplates}>
-                            <SelectTrigger>
+                            <SelectTrigger id={`${formId}-template`} className="w-full min-h-11" aria-required="true">
                                 <SelectValue placeholder="Select a template" />
                             </SelectTrigger>
                             <SelectContent>
@@ -525,7 +529,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
                                     </SelectItem>
                                 ))}
                                 {filteredTemplates.length === 0 && (
-                                    <SelectItem value={formTemplateId || 'custom'}>
+                                    <SelectItem value={formTemplateId || '__no_templates__'} disabled={!formTemplateId}>
                                         {loadingTemplates ? 'Loading...' : 'No templates for this channel'}
                                     </SelectItem>
                                 )}
@@ -537,15 +541,15 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
                         )}
                     </div>
                     <div className="space-y-2">
-                        <Label>Max Batch Size</Label>
-                        <Input type="number" value={formMaxBatch} onChange={(e) => setFormMaxBatch(Number(e.target.value))} min={1} max={1000} />
+                        <Label htmlFor={`${formId}-max-batch`}> Max Batch Size</Label>
+                        <Input id={`${formId}-max-batch`} className="min-h-11" type="number" value={formMaxBatch} onChange={(e) => setFormMaxBatch(Number(e.target.value))} min={1} max={1000} />
                     </div>
                     <div className="flex items-center gap-2 pt-2">
-                        <Button onClick={handleSave} disabled={saving}>
+                        <Button type="button" className="min-h-11" onClick={handleSave} disabled={saving}>
                             {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                             {editingRule ? 'Update' : 'Create'}
                         </Button>
-                        <Button variant="outline" onClick={() => setShowEditor(false)}>Cancel</Button>
+                        <Button type="button" className="min-h-11" variant="outline" onClick={() => setShowEditor(false)}>Cancel</Button>
                     </div>
                 </div>
             </SlidePanel>
