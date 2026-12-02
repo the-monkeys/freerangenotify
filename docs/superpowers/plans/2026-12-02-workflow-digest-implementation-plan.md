@@ -1,0 +1,90 @@
+# Workflow Digest Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:executing-plans for the user's approved native continuous workflow. No agent per task. A fresh whole-feature review follows implementation.
+
+**Goal:** Replace the successful no-op Digest step with recoverable, tenant-scoped window aggregation and normal workflow delivery.
+
+**Architecture:** Engine delegates Digest waiting/flush to a Redis coordinator. Atomic registration, sealing and queue receipts preserve progress; conditional Elasticsearch execution transitions protect cancellation. Existing channel delivery and optional backwards-compatible history fields are retained.
+
+**Tech Stack:** Existing Go1.26, go-redis/v8, Elasticsearch/v8, Lua, React/TypeScript, local isolated Redis/Mailpit, inbuilt browser.
+
+**Spec:** ../specs/2026-12-02-workflow-digest-design.md, including the three builder-check resolutions. The user chose implementation before release and instructed continuous local execution. Internal implementation choices are recorded as rulings; no repeated scope approval.
+
+## Global constraints
+
+- Existing codex/business-billing-end-to-end branch, local commits only; no push/PR/CI/production/paid or external webhook sends.
+- Preserve all original data, unrelated dirty/staged work, step IDs/branches, legacy records/enums and current layout.
+- API12/worker14 and workflow-read-condition-phase01-cleanup-after.json72notifications/67mail/5inactive workflows/7terminal executions are the starting runtime/baseline. Never replay completed exclusive fixtures.
+- One heavy build at a time. Actual isolated Redis tests required separately from short-suite skips. No unsupported exactly-once provider promise.
+- User copy uses neutral SMS terms and plain punctuation. Full Environments/WhatsApp remain deferred.
+
+## Review focus
+
+- Recovery while leader is prepared but not admitted: cannot bypass a queue receipt (Task4).
+- Cancel racing a stale repository write: terminal status cannot be resurrected (Task1/4).
+- Lost enqueue acknowledgement: one immutable attempt/chunk admission; no new leader until resolved (Task2/3/4).
+- Late arrivals during a capped flush: new generation, final remainder preserved (Task3/4).
+- Changed definition while waiting: explicit failure/no dispatch through changed graph (Task4).
+
+## Task1: conditional execution transitions
+
+Files: internal/domain/workflow/repository.go (optional ExecutionTransitionRepository interface), internal/infrastructure/repository/workflow_execution_transition.go (new), workflow_execution_transition_test.go (new), internal/usecases/services/workflow_service_impl.go and focused cancellation tests.
+
+Interface: UpdateExecutionIfCurrent(ctx context.Context, expected, replacement *workflow.WorkflowExecution) (bool,error). Do not extend the mandatory Repository interface. Concrete implementation reads source with seq_no/primary_term, compares deserialized current with expected, and writes with both optimistic-concurrency parameters. Conflict/no-longer-current is false,nil; malformed/scope-changing input is an error. Preserve unknown source fields by document update. Refresh behavior unchanged. Replacement UpdatedAt assigned by implementation only after validating expected; caller input must not be mutated on failure. Cancel uses this capability with3 bounded fresh-read retries, preserving ownership/state checks and legacy optional-interface fallback.
+
+- [ ] RED transport tests: stale status never writes; update has exact seq/term;409 returns false; source scope cannot change; transport errors propagate.
+- [ ] Implement and GREEN actual repository transport plus existing history regressions.
+- [ ] RED service cancellation conflict retries fresh state, foreign execution denied, completed/Cancelled not overwritten; implement and GREEN.
+- [ ] Commit this independently verified concurrency fix with its evidence, without claiming full Digest functionality.
+
+## Task2: atomic workflow handoff capability
+
+Files: internal/infrastructure/queue/workflow_queue.go, workflow_handoff.go (new), workflow_handoff_test.go (new).
+
+Optional interface WorkflowHandoffQueue exposes CommitWorkflowHandoff(ctx context.Context, handoff WorkflowHandoff) (string,error). WorkflowHandoff includes ReceiptKey, ReceiptValue (immutable JSON including attempt/leader/step/payload hash), LeaseKey, LeaseToken and optional Item *WorkflowQueueItem. Lua verifies current lease token, returns an existing chunk receipt unchanged, or writes the receipt and RPUSHes item atomically; nil Item records a terminal/no-dispatch receipt. Queue key stays private to queue package. No expiration of unfinished receipt; coordinator expires completed state after7days. Add optional DigestAttemptID field to WorkflowQueueItem for admitted continuation identification, omit for legacy items.
+
+- [ ] RED actual isolated Redis: repeated same/competing attempt produces one queue entry; lost-response retry returns existing immutable receipt; wrong/expired lease enqueues nothing; terminal handoff produces no item; legacy queue unchanged.
+- [ ] Implement Lua/capability and GREEN. No shared workflow queue traffic in test Redis.
+
+## Task3: persistent group coordinator storage
+
+Files: internal/infrastructure/orchestrator/workflow_digest_store.go and workflow_digest_store_test.go (new).
+
+Use private frn:workflow:digest namespace; canonical structured scope hash includes app/env/workflow/definition hash/step/user/key/group value. Store metadata, ordered execution-ID membership and exact original payloads, durable execution-step registration mapping, open-group pointer, due index, sealed chunk plans and progress. Register(ctx,exec,wf,step) returns existing/new group ID+deadline atomically. Seal(ctx,groupID,leaseToken) detaches open pointer iff it still points to this generation, freezes membership once and retains it for retry. New arrivals get a fresh UUID generation. Lease operations use UUID tokens and compare-before-renew/release; any progress mutation verifies lease ownership. Expose deterministic time arguments in private methods for tests rather than long sleeps.
+
+- [ ] RED/GREEN: exact two-event membership, duplicate admission idempotency, identical payload separate IDs, all isolation dimensions/delimiters/missing grouping value, deadline unchanged on recovery, late arrivals after seal, cap2 yields2+1, negative/zero duration and negative cap rejection.
+- [ ] RED/GREEN restart uses a fresh coordinator over same isolated Redis and sees due groups/plans; lease loss cannot admit or retire another owner's group.
+
+## Task4: Engine aggregation and recovery
+
+Files: engine.go, workflow_digest.go and workflow_digest_engine_test.go (new), internal/domain/workflow/models.go (optional continuation/reference fields).
+
+Engine Start launches coordinator poller with existing wg/stop/context shutdown. Digest entry validates configuration, records waiting result using conditional repository capability, registers once and returns without advanceToNext. Nil/unsupported stores fail explicitly without false completion. A stale Digest queue item after a completed step is ignored.
+
+At due time lock/seal group, load verified current definitions/executions and create immutable chunk plans. Before freeze, remove terminal/cancelled contributions and compute cap chunks. Prepared leader stays CurrentStepID=Digest, has optional digest_continuation identifiers, exact aggregate payload (original leader top-level values plus events/event_count/digest_group and Events/Count/FirstEvent/LastEvent aliases), running Digest result. Freeze event count/payload forever; a cancelled unadmitted leader changes attempt/token only, not frozen contents. Use conditional execution updates throughout, with fresh reads on conflicts. Optional StepResult DigestBatchID/DigestExecutionID identify shared result; old records omit them.
+
+Call queue handoff with current lease and stable chunk receipt. Ambiguous errors retain the exact attempt. Existing receipt decides admission before new attempts. Accepted leaders' actual continuation item carries DigestAttemptID; executeStep verifies receipt and conditionally promotes from Digest to next step before normal dispatch. Ordinary recovery requeues the Digest current step; it can reconcile an admitted receipt and requeue the matching continuation after a lost dequeue. Completed/current-step guards ignore stale duplicate Digest items; existing at-least-once channel recovery limitations remain explicit.
+
+After accepted handoff, conditionally complete follower execution/Digest results with count and leader link. Terminal Digest records no-dispatch receipt and completes all admitted members. Retire only finished chunks; retain pending plans/errors across restarts. Definition fingerprint mismatch fails pending members without taking a changed branch. All-cancelled groups retire with no dispatch. Delivery failure belongs to leader's actual channel result; aggregation followers have no individual Sent receipt.
+
+- [ ] RED real Engine placeholder test waits/no next channel; implement integration only after Store/Queue primitives GREEN.
+- [ ] RED/GREEN normal2events→1continuation, capped3→2+1, per-user/group isolation, terminal Digest, cancelled first/all, changed graph, repository/queue error and first-chunk progress, queue lost response, restart at prepare/receipt/follower checkpoints, ordinary recovery cannot bypass receipt, cancellation never resurrected.
+- [ ] Full orchestrator short and actual isolated Redis suites; meaningful race check where available. Record skipped/unavailable honestly.
+
+## Task5: UI, API documentation and compatibility
+
+Files: existing WorkflowStepEditor.tsx, execution timeline/history, ui/src/types/index.ts, focused existing UI test scripts and relevant operation guide.
+
+- [ ] RED validation for positive Go-compatible windows/nonnegative integer cap, unchanged saved IDs/branches, grouping help and batching references. Use existing duration parser if applicable; no new dependency.
+- [ ] Implement readable cutoff/group/template help, optional linked aggregate history, neutral copy. Preserve old step wire fields and current layout.
+- [ ] UI focused checks, TypeScript and built Vite exit0; native390/768/1440 labels/keyboard/overflow/save/reload on disposable definition. Existing history/Email/delay/cancel checks remain valid unless code changes their behavior.
+- [ ] Add API guide with fields/aliases/scoping/cancellation cutoff/config errors/pagination/at-least-once limits and a concrete SDK-key example without secrets. Review old execution JSON and legacy queue decoding.
+
+## Task6: local end-to-end acceptance and final review
+
+- [ ] Commit verified source feature locally after diff/targeted/broader relevant checks, author GorillaGigabytes. Guard source-pinned API+worker refresh only, mandatory billing-off override and full protection before/after; retain all other services/data.
+- [ ] New exclusive fixtures: Digest→Email, owned summary template,2events/window→1 rendered summary; cap2/3events→2+1; separate subscriber/group and cancel cases. Preserve prior72notifications/67mail and all other documents. Do not resend uncertain intent; reconcile IDs/receipts. Deactivate fixtures and quiet-check.
+- [ ] Native history and builder matrix, fresh whole-feature review under executing-plans skill; repair material findings with RED/GREEN. No new reviewer per primitive.
+- [ ] Reconcile results/resume context/remaining blockers. Full Workflow/core counts change only after all required tab acceptance, not by test or commit count. Growth unknown/unverified unchanged.
+
+Self-review: spec grouping/window/caps/isolation/history/cancellation/recovery/compatibility/device cases each map to tasks above; no additional review-focus gaps intentionally omitted. Exact serializer/transport/helper details remain implementer decisions within these invariants. Execution continues in this session as already requested.

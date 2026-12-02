@@ -1,6 +1,20 @@
 # Local smoke and Overview checkpoint — 2026-11-30
 
 
+
+## 2026-12-02 11:35 UTC: read/unread Workflow branches live verified
+
+Read-state source1e2d04e is committed locally; no push/production. Guarded fourteenth worker activation11:28:07.961UTC/image02eb004d/source1e2d04e/container7c3dc684 retained exact API12/fb12642 and103 other containers, keys/env/mounts/ports/network/commands and billing OFF/Mailpit/mock. Original protection before/after reports no additional changes; old invoice reminder delta remains explicitly unresolved historical evidence.
+
+Disposable workflow305c5903-82b3-4901-9efc-3df3f51eac59 uses initial Email→20s delay→explicit not_read branch→reminder or terminal0s. Read executionb2c3308e sent exactly1 template-rendered local mail, only its new notification7747b399 was markedRead, and no reminder occurred. Unread execution4d644b79 sent initial48843d44 and remindereeba98c5, exactly2 rendered local mails. Native browser history loaded2Completed; read timeline4steps/1notification link, unread5steps/2links;20.6/20.7s waits, no retest sends. Disclosures closed after inspection.
+
+The first unread count assertion failed71vs72 because it stopped on Mailpit maturity before Elasticsearch search refresh. The stored execution already referenced two distinct notifications; a read-only reconciliation confirmed bothSent and exact emails, then deactivated the fixture once. No retrigger/replay. Record this observation separately from the passing condition behavior.
+
+Final baseline workflow-read-condition-phase01-cleanup-after.json at11:31:57.261UTC:72 full notifications(24Read/33Sent/10Cancelled/5Digested),67 mail IDs,5inactive workflows,7terminal executions(5Completed/2Cancelled). Earlier69notification/64mail/4definition/5execution records and foreign app exact. All original profiles/templates/files/providers/rules preserved. Fourteenth build/check/activate +read-condition prepare/create/read/unread/reconcile-unread/cleanup modes completed; never replay.
+
+Workflow Digest implementation is user-approved before release; design records fresh builder review gaps and explicit resolutions for recovery/handoff, conditional history writes/cancellation, immutable chunk attempts. Product code not yet started. Workflows remains in progress;3/16 core checkpoints unchanged. Production registrations/activity/paying users/revenue unknown/unverified; local fixtures excluded, no distribution activity authorized/performed.
+
+
 ## 2026-12-02 11:22 UTC: Workflow unread-condition source repair; Digest release scope approved
 
 User explicitly chose real Workflow Digest aggregation before release. Standalone Digest Rules remain separate. Workflows is still in progress; core checkpoint totals remain3/16. Production registration/activity/revenue records remain unknown/unverified and unchanged; no outreach authorized/performed.
