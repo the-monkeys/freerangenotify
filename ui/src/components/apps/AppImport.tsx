@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { applicationsAPI } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import type { Application } from '../../types';
+import { useApiQuery } from '../../hooks/use-api-query';
 import { extractErrorMessage } from '../../lib/utils';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
@@ -10,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Badge } from '../ui/badge';
 import ConfirmDeleteDialog from '../ConfirmDeleteDialog';
 import { toast } from 'sonner';
-import { Link2, Unlink, Loader2, ArrowRight, Trash2, ShieldAlert } from 'lucide-react';
+import { Link2, Unlink, Loader2, Trash2, ShieldAlert } from 'lucide-react';
 
 const RESOURCE_TYPES = [
     { id: 'users', label: 'Users', description: 'Subscriber users and their preferences' },
@@ -36,7 +37,16 @@ interface LinkRecord {
 
 const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
     const { user } = useAuth();
-    const [apps, setApps] = useState<Application[]>([]);
+    const sourceFieldId = useId();
+    const ownerId = user?.user_id;
+    const { data: listedApps, loading: loadingApps, error: appsError, refetch: loadApps } = useApiQuery(
+        () => applicationsAPI.list(),
+        [ownerId],
+        { enabled: !!ownerId }
+    );
+    const apps = (listedApps ?? []).filter((app: Application) =>
+        app.app_id !== appId && app.admin_user_id === ownerId
+    );
     const [sourceAppId, setSourceAppId] = useState('');
     const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
     const [importing, setImporting] = useState(false);
@@ -46,21 +56,8 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
     const [removeAllLoading, setRemoveAllLoading] = useState(false);
 
     useEffect(() => {
-        loadApps();
         loadLinks();
     }, [appId]);
-
-    const loadApps = async () => {
-        try {
-            const allApps = await applicationsAPI.list();
-            // Only show apps the current user owns (admin_user_id matches)
-            // to prevent unauthorized cross-app access attempts
-            const ownedApps = allApps.filter((a: Application) =>
-                a.app_id !== appId && a.admin_user_id === user?.user_id
-            );
-            setApps(ownedApps);
-        } catch { /* ignore */ }
-    };
 
     const loadLinks = async () => {
         setLoadingLinks(true);
@@ -78,7 +75,7 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
     };
 
     const handleImport = async () => {
-        if (!sourceAppId || selectedTypes.length === 0) {
+        if (!sourceApp || selectedTypes.length === 0) {
             toast.error('Select a source app and at least one resource type');
             return;
         }
@@ -158,12 +155,19 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
 
                     {/* Source App Selector */}
                     <div>
-                        <label className="text-sm font-medium mb-1.5 block">Source Application</label>
-                        {apps.length === 0 ? (
+                        <label htmlFor={sourceFieldId} className="text-sm font-medium mb-1.5 block">Source Application</label>
+                        {loadingApps ? (
+                            <p role="status" className="text-sm text-muted-foreground">Loading source applications…</p>
+                        ) : appsError ? (
+                            <div role="alert" className="space-y-2 text-sm text-muted-foreground">
+                                <p>Could not load source applications.</p>
+                                <Button type="button" variant="outline" size="sm" onClick={() => void loadApps()}>Retry source applications</Button>
+                            </div>
+                        ) : apps.length === 0 ? (
                             <p className="text-sm text-muted-foreground">No other apps found. Create another app first to link resources.</p>
                         ) : (
                             <Select value={sourceAppId} onValueChange={setSourceAppId}>
-                                <SelectTrigger className="w-full max-w-md">
+                                <SelectTrigger id={sourceFieldId} className="w-full max-w-md">
                                     <SelectValue placeholder="Select an app to import from..." />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -176,7 +180,7 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                     </div>
 
                     {/* Resource Type Checkboxes */}
-                    {sourceAppId && (
+                    {sourceApp && !loadingApps && !appsError && (
                         <div>
                             <label className="text-sm font-medium mb-2 block">Resource Types to Link</label>
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -201,17 +205,16 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                     )}
 
                     {/* Import Button */}
-                    {sourceAppId && selectedTypes.length > 0 && (
+                    {sourceApp && !loadingApps && !appsError && selectedTypes.length > 0 && (
                         <div className="flex items-center gap-3 pt-2">
-                            <Button onClick={handleImport} disabled={importing}>
+                            <Button onClick={handleImport} disabled={importing} className="min-h-11 h-auto max-w-full whitespace-normal text-left">
                                 {importing ? (
                                     <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Linking...</>
                                 ) : (
-                                    <><span className="font-semibold">{sourceApp?.app_name}</span>
-                                        <ArrowRight className="h-4 w-4 mx-1" />
-                                        <span className="font-semibold">{appName}</span>
-                                        <span className="ml-2">({selectedTypes.length} type{selectedTypes.length > 1 ? 's' : ''})</span>
-                                    </>
+                                    <span className="min-w-0 break-words">
+                                        Link from <strong>{sourceApp.app_name}</strong> to <strong>{appName}</strong>
+                                        {' '}({selectedTypes.length} type{selectedTypes.length > 1 ? 's' : ''})
+                                    </span>
                                 )}
                             </Button>
                         </div>
