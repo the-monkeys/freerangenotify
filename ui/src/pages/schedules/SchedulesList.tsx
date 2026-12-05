@@ -185,6 +185,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                     name: formName.trim(),
                     workflow_trigger_id: formWorkflowTriggerId,
                     cron: formCron.trim(),
+                    timezone: formTimezone || undefined,
                     target_type: formTargetType,
                     topic_id: formTargetType === 'topic' && formTopicId ? formTopicId : undefined,
                     payload: payload,
