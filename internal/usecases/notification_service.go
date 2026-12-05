@@ -15,6 +15,7 @@ import (
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
 	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
+	"github.com/the-monkeys/freerangenotify/internal/domain/resourcelink"
 	"github.com/the-monkeys/freerangenotify/internal/domain/template"
 	"github.com/the-monkeys/freerangenotify/internal/domain/topic"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
@@ -43,6 +44,7 @@ type NotificationService struct {
 	userRepo         user.Repository
 	appRepo          application.Repository
 	templateRepo     template.Repository
+	templateLinks    resourcelink.Repository
 	queue            queue.Queue
 	logger           *zap.Logger
 	maxRetries       int
@@ -60,8 +62,34 @@ func (s *NotificationService) SetChannelDispatch(dispatch interface {
 	s.channelDelivery = dispatch
 }
 
+func (s *NotificationService) SetTemplateLinks(links resourcelink.Repository) {
+	s.templateLinks = links
+}
+
+func (s *NotificationService) resolveSendTemplate(ctx context.Context, appID, environmentID, id string) (*template.Template, error) {
+	grant, linked := ctx.Value(quickTemplateGrantKey{}).(quickTemplateGrant)
+	if !linked {
+		return s.resolveTemplate(ctx, appID, id)
+	}
+	if grant.target != appID || grant.environment != environmentID || grant.templateID != id {
+		return nil, notification.ErrTemplateNotFound
+	}
+	tmpl, err := s.templateRepo.GetByID(ctx, id)
+	if templateLookupUnavailable(err) {
+		return nil, templateutil.ErrLinkCheckUnavailable
+	}
+	if err != nil || tmpl == nil || tmpl.ID != id || tmpl.AppID != grant.source {
+		return nil, notification.ErrTemplateNotFound
+	}
+	if err := templateutil.CheckTemplateLink(ctx, s.templateLinks, tmpl, appID, environmentID); err != nil {
+		return nil, err
+	}
+	return tmpl, nil
+}
+
 func (s *NotificationService) prepareMessaging(ctx context.Context, n *notification.Notification, u *user.User) error {
 	if n.Metadata != nil {
+		delete(n.Metadata, templateutil.LinkedSourceKey)
 		for _, key := range []string{channelconnection.DeliveryMetadataKey, "msg91_delivery", "channel_destination", "worker_claim", "worker_claim_until", "channel_quote", "reservation_id", "credits_used", "rate_card_version", "tenant_id", "delivery_attempt_state", "delivery_reservation_id", "channel_content_prepared", "inbox_reply_phone", "inbox_reply_contact", "inbox_reply_text", "inbox_reply_template", "inbox_reply_key"} {
 			delete(n.Metadata, key)
 		}
@@ -81,7 +109,7 @@ func (s *NotificationService) prepareMessaging(ctx context.Context, n *notificat
 		var tmpl *template.Template
 		if n.TemplateID != "" {
 			var err error
-			tmpl, err = s.resolveTemplate(ctx, n.AppID, n.TemplateID)
+			tmpl, err = s.resolveSendTemplate(ctx, n.AppID, n.EnvironmentID, n.TemplateID)
 			if err != nil {
 				return err
 			}
@@ -206,10 +234,13 @@ func (s *NotificationService) Send(ctx context.Context, req notification.SendReq
 	// 2.3: Resolve template by name or UUID if provided
 	if req.TemplateID != "" {
 		var err error
-		tmpl, err = s.resolveTemplate(ctx, req.AppID, req.TemplateID)
+		tmpl, err = s.resolveSendTemplate(ctx, req.AppID, req.EnvironmentID, req.TemplateID)
 		if err != nil {
 			s.logger.Error("Template not found", zap.String("template_id", req.TemplateID), zap.Error(err))
-			return nil, notification.ErrTemplateNotFound
+			return nil, err
+		}
+		if tmpl.AppID != req.AppID && req.Channel != "" && string(req.Channel) != tmpl.Channel {
+			return nil, fmt.Errorf("linked templates must use their original channel: %w", notification.ErrInvalidChannel)
 		}
 		// Update TemplateID to resolved UUID for downstream consistency
 		req.TemplateID = tmpl.ID
@@ -432,6 +463,12 @@ func (s *NotificationService) Send(ctx context.Context, req notification.SendReq
 	// Save to database
 	if err := s.prepareMessaging(ctx, notif, u); err != nil {
 		return nil, err
+	}
+	if tmpl != nil && tmpl.AppID != req.AppID {
+		if notif.Metadata == nil {
+			notif.Metadata = make(map[string]interface{})
+		}
+		notif.Metadata[templateutil.LinkedSourceKey] = tmpl.AppID
 	}
 	if err := s.notificationRepo.Create(ctx, notif); err != nil {
 		s.logger.Error("Failed to create notification", zap.Error(err))

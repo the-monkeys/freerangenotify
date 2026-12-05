@@ -246,6 +246,7 @@ func main() {
 		},
 		c.Metrics,
 	)
+	processor.templateLinks = c.ResourceLinkRepo
 
 	// Start processor
 	processorCtx, processorCancel := context.WithCancel(ctx)

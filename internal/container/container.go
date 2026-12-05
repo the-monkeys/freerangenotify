@@ -1225,6 +1225,8 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 
 	// ── Cross-App Resource Linking (after all feature-gated services) ──
 	container.ResourceLinkRepo = repository.NewResourceLinkRepository(dbManager.Client.GetClient(), logger)
+	container.NotificationService.(*usecases.NotificationService).SetTemplateLinks(container.ResourceLinkRepo)
+	container.QuickSendService.SetTemplateLinks(container.ResourceLinkRepo)
 	cascadeDeleter := services.NewCascadeDeleter(container.ResourceLinkRepo, dbManager.Client.GetClient(), repos.Application, logger)
 	container.ApplicationService.(*services.ApplicationServiceImpl).SetCascadeDeleter(cascadeDeleter)
 	services.SetAuthCascadeDeleter(container.AuthService, cascadeDeleter)

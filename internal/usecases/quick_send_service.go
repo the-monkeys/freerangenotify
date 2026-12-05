@@ -2,6 +2,7 @@ package usecases
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"time"
@@ -9,9 +10,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
+	"github.com/the-monkeys/freerangenotify/internal/domain/resourcelink"
 	templateDomain "github.com/the-monkeys/freerangenotify/internal/domain/template"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/interfaces/http/dto"
+	templateutil "github.com/the-monkeys/freerangenotify/internal/usecases/template"
 	pkgerrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 	"go.uber.org/zap"
 )
@@ -22,6 +25,7 @@ type QuickSendService struct {
 	notificationService notification.Service
 	userRepo            user.Repository
 	templateRepo        templateDomain.Repository
+	templateLinks       resourcelink.Repository
 	templateService     *TemplateService
 	logger              *zap.Logger
 }
@@ -43,6 +47,19 @@ func NewQuickSendService(
 	}
 }
 
+// SetTemplateLinks gives Quick Send access to the same grants used by delivery.
+func (s *QuickSendService) SetTemplateLinks(links resourcelink.Repository) {
+	s.templateLinks = links
+}
+
+type quickTemplateGrantKey struct{}
+
+// A grant context binds the Quick Send resolution to the request passed to
+// shared admission. It can only originate inside the Quick Send service.
+type quickTemplateGrant struct {
+	target, environment, templateID, source string
+}
+
 // Send resolves human-readable identifiers and delegates to the notification service.
 func (s *QuickSendService) Send(ctx context.Context, appID string, req *dto.QuickSendRequest) (*dto.QuickSendResponse, error) {
 	// 1. Resolve template (or use inline content) — done first so we know the channel.
@@ -51,12 +68,23 @@ func (s *QuickSendService) Send(ctx context.Context, appID string, req *dto.Quic
 	inlineSMS := req.Template == "" && req.Body != "" && req.Channel == string(notification.ChannelSMS)
 
 	if req.Template != "" {
-		tmpl, err := s.resolveTemplate(ctx, appID, req.Template)
+		tmpl, err := s.resolveTemplate(ctx, appID, req.EnvironmentID, req.Template)
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve template %q: %w", req.Template, err)
 		}
 		templateID = tmpl.ID
 		channel = notification.Channel(tmpl.Channel)
+		if tmpl.AppID != appID {
+			if req.Channel != "" && req.Channel != tmpl.Channel {
+				return nil, fmt.Errorf("linked templates must use their original channel: %w", notification.ErrInvalidChannel)
+			}
+			if req.DigestKey != "" {
+				return nil, &notification.AdmissionError{Message: "Digest batching requires a template owned by the sending application"}
+			}
+			ctx = context.WithValue(ctx, quickTemplateGrantKey{}, quickTemplateGrant{
+				target: appID, environment: req.EnvironmentID, templateID: tmpl.ID, source: tmpl.AppID,
+			})
+		}
 	} else if req.Body != "" {
 		if inlineSMS {
 			// An invented per-send ID cannot match a registered MSG91 binding.
@@ -256,28 +284,37 @@ func (s *QuickSendService) resolveRecipient(ctx context.Context, appID, to strin
 }
 
 // resolveTemplate resolves a template reference by name or UUID.
-func (s *QuickSendService) resolveTemplate(ctx context.Context, appID, ref string) (*templateDomain.Template, error) {
+func (s *QuickSendService) resolveTemplate(ctx context.Context, appID, environmentID, ref string) (*templateDomain.Template, error) {
 	// Try UUID first
 	if _, err := uuid.Parse(ref); err == nil {
 		tmpl, err := s.templateRepo.GetByID(ctx, ref)
-		if err == nil && tmpl.AppID == appID {
+		if err == nil && tmpl != nil && tmpl.AppID == appID {
+			return tmpl, nil
+		}
+		if templateLookupUnavailable(err) {
+			return nil, templateutil.ErrLinkCheckUnavailable
+		}
+	}
+
+	for _, locale := range []string{"en", ""} {
+		tmpl, err := s.templateRepo.GetByAppAndName(ctx, appID, ref, locale)
+		if templateLookupUnavailable(err) {
+			return nil, templateutil.ErrLinkCheckUnavailable
+		}
+		if err == nil && tmpl != nil {
+			if tmpl.AppID != appID {
+				return nil, notification.ErrTemplateNotFound
+			}
 			return tmpl, nil
 		}
 	}
 
-	// Try by name (latest active, default locale "en")
-	tmpl, err := s.templateRepo.GetByAppAndName(ctx, appID, ref, "en")
-	if err == nil {
-		return tmpl, nil
-	}
+	return templateutil.FindLinkedTemplate(ctx, s.templateRepo, s.templateLinks, appID, environmentID, ref)
+}
 
-	// Try with empty locale (catch-all)
-	tmpl, err = s.templateRepo.GetByAppAndName(ctx, appID, ref, "")
-	if err == nil {
-		return tmpl, nil
-	}
-
-	return nil, fmt.Errorf("template %q not found", ref)
+func templateLookupUnavailable(err error) bool {
+	return err != nil && !errors.Is(err, notification.ErrTemplateNotFound) && !pkgerrors.IsNotFound(err) &&
+		err.Error() != "template not found" && err.Error() != "not found"
 }
 
 // createTransientTemplate creates a system-managed template for inline content.

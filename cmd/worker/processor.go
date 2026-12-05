@@ -21,6 +21,7 @@ import (
 	"github.com/the-monkeys/freerangenotify/internal/domain/license"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/otp"
+	"github.com/the-monkeys/freerangenotify/internal/domain/resourcelink"
 	"github.com/the-monkeys/freerangenotify/internal/domain/template"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/domain/whatsapp"
@@ -62,6 +63,7 @@ type NotificationProcessor struct {
 	userRepo              user.Repository
 	appRepo               application.Repository
 	templateRepo          template.Repository
+	templateLinks         resourcelink.Repository
 	authService           auth.Service
 	licensingChecker      license.Checker
 	providerManager       *providers.Manager
@@ -420,8 +422,9 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 
 	var tmpl *template.Template
 	var templateErr error
+	linkedSource, linked := notif.Metadata[templateutil.LinkedSourceKey]
 	// Fetch template details if template_id is set to enrich content only (avoid duplicating metadata)
-	if notif.TemplateID != "" && notif.Metadata["channel_content_prepared"] != true {
+	if linked || (notif.TemplateID != "" && notif.Metadata["channel_content_prepared"] != true) {
 
 		// Try by UUID first; if that fails and it's not a valid UUID, resolve by name
 		if _, parseErr := uuid.Parse(notif.TemplateID); parseErr == nil {
@@ -435,7 +438,16 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 			}
 		}
 
-		if tmpl != nil && tmpl.AppID != notif.AppID {
+		ownerMismatch := tmpl != nil && tmpl.AppID != notif.AppID
+		if linked {
+			source, valid := linkedSource.(string)
+			digestKey, _ := notif.Metadata["digest_key"].(string)
+			// Digest events copy the content without retaining the grant for delivery.
+			ownerMismatch = !valid || templateErr != nil || tmpl == nil || tmpl.ID != notif.TemplateID ||
+				tmpl.AppID != source || string(notif.Channel) != tmpl.Channel || digestKey != "" ||
+				templateutil.CheckTemplateLink(ctx, p.templateLinks, tmpl, notif.AppID, notif.EnvironmentID) != nil
+		}
+		if ownerMismatch {
 			skipConversationRepair = true
 			retainNotificationProcessingItem(ctx)
 			logger.Warn("Template ownership requires reconciliation", zap.String("template_id", notif.TemplateID))

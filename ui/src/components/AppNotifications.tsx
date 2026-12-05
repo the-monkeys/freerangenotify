@@ -746,6 +746,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
 
     // Quick-Send: detect variables from selected template
     const quickSelectedTemplate = useMemo(() => templates.find(t => t.id === quickTemplateId), [templates, quickTemplateId]);
+    const quickSelectedTemplateIsLinked = !!(appId && quickSelectedTemplate && quickSelectedTemplate.app_id !== appId);
     const isQuickWebhookLike = quickSelectedTemplate ? WEBHOOK_LIKE_CHANNELS.includes(quickSelectedTemplate.channel) : false;
     const quickVariables = useMemo(() => {
         const vars = quickSelectedTemplate?.variables || [];
@@ -1064,7 +1065,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
         quickSendInFlight.current = true;
         setQuickSending(true);
         try {
-            const selectedDigestRule = quickDigestRuleId ? digestRules.find(r => r.id === quickDigestRuleId) : null;
+            const selectedDigestRule = quickDigestRuleId && !quickSelectedTemplateIsLinked ? digestRules.find(r => r.id === quickDigestRuleId) : null;
 
             const metaTpl = isMeta ? findMetaTemplate(quickTemplateId) : undefined;
             if (isMeta && metaTpl) {
@@ -1100,9 +1101,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                             return Object.keys(cleaned).length > 0 ? cleaned : undefined;
                         })();
 
+            const templateReference = quickSelectedTemplateIsLinked ? quickTemplateId : (selectedTemplate?.name || quickTemplateId);
             const accepted = await quickSendAPI.send(apiKey, {
                 to: isWebhookLike ? '' : quickTo,
-                template: (isMeta || isFreeform) ? undefined : (quickSelectedTemplate?.name || quickTemplateId),
+                template: (isMeta || isFreeform) ? undefined : templateReference,
                 channel: (isMeta || isFreeform) ? 'whatsapp' : undefined,
                 subject: isFreeform && quickFreeformTitle ? quickFreeformTitle : undefined,
                 body: isFreeform ? quickFreeformBody : undefined,
@@ -1608,7 +1610,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                             </SelectTrigger>
                                             <SelectContent>
                                                 {(templates || []).map(t => (
-                                                    <SelectItem key={t.id} value={t.id} disabled={t.channel === 'whatsapp'}>{t.name} ({t.channel}{t.channel === 'whatsapp' ? ' (Upcoming)' : ''})</SelectItem>
+                                                    <SelectItem key={t.id} value={t.id} disabled={t.channel === 'whatsapp'}>
+                                                        {t.name} ({t.channel}{t.channel === 'whatsapp' ? ' (Upcoming)' : ''}){appId && t.app_id !== appId ? ' · Linked' : ''}
+                                                    </SelectItem>
                                                 ))}
 
                                                 {metaApproved.length > 0 && (
@@ -1865,7 +1869,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                 </div>
 
                                 {/* Digest rule (batch notifications) */}
-                                {digestRules.length > 0 && quickSelectedTemplate && (
+                                {digestRules.length > 0 && quickSelectedTemplate && !quickSelectedTemplateIsLinked && (
                                     <div className="space-y-2">
                                         <Label className="flex items-center gap-1.5">
                                             <Layers className="h-3.5 w-3.5" />
