@@ -461,11 +461,20 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
             opener.focus();
         }
     };
-    const [batchCsvFile, setBatchCsvFile] = useState<File | null>(null);
+    const [batchCsv, setBatchCsv] = useState<{ file: File; rows: any[] } | null>(null);
+    const batchCsvFile = batchCsv?.file;
+    const batchRows = batchCsv?.rows ?? [];
     const [batchSending, setBatchSending] = useState(false);
     const batchSendInFlight = useRef(false);
-    const [batchRows, setBatchRows] = useState<any[]>([]);
     const [dragActive, setDragActive] = useState(false);
+
+    const handleBatchOpenChange = (open: boolean) => {
+        setShowBatchSend(open);
+        if (!open) {
+            setBatchCsv(null);
+            setDragActive(false);
+        }
+    };
 
     const downloadSampleCSV = () => {
         const headers = ['user_id', 'channel', 'template_id', 'title', 'body', 'priority', 'name'];
@@ -488,12 +497,13 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
             toast.error('Please upload a valid CSV file');
             return;
         }
-        setBatchCsvFile(file);
+        const selection = { file, rows: [] };
+        setBatchCsv(selection);
         Papa.parse(file, {
             header: true,
             skipEmptyLines: true,
             complete: (results) => {
-                setBatchRows(results.data);
+                setBatchCsv(current => current === selection ? { file, rows: results.data } : current);
             }
         });
     };
@@ -538,9 +548,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
             } else {
                 toast.warning(`${result.sent} of ${result.total} accepted. Some rows were not accepted.`);
             }
-            setShowBatchSend(false);
-            setBatchCsvFile(null);
-            setBatchRows([]);
+            handleBatchOpenChange(false);
             // Failed batch items may have no stored record. Reload actual history
             // instead of inventing a pending row for every requested CSV entry.
             expireApiQueryCache(`notifs-${apiKey}-`);
@@ -3373,13 +3381,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                 />
 
                 {/* Batch Send Dialog */}
-                <Dialog open={showBatchSend} onOpenChange={(open) => {
-                    setShowBatchSend(open);
-                    if (!open) {
-                        setBatchCsvFile(null);
-                        setBatchRows([]);
-                    }
-                }}>
+                <Dialog open={showBatchSend} onOpenChange={handleBatchOpenChange}>
                     <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col"
                         onOpenAutoFocus={handleBatchOpenAutoFocus} onCloseAutoFocus={handleBatchCloseAutoFocus}>
                         <DialogHeader>
@@ -3438,7 +3440,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                                 <p className="text-xs text-muted-foreground">{(batchCsvFile.size / 1024).toFixed(1)} KB • {batchRows.length} rows detected</p>
                                             </div>
                                         </div>
-                                        <Button variant="ghost" size="sm" aria-label="Remove CSV file" onClick={() => { setBatchCsvFile(null); setBatchRows([]); }} className="min-h-11 min-w-11 shrink-0 p-0">
+                                        <Button variant="ghost" size="sm" aria-label="Remove CSV file" onClick={() => setBatchCsv(null)} className="min-h-11 min-w-11 shrink-0 p-0">
                                             <X className="h-4 w-4" />
                                         </Button>
                                     </div>
@@ -3502,10 +3504,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                         </div>
 
                         <div className="flex justify-end gap-3 pt-4 border-t border-border bg-background mt-auto">
-                            <Button variant="outline" className="min-h-11" onClick={() => setShowBatchSend(false)}>Cancel</Button>
+                            <Button variant="outline" className="min-h-11" onClick={() => handleBatchOpenChange(false)}>Cancel</Button>
                             <Button
                                 onClick={handleBatchSend}
-                                disabled={batchSending || !batchCsvFile || (batchRows.length > 0 && !batchRows[0].user_id)}
+                                disabled={batchSending || !batchRows[0]?.user_id}
                                 className="min-h-11 min-w-[120px]"
                             >
                                 {batchSending ? 'Processing...' : (
