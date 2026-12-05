@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { workflowsAPI, applicationsAPI, topicsAPI } from '../../services/api';
 import type {
     WorkflowSchedule,
@@ -51,6 +51,7 @@ interface SchedulesListProps {
 const PAGE_SIZE = 15;
 
 const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embedded }) => {
+    const fieldId = useId();
     const [ownApiKey, setOwnApiKey] = useState<string | null>(
         propApiKey || localStorage.getItem('last_api_key')
     );
@@ -337,7 +338,12 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                                         <TableCell>
                                             <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
-                                                    <Button variant="ghost" size="sm">
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        aria-label={`Actions for ${s.name}`}
+                                                        className="min-h-11 min-w-11"
+                                                    >
                                                         <MoreHorizontal className="h-4 w-4" />
                                                     </Button>
                                                 </DropdownMenuTrigger>
@@ -391,8 +397,10 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
             >
                 <div className="space-y-4">
                     <div className="space-y-2">
-                        <Label>Name <span className="text-destructive">*</span></Label>
+                        <Label htmlFor={`${fieldId}-name`}>Name <span aria-hidden="true" className="text-destructive">*</span></Label>
                         <Input
+                            id={`${fieldId}-name`}
+                            aria-required="true"
                             value={formName}
                             onChange={(e) => setFormName(e.target.value)}
                             placeholder="e.g., Weekly digest"
@@ -400,14 +408,14 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                     </div>
                     {workflows.length > 0 ? (
                         <div className="space-y-2">
-                            <Label>Workflow <span className="text-destructive">*</span></Label>
+                            <Label htmlFor={`${fieldId}-workflow`}>Workflow <span aria-hidden="true" className="text-destructive">*</span></Label>
                             <Select
                                 value={formWorkflowTriggerId || 'none'}
                                 onValueChange={(val: string) =>
                                     setFormWorkflowTriggerId(val === 'none' ? '' : val)
                                 }
                             >
-                                <SelectTrigger>
+                                <SelectTrigger id={`${fieldId}-workflow`} aria-required="true">
                                     <SelectValue placeholder="Select workflow" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -422,8 +430,10 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                         </div>
                     ) : (
                         <div className="space-y-2">
-                            <Label>Workflow Trigger ID <span className="text-destructive">*</span></Label>
+                            <Label htmlFor={`${fieldId}-trigger`}>Workflow Trigger ID <span aria-hidden="true" className="text-destructive">*</span></Label>
                             <Input
+                                id={`${fieldId}-trigger`}
+                                aria-required="true"
                                 value={formWorkflowTriggerId}
                                 onChange={(e) => setFormWorkflowTriggerId(e.target.value)}
                                 placeholder="e.g., weekly_digest"
@@ -434,8 +444,9 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                         </div>
                     )}
                     <div className="space-y-2">
-                        <Label>Timezone</Label>
+                        <Label htmlFor={`${fieldId}-timezone`}>Timezone</Label>
                         <TimezonePicker
+                            id={`${fieldId}-timezone`}
                             value={formTimezone}
                             onChange={setFormTimezone}
                             placeholder="Search timezone..."
@@ -445,8 +456,10 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                         </p>
                     </div>
                     <div className="space-y-2">
-                        <Label>Cron <span className="text-destructive">*</span></Label>
+                        <Label htmlFor={`${fieldId}-cron`}>Cron <span aria-hidden="true" className="text-destructive">*</span></Label>
                         <Input
+                            id={`${fieldId}-cron`}
+                            aria-required="true"
                             value={formCron}
                             onChange={(e) => setFormCron(e.target.value)}
                             placeholder="0 9 * * 1"
@@ -466,14 +479,14 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                         </div>
                     </div>
                     <div className="space-y-2">
-                        <Label>Target</Label>
+                        <Label htmlFor={`${fieldId}-target`}>Target</Label>
                         <Select
                             value={formTargetType}
                             onValueChange={(val: string) =>
                                 setFormTargetType(val as ScheduleTargetType)
                             }
                         >
-                            <SelectTrigger>
+                            <SelectTrigger id={`${fieldId}-target`}>
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -484,14 +497,14 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                     </div>
                     {formTargetType === 'topic' && (
                         <div className="space-y-2">
-                            <Label>Topic</Label>
+                            <Label htmlFor={`${fieldId}-topic`}>Topic</Label>
                             <Select
                                 value={formTopicId || 'none'}
                                 onValueChange={(val: string) =>
                                     setFormTopicId(val === 'none' ? '' : val)
                                 }
                             >
-                                <SelectTrigger>
+                                <SelectTrigger id={`${fieldId}-topic`}>
                                     <SelectValue placeholder="Select topic" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -506,8 +519,9 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                         </div>
                     )}
                     <div className="space-y-2">
-                        <Label>Payload (optional JSON)</Label>
+                        <Label htmlFor={`${fieldId}-payload`}>Payload (optional JSON)</Label>
                         <Textarea
+                            id={`${fieldId}-payload`}
                             value={formPayload}
                             onChange={(e) => setFormPayload(e.target.value)}
                             placeholder='{"key": "value"}'
@@ -520,14 +534,14 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                     </div>
                     {editingSchedule && (
                         <div className="space-y-2">
-                            <Label>Status</Label>
+                            <Label htmlFor={`${fieldId}-status`}>Status</Label>
                             <Select
                                 value={formStatus}
                                 onValueChange={(val: string) =>
                                     setFormStatus(val as 'active' | 'inactive')
                                 }
                             >
-                                <SelectTrigger>
+                                <SelectTrigger id={`${fieldId}-status`}>
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
