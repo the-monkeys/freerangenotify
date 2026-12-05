@@ -361,7 +361,7 @@ const AppDetailContent: React.FC = () => {
                                 Manage configuration for this application.
                             </p>
                         </CardHeader>
-                        <CardContent>
+                        <CardContent className="space-y-4">
                             <form
                                 onSubmit={async (e) => {
                                     e.preventDefault();
@@ -389,7 +389,7 @@ const AppDetailContent: React.FC = () => {
                                 }}
                                 className="space-y-4"
                             >
-                                <Accordion type="multiple" defaultValue={["core-settings", "auth-security", "email-channel", "sms-channel"]} className="w-full space-y-4">
+                                <Accordion type="multiple" defaultValue={["core-settings", "auth-security", "email-channel"]} className="w-full space-y-4">
                                     <AccordionItem value="core-settings" className="border bg-card rounded-lg px-4">
                                         <AccordionTrigger className="text-base font-semibold hover:no-underline">Core Settings</AccordionTrigger>
                                         <AccordionContent className="pt-4 pb-4">
@@ -891,13 +891,6 @@ const AppDetailContent: React.FC = () => {
                                         </AccordionContent>
                                     </AccordionItem>
 
-                                    <AccordionItem value="sms-channel" className="border bg-card rounded-lg px-4">
-                                        <AccordionTrigger className="text-base font-semibold hover:no-underline">SMS and OTP</AccordionTrigger>
-                                        <AccordionContent className="min-w-0 pt-4 pb-4">
-                                            {app && <SMSConnection key={messagingScope} appId={app.app_id} channel="sms" environmentId={messagingEnvironment} onChanged={async () => {}} />}
-                                        </AccordionContent>
-                                    </AccordionItem>
-
                                     <div className='px-2'>
                                         <div className="text-base font-semibold hover:no-underline">Default Notification Preferences</div>
                                         <div className="pt-4 pb-4">
@@ -969,6 +962,14 @@ const AppDetailContent: React.FC = () => {
                                     <Button type="submit">Save Configuration</Button>
                                 </div>
                             </form>
+                            <Accordion type="multiple" defaultValue={["sms-channel"]} className="w-full">
+                                <AccordionItem value="sms-channel" className="border bg-card rounded-lg px-4">
+                                    <AccordionTrigger className="text-base font-semibold hover:no-underline">SMS and OTP</AccordionTrigger>
+                                    <AccordionContent className="min-w-0 pt-4 pb-4">
+                                        {app && <SMSConnection key={messagingScope} appId={app.app_id} channel="sms" environmentId={messagingEnvironment} onChanged={async () => {}} />}
+                                    </AccordionContent>
+                                </AccordionItem>
+                            </Accordion>
                         </CardContent>
                     </Card>
                 )}
