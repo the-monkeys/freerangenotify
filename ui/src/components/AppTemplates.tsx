@@ -814,6 +814,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                     <div role="region" aria-label="Template collection" aria-busy={loading}>
                         {templates.map((tmpl) => {
                             const templateName = tmpl.name.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+                            const isLinked = tmpl.app_id !== appId;
                             return (
                                 <article key={tmpl.id} aria-label={tmpl.name} className="border-b border-input py-3 last:border-b-0 dark:border-muted-foreground/40" data-testid="template-row">
                                     <div className="space-y-4">
@@ -823,6 +824,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                                                     <h4 title={tmpl.name} className="min-w-0 break-words text-base font-semibold text-foreground">{templateName}</h4>
                                                     <Badge variant="outline" className="uppercase">{formatChannelLabel(tmpl.channel)}</Badge>
                                                     <span className="text-sm text-muted-foreground">v{tmpl.version}</span>
+                                                    {isLinked && <Badge variant="outline">Linked (read only)</Badge>}
                                                 </div>
                                                 <p className="text-sm text-muted-foreground line-clamp-1 max-w-lg">{tmpl.description || 'No description provided.'}</p>
                                                 {expandedTemplates[tmpl.id] && <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
@@ -845,7 +847,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                                             </div>
                                             <div className="flex shrink-0 flex-wrap items-center gap-2 sm:max-w-[55%] sm:justify-end">
                                                 <Button variant="outline" size="sm" className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => openPreviewDialog(tmpl)}><Eye className="size-3.5" />Preview</Button>
-                                                <Button variant="outline" size="sm" disabled={savingTemplate} className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => handleEditTemplate(tmpl)}><Pencil className="size-3.5" />Edit</Button>
+                                                {!isLinked && <Button variant="outline" size="sm" disabled={savingTemplate} className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => handleEditTemplate(tmpl)}><Pencil className="size-3.5" />Edit</Button>}
                                                 <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" aria-expanded={!!expandedTemplates[tmpl.id]} aria-controls={`template-details-${tmpl.id}`}
                                                     onClick={() => setExpandedTemplates(previous => ({ ...previous, [tmpl.id]: !previous[tmpl.id] }))}>
                                                     <ChevronDown className={`size-3.5 ${expandedTemplates[tmpl.id] ? 'rotate-180' : ''}`} />{expandedTemplates[tmpl.id] ? 'Hide details' : 'Details'}
@@ -854,7 +856,11 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                                         </div>
 
                                         {expandedTemplates[tmpl.id] && <div id={`template-details-${tmpl.id}`} className="space-y-4 pt-1">
-                                        <Button variant="outline" size="sm" onClick={() => fetchVersionHistory(tmpl)}>v{tmpl.version} History</Button>
+                                        {isLinked ? (
+                                            <p className="text-sm text-muted-foreground">Manage this template in its source application.</p>
+                                        ) : (
+                                            <Button variant="outline" size="sm" onClick={() => fetchVersionHistory(tmpl)}>v{tmpl.version} History</Button>
+                                        )}
                                         {tmpl.channel === 'webhook' && (
                                             <div className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
                                                 Target: <span className="font-medium text-foreground">{tmpl.webhook_target || 'Default application webhook'}</span>
@@ -927,7 +933,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                                             )}
                                         </div>
 
-                                        <div className="flex flex-wrap gap-2">
+                                        {!isLinked && <div className="flex flex-wrap gap-2">
                                             <Button
                                                 onClick={() => openDiffViewer(tmpl)}
                                                 variant="outline"
@@ -975,7 +981,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                                                 <Trash2 className="h-3.5 w-3.5" />
                                                 Delete
                                             </Button>
-                                        </div>
+                                        </div>}
                                         </div>}
                                     </div>
                                 </article>
@@ -1005,6 +1011,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                     templates={templates}
                     activePreviews={activePreviews}
                     savingDefaults={savingDefaults}
+                    showDefaultActions={templates.some(tmpl => tmpl.id === slidePreview?.templateId && tmpl.app_id === appId)}
                     onClose={() => setSlidePreview(null)}
                     onRenderPreview={handleRenderPreview}
                     onSaveDefaults={handleSavePreviewDefaults}
