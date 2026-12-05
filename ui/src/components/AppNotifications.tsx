@@ -519,14 +519,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
         try {
             const notifications = rowsToProcess.map((row) => {
                 const { user_id, channel, template_id, title, body, priority, scheduled_at, ...customData } = row;
+                // CSVs with mixed line endings can retain whitespace in fields that the API matches exactly.
                 return {
-                    user_id: user_id || '',
-                    channel: channel || 'email',
-                    priority: priority || 'normal',
-                    template_id: template_id || '',
+                    user_id: user_id?.trim() || '',
+                    channel: channel?.trim() || 'email',
+                    priority: priority?.trim() || 'normal',
+                    template_id: template_id?.trim() || '',
                     title: title || undefined,
                     body: body || undefined,
-                    scheduled_at: scheduled_at || undefined,
+                    scheduled_at: scheduled_at?.trim() || undefined,
                     data: Object.keys(customData).length > 0 ? customData : undefined,
                 };
             });

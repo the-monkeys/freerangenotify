@@ -1,4 +1,5 @@
-import assert from 'node:assert/strict';import test from 'node:test';import {loadUIHandler} from './ui-render-helper.mjs';
+import assert from 'node:assert/strict';import test from 'node:test';import {createRequire} from 'node:module';import {loadUIHandler} from './ui-render-helper.mjs';
+const Papa = createRequire(new URL('../ui/package.json', import.meta.url))('papaparse');
 const rows=[{user_id:'owned-a',channel:'email',template_id:'owned-template',customer_name:'A'},{user_id:'owned-b',channel:'email',template_id:'owned-template',customer_name:'B'}];
 function exercise(send,sourceRows=rows){
  const state={requests:[],busy:[],errors:[],success:[],warnings:[],closed:[],files:[],rows:[],optimistic:[],refreshes:0,expired:[],flight:{current:false}};
@@ -23,6 +24,19 @@ test('a successful enqueue is described as accepted rather than delivered',async
  const s=exercise(async()=>({sent:2,total:2,items:[]}));await s.run();assert.match(s.success[0],/accepted/i);assert.doesNotMatch(s.success[0],/sent successfully|delivered/i);assert.deepEqual(s.optimistic,[]);assert.equal(s.refreshes,1);assert.deepEqual(s.closed,[false]);
 });
 test('an empty CSV issues no request',async()=>{const s=exercise(async()=>{},[]);await s.run();assert.equal(s.requests.length,0);assert.equal(s.errors.length,1);assert.deepEqual(s.busy,[]);});
+test('a batch CSV with mixed line endings submits valid control values and preserves message text', async () => {
+ const csv = 'user_id,channel,title,body,priority\n'
+  + 'owned-a,in_app,Order update,"  Your parcel is ready.  ",normal\n'
+  + 'owned-b,in_app,Shipping update,"  Your shipping credit is ready.  ",normal\r\n';
+ const parsed = Papa.parse(csv, { header: true, skipEmptyLines: true });
+ assert.deepEqual(parsed.errors, []);
+ const s = exercise(async () => ({ sent: 2, total: 2, items: [] }), parsed.data);
+ await s.run();
+ assert.deepEqual(s.requests[0].notifications, [
+  { user_id: 'owned-a', channel: 'in_app', template_id: '', title: 'Order update', body: '  Your parcel is ready.  ', priority: 'normal' },
+  { user_id: 'owned-b', channel: 'in_app', template_id: '', title: 'Shipping update', body: '  Your shipping credit is ready.  ', priority: 'normal' },
+ ]);
+});
 test('a request failure preserves the draft and releases the guard without replay',async()=>{
  const s=exercise(async()=>{throw Error('controlled unavailable');});await s.run();assert.equal(s.requests.length,1);assert.equal(s.errors.length,1);assert.deepEqual(s.closed,[]);assert.deepEqual(s.files,[]);assert.deepEqual(s.rows,[]);assert.equal(s.flight.current,false);assert.equal(s.refreshes,0);assert.deepEqual(s.busy,[true,false]);
 });
