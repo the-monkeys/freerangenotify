@@ -404,13 +404,19 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                                 value={formOnSubscribeTriggerId || 'none'}
                                 onValueChange={(val: string) => setFormOnSubscribeTriggerId(val === 'none' ? '' : val)}
                             >
-                                <SelectTrigger id={`${formId}-workflow`} aria-describedby={`${formId}-workflow-help`}>
-                                    <SelectValue placeholder="None" />
+                                <SelectTrigger
+                                    id={`${formId}-workflow`}
+                                    aria-describedby={`${formId}-workflow-help`}
+                                    className="w-full min-w-0 min-h-11 whitespace-normal text-left *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:line-clamp-none data-[size=default]:h-auto"
+                                >
+                                    <SelectValue placeholder="None" className="[overflow-wrap:anywhere]" />
                                 </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="none">None</SelectItem>
+                                <SelectContent position="popper" align="start" className="w-(--radix-select-trigger-width) max-w-(--radix-select-content-available-width)">
+                                    <SelectItem value="none" className="min-h-11">None</SelectItem>
                                     {workflows.map((w) => (
-                                        <SelectItem key={w.id} value={w.trigger_id}>{w.name} ({w.trigger_id})</SelectItem>
+                                        <SelectItem key={w.id} value={w.trigger_id} className="min-h-11 whitespace-normal [overflow-wrap:anywhere] [&>span]:min-w-0">
+                                            {w.name} ({w.trigger_id})
+                                        </SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
