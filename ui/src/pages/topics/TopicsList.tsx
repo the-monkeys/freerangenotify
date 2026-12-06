@@ -133,7 +133,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                     name: formName.trim(),
                     key: formKey.trim(),
                     description: formDesc.trim() || undefined,
-                    on_subscribe_trigger_id: formOnSubscribeTriggerId || undefined,
+                    on_subscribe_trigger_id: formOnSubscribeTriggerId,
                 };
                 await topicsAPI.update(apiKey, editingTopic.id, updatePayload);
                 toast.success('Topic updated');

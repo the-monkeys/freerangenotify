@@ -134,6 +134,9 @@ func (s *topicService) Update(ctx context.Context, id, appID string, req *topic.
 	if req.Description != nil {
 		t.Description = *req.Description
 	}
+	if req.OnSubscribeTriggerID != nil {
+		t.OnSubscribeTriggerID = *req.OnSubscribeTriggerID
+	}
 	t.UpdatedAt = time.Now().UTC()
 
 	if err := s.repo.Update(ctx, t); err != nil {

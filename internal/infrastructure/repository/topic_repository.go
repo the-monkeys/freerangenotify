@@ -130,7 +130,12 @@ func (r *TopicRepository) List(ctx context.Context, appID, environmentID string,
 
 func (r *TopicRepository) Update(ctx context.Context, t *topic.Topic) error {
 	t.UpdatedAt = time.Now().UTC()
-	return r.topics.Update(ctx, t.ID, t)
+	// A partial update must include an empty trigger to clear the stored assignment.
+	document := struct {
+		*topic.Topic
+		OnSubscribeTriggerID string `json:"on_subscribe_trigger_id"`
+	}{Topic: t, OnSubscribeTriggerID: t.OnSubscribeTriggerID}
+	return r.topics.Update(ctx, t.ID, document)
 }
 
 func (r *TopicRepository) Delete(ctx context.Context, id string) error {
