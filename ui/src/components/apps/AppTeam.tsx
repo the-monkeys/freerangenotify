@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useId } from 'react';
 import { teamAPI } from '../../services/api';
 import type { AppMembership, TeamRole } from '../../types';
 import { useApiQuery } from '../../hooks/use-api-query';
@@ -31,6 +31,7 @@ const ROLE_COLORS: Record<TeamRole, string> = {
 const ROLE_OPTIONS: TeamRole[] = ['owner', 'admin', 'editor', 'viewer'];
 
 const AppTeam: React.FC<AppTeamProps> = ({ appId }) => {
+    const inviteFormId = useId();
     const [inviteOpen, setInviteOpen] = useState(false);
     const [inviteEmail, setInviteEmail] = useState('');
     const [inviteRole, setInviteRole] = useState<Exclude<TeamRole, 'owner'>>('viewer');
@@ -189,8 +190,9 @@ const AppTeam: React.FC<AppTeamProps> = ({ appId }) => {
             >
                 <form onSubmit={handleInvite} className="space-y-4 p-1">
                     <div className="space-y-1.5">
-                        <Label className="text-xs">Email Address</Label>
+                        <Label htmlFor={`${inviteFormId}-email`} className="text-xs">Email Address</Label>
                         <Input
+                            id={`${inviteFormId}-email`}
                             type="email"
                             value={inviteEmail}
                             onChange={e => setInviteEmail(e.target.value)}
@@ -199,9 +201,9 @@ const AppTeam: React.FC<AppTeamProps> = ({ appId }) => {
                         />
                     </div>
                     <div className="space-y-1.5">
-                        <Label className="text-xs">Role</Label>
+                        <Label htmlFor={`${inviteFormId}-role`} className="text-xs">Role</Label>
                         <Select value={inviteRole} onValueChange={v => setInviteRole(v as Exclude<TeamRole, 'owner'>)}>
-                            <SelectTrigger>
+                            <SelectTrigger id={`${inviteFormId}-role`}>
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
