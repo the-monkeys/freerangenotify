@@ -1089,10 +1089,10 @@ const AppDetailContent: React.FC = () => {
                                                     type="button"
                                                     variant="ghost"
                                                     size="sm"
+                                                    aria-label="Copy API key"
                                                     onClick={async () => {
                                                         try {
                                                             const key = revealedApiKey || await applicationsAPI.revealKey(app.app_id);
-                                                            setRevealedApiKey(key);
                                                             await navigator.clipboard.writeText(key);
                                                             setCopied(true);
                                                             toast.success('API key copied to clipboard!');
