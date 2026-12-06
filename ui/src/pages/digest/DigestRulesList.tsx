@@ -39,6 +39,7 @@ import { toast } from 'sonner';
 
 interface DigestRulesListProps {
     apiKey?: string;
+    appId?: string;
     embedded?: boolean;
 }
 
@@ -109,7 +110,7 @@ const DigestedNotificationsPanel: React.FC<{
     );
 };
 
-const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, embedded }) => {
+const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, appId, embedded }) => {
     const formId = useId();
     const [ownApiKey, setOwnApiKey] = useState<string | null>(
         propApiKey || localStorage.getItem('last_api_key')
@@ -118,6 +119,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
         localStorage.getItem('last_app_id')
     );
     const apiKey = propApiKey || ownApiKey;
+    const scopeAppId = appId || selectedAppId;
 
     const [page, setPage] = useState(1);
     const offset = (page - 1) * PAGE_SIZE;
@@ -404,61 +406,70 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {rules.map((rule) => (
-                                    <TableRow key={rule.id}>
-                                        <TableCell className="font-medium">{rule.name}</TableCell>
-                                        <TableCell className="font-mono text-xs text-muted-foreground">
-                                            {rule.digest_key}
-                                        </TableCell>
-                                        <TableCell className="text-sm">{rule.window}</TableCell>
-                                        <TableCell>
-                                            <Badge variant="secondary">{rule.channel}</Badge>
-                                        </TableCell>
-                                        <TableCell>
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                className="min-h-11 min-w-11"
-                                                aria-label={`Enable digest rule ${rule.name}`}
-                                                aria-pressed={rule.status === 'active'}
-                                                onClick={() => handleToggleStatus(rule)}
-                                            >
-                                                <Badge variant={rule.status === 'active' ? 'default' : 'outline'}>
-                                                    {rule.status}
-                                                </Badge>
-                                            </Button>
-                                        </TableCell>
-                                        <TableCell className="text-xs text-muted-foreground">
-                                            {timeAgo(rule.updated_at)}
-                                        </TableCell>
-                                        <TableCell>
-                                            <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                    <Button type="button" variant="ghost" size="icon" className="h-11 w-11" aria-label={`Actions for ${rule.name}`}>
-                                                        <MoreHorizontal className="h-4 w-4" />
-                                                    </Button>
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-2rem)]">
-                                                    <DropdownMenuItem className="min-h-11" onClick={() => setViewingRule(rule)}>
-                                                        <List className="h-3.5 w-3.5 mr-2" />
-                                                        View digested notifications
-                                                    </DropdownMenuItem>
-                                                    <DropdownMenuItem className="min-h-11" onClick={() => openEdit(rule)}>
-                                                        <Pencil className="h-3.5 w-3.5 mr-2" />
-                                                        Edit
-                                                    </DropdownMenuItem>
-                                                    <DropdownMenuItem
-                                                        className="min-h-11 text-destructive"
-                                                        onClick={() => setDeleteTarget(rule)}
+                                {rules.map((rule) => {
+                                    const linked = Boolean(scopeAppId && rule.app_id && rule.app_id !== scopeAppId);
+                                    const status = <Badge variant={rule.status === 'active' ? 'default' : 'outline'}>{rule.status}</Badge>;
+                                    return (
+                                        <TableRow key={rule.id}>
+                                            <TableCell className="font-medium">
+                                                {rule.name}
+                                                {linked && <span className="block text-xs font-normal text-muted-foreground">Linked · read-only</span>}
+                                            </TableCell>
+                                            <TableCell className="font-mono text-xs text-muted-foreground">
+                                                {rule.digest_key}
+                                            </TableCell>
+                                            <TableCell className="text-sm">{rule.window}</TableCell>
+                                            <TableCell>
+                                                <Badge variant="secondary">{rule.channel}</Badge>
+                                            </TableCell>
+                                            <TableCell>
+                                                {linked ? status : (
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        className="min-h-11 min-w-11"
+                                                        aria-label={`Enable digest rule ${rule.name}`}
+                                                        aria-pressed={rule.status === 'active'}
+                                                        onClick={() => handleToggleStatus(rule)}
                                                     >
-                                                        <Trash2 className="h-3.5 w-3.5 mr-2" />
-                                                        Delete
-                                                    </DropdownMenuItem>
-                                                </DropdownMenuContent>
-                                            </DropdownMenu>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
+                                                        {status}
+                                                    </Button>
+                                                )}
+                                            </TableCell>
+                                            <TableCell className="text-xs text-muted-foreground">
+                                                {timeAgo(rule.updated_at)}
+                                            </TableCell>
+                                            <TableCell>
+                                                {!linked && (
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger asChild>
+                                                            <Button type="button" variant="ghost" size="icon" className="h-11 w-11" aria-label={`Actions for ${rule.name}`}>
+                                                                <MoreHorizontal className="h-4 w-4" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-2rem)]">
+                                                            <DropdownMenuItem className="min-h-11" onClick={() => setViewingRule(rule)}>
+                                                                <List className="h-3.5 w-3.5 mr-2" />
+                                                                View digested notifications
+                                                            </DropdownMenuItem>
+                                                            <DropdownMenuItem className="min-h-11" onClick={() => openEdit(rule)}>
+                                                                <Pencil className="h-3.5 w-3.5 mr-2" />
+                                                                Edit
+                                                            </DropdownMenuItem>
+                                                            <DropdownMenuItem
+                                                                className="min-h-11 text-destructive"
+                                                                onClick={() => setDeleteTarget(rule)}
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5 mr-2" />
+                                                                Delete
+                                                            </DropdownMenuItem>
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                )}
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })}
                             </TableBody>
                         </Table>
                     </div>

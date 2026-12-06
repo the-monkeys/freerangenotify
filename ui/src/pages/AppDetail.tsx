@@ -333,7 +333,7 @@ const AppDetailContent: React.FC = () => {
                 )}
 
                 {app && activeTab === 'users' && (
-                    <AppUsers key={messagingScope} apiKey={messagingApiKey} />
+                    <AppUsers key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} />
                 )}
                 {app && activeTab === 'templates' && (
                     <AppTemplates key={messagingScope} appId={app.app_id} apiKey={messagingApiKey} environmentId={messagingEnvironment} webhooks={webhooks} />
@@ -1010,7 +1010,7 @@ const AppDetailContent: React.FC = () => {
                                 </div>
                             </CardContent>
                         </Card>
-                        <DigestRulesList key={messagingScope} apiKey={messagingApiKey} embedded />
+                        <DigestRulesList key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} embedded />
                     </div>
                 )}
 
@@ -1026,7 +1026,7 @@ const AppDetailContent: React.FC = () => {
 
                 {/* Workflows Tab */}
                 {activeTab === 'workflows' && app && (
-                    <WorkflowsList key={messagingScope} apiKey={messagingApiKey} embedded />
+                    <WorkflowsList key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} embedded />
                 )}
 
                 {/* Team Tab */}

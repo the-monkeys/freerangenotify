@@ -49,9 +49,10 @@ const LANGUAGES = [
 
 interface AppUsersProps {
     apiKey: string;
+    appId: string;
 }
 
-const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
+const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId }) => {
     const [showAddForm, setShowAddForm] = useState(false);
     const [editingUser, setEditingUser] = useState<string | null>(null);
     const [page, setPage] = useState(1);
@@ -581,43 +582,53 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {users.map((user) => (
-                                    <TableRow key={user.user_id}>
-                                        <TableCell className="font-medium">{user.email || '-'}</TableCell>
-                                        <TableCell>{user.full_name || '-'}</TableCell>
-                                        <TableCell>{user.phone || '-'}</TableCell>
-                                        <TableCell>{user.language || 'en'}</TableCell>
-                                        <TableCell>
-                                            {user.preferences?.quiet_hours?.enabled ? (
-                                                <span className="text-xs text-amber-600 font-medium">
-                                                    {user.preferences.quiet_hours.start || '?'} – {user.preferences.quiet_hours.end || '?'}
-                                                </span>
-                                            ) : (
-                                                <span className="text-xs text-muted-foreground">Off</span>
-                                            )}
-                                        </TableCell>
-                                        <TableCell>
-                                            <button
-                                                onClick={() => handleEditClick(user)}
-                                                disabled={savingUser}
-                                                aria-label={`Edit subscriber ${user.full_name || user.email || user.user_id}`}
-                                                title="Edit subscriber"
-                                                className="text-foreground hover:underline font-semibold mr-4"
-                                            >
-                                                <Edit className="h-4 w-4 inline" />
-                                            </button>
-                                            <button
-                                                onClick={() => handleDeleteUser(user)}
-                                                disabled={savingUser}
-                                                aria-label={`Delete subscriber ${user.full_name || user.email || user.user_id}`}
-                                                title="Delete subscriber"
-                                                className="text-red-600 hover:underline font-semibold"
-                                            >
-                                                <Trash2 className="h-4 w-4 inline" />
-                                            </button>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
+                                {users.map((user) => {
+                                    const linked = Boolean(user.app_id && user.app_id !== appId);
+                                    return (
+                                        <TableRow key={user.user_id}>
+                                            <TableCell className="font-medium">
+                                                {user.email || '-'}
+                                                {linked && <span className="block text-xs font-normal text-muted-foreground">Linked · read-only</span>}
+                                            </TableCell>
+                                            <TableCell>{user.full_name || '-'}</TableCell>
+                                            <TableCell>{user.phone || '-'}</TableCell>
+                                            <TableCell>{user.language || 'en'}</TableCell>
+                                            <TableCell>
+                                                {user.preferences?.quiet_hours?.enabled ? (
+                                                    <span className="text-xs text-amber-600 font-medium">
+                                                        {user.preferences.quiet_hours.start || '?'} – {user.preferences.quiet_hours.end || '?'}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-xs text-muted-foreground">Off</span>
+                                                )}
+                                            </TableCell>
+                                            <TableCell>
+                                                {!linked && (
+                                                    <>
+                                                        <button
+                                                            onClick={() => handleEditClick(user)}
+                                                            disabled={savingUser}
+                                                            aria-label={`Edit subscriber ${user.full_name || user.email || user.user_id}`}
+                                                            title="Edit subscriber"
+                                                            className="text-foreground hover:underline font-semibold mr-4"
+                                                        >
+                                                            <Edit className="h-4 w-4 inline" />
+                                                        </button>
+                                                        <button
+                                                            onClick={() => handleDeleteUser(user)}
+                                                            disabled={savingUser}
+                                                            aria-label={`Delete subscriber ${user.full_name || user.email || user.user_id}`}
+                                                            title="Delete subscriber"
+                                                            className="text-red-600 hover:underline font-semibold"
+                                                        >
+                                                            <Trash2 className="h-4 w-4 inline" />
+                                                        </button>
+                                                    </>
+                                                )}
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })}
                             </TableBody>
                         </Table>
                     </div>

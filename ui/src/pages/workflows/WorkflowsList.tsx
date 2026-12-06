@@ -42,10 +42,11 @@ import { Badge } from '@/components/ui/badge';
 
 interface WorkflowsListProps {
     apiKey?: string;
+    appId?: string;
     embedded?: boolean;
 }
 
-const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embedded }) => {
+const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId, embedded }) => {
     const navigate = useNavigate();
     const [params] = useSearchParams();
     const routeScope = readDashboardScope(params.get('scope'));
@@ -58,6 +59,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embed
         params.has('scope') ? routeScope : localStorage.getItem('last_api_key')
     );
     const apiKey = propApiKey || ownApiKey;
+    const scopeAppId = appId || selectedAppId;
 
     // Filters
     const [statusFilter, setStatusFilter] = useState('all');
@@ -300,57 +302,64 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, embed
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {workflows.map(w => (
-                                        <TableRow
-                                            key={w.id}
-                                            className="cursor-pointer hover:bg-muted/50"
-                                            onClick={() => navigate(withDashboardScope(`/workflows/${w.id}`, apiKey))}
-                                        >
-                                            <TableCell className="font-medium">{w.name}</TableCell>
-                                            <TableCell className="hidden md:table-cell">
-                                                <code className="text-xs bg-muted px-1.5 py-0.5 rounded">
-                                                    {w.trigger_id}
-                                                </code>
-                                            </TableCell>
-                                            <TableCell onClick={(e) => e.stopPropagation()}>
-                                                <div className='flex items-center gap-2'>
-
-
-                                                    <Switch checked={w.status === 'active'} onCheckedChange={() => handleToggleStatus(w)} > </Switch>
-                                                    <Badge variant={"outline"} > {w.status}</Badge>
-                                                </div>
-
-                                            </TableCell>
-                                            <TableCell className="hidden md:table-cell">{w.steps?.length ?? 0}</TableCell>
-                                            <TableCell className="hidden md:table-cell">v{w.version}</TableCell>
-                                            <TableCell className="hidden lg:table-cell text-muted-foreground text-sm">
-                                                {w.updated_at ? timeAgo(w.updated_at) : '—'}
-                                            </TableCell>
-                                            <TableCell onClick={(e) => e.stopPropagation()}>
-                                                <DropdownMenu>
-                                                    <DropdownMenuTrigger asChild>
-                                                        <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                                                            <MoreHorizontal className="h-4 w-4" />
-                                                        </Button>
-                                                    </DropdownMenuTrigger>
-                                                    <DropdownMenuContent align="end">
-                                                        <DropdownMenuItem onClick={() => navigate(withDashboardScope(`/workflows/${w.id}`, apiKey))}>
-                                                            Edit
-                                                        </DropdownMenuItem>
-                                                        <DropdownMenuItem onClick={() => handleDuplicate(w)}>
-                                                            Duplicate
-                                                        </DropdownMenuItem>
-                                                        <DropdownMenuItem
-                                                            className="text-destructive"
-                                                            onClick={() => setDeleteTarget(w)}
-                                                        >
-                                                            Delete
-                                                        </DropdownMenuItem>
-                                                    </DropdownMenuContent>
-                                                </DropdownMenu>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
+                                    {workflows.map(w => {
+                                        const linked = Boolean(scopeAppId && w.app_id && w.app_id !== scopeAppId);
+                                        return (
+                                            <TableRow
+                                                key={w.id}
+                                                className={linked ? undefined : "cursor-pointer hover:bg-muted/50"}
+                                                onClick={linked ? undefined : () => navigate(withDashboardScope(`/workflows/${w.id}`, apiKey))}
+                                            >
+                                                <TableCell className="font-medium">
+                                                    {w.name}
+                                                    {linked && <span className="block text-xs font-normal text-muted-foreground">Linked · read-only</span>}
+                                                </TableCell>
+                                                <TableCell className="hidden md:table-cell">
+                                                    <code className="text-xs bg-muted px-1.5 py-0.5 rounded">
+                                                        {w.trigger_id}
+                                                    </code>
+                                                </TableCell>
+                                                <TableCell onClick={(e) => e.stopPropagation()}>
+                                                    <div className="flex items-center gap-2">
+                                                        {!linked && (
+                                                            <Switch checked={w.status === 'active'} onCheckedChange={() => handleToggleStatus(w)} />
+                                                        )}
+                                                        <Badge variant="outline">{w.status}</Badge>
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell className="hidden md:table-cell">{w.steps?.length ?? 0}</TableCell>
+                                                <TableCell className="hidden md:table-cell">v{w.version}</TableCell>
+                                                <TableCell className="hidden lg:table-cell text-muted-foreground text-sm">
+                                                    {w.updated_at ? timeAgo(w.updated_at) : '—'}
+                                                </TableCell>
+                                                <TableCell onClick={(e) => e.stopPropagation()}>
+                                                    {!linked && (
+                                                        <DropdownMenu>
+                                                            <DropdownMenuTrigger asChild>
+                                                                <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                                                                    <MoreHorizontal className="h-4 w-4" />
+                                                                </Button>
+                                                            </DropdownMenuTrigger>
+                                                            <DropdownMenuContent align="end">
+                                                                <DropdownMenuItem onClick={() => navigate(withDashboardScope(`/workflows/${w.id}`, apiKey))}>
+                                                                    Edit
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuItem onClick={() => handleDuplicate(w)}>
+                                                                    Duplicate
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuItem
+                                                                    className="text-destructive"
+                                                                    onClick={() => setDeleteTarget(w)}
+                                                                >
+                                                                    Delete
+                                                                </DropdownMenuItem>
+                                                            </DropdownMenuContent>
+                                                        </DropdownMenu>
+                                                    )}
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })}
                                 </TableBody>
                             </Table>
                         </div>
