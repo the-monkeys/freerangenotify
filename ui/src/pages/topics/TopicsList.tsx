@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useId } from 'react';
 import { topicsAPI, usersAPI, applicationsAPI, workflowsAPI } from '../../services/api';
 import type { Topic, TopicSubscription, CreateTopicRequest, UpdateTopicRequest, User, Application, Workflow } from '../../types';
 import { useApiQuery } from '../../hooks/use-api-query';
@@ -40,6 +40,7 @@ interface TopicsListProps {
 const PAGE_SIZE = 15;
 
 const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded }) => {
+    const formId = useId();
     const [ownApiKey, setOwnApiKey] = useState<string | null>(
         propApiKey || localStorage.getItem('last_api_key')
     );
@@ -316,6 +317,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                                                 variant="ghost"
                                                 size="sm"
                                                 className="gap-1.5"
+                                                aria-label={`Subscribers for ${topic.name}, ${topic.subscriber_count ?? 0} total`}
                                                 onClick={() => loadSubscribers(topic)}
                                             >
                                                 <Users className="h-3.5 w-3.5" />
@@ -328,7 +330,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                                         <TableCell>
                                             <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
-                                                    <Button variant="ghost" size="sm">
+                                                    <Button variant="ghost" size="sm" aria-label={`Actions for ${topic.name}`}>
                                                         <MoreHorizontal className="h-4 w-4" />
                                                     </Button>
                                                 </DropdownMenuTrigger>
@@ -376,26 +378,26 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
             >
                 <div className="space-y-4">
                     <div className="space-y-2">
-                        <Label>Name <span className="text-destructive">*</span></Label>
-                        <Input value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="e.g., Marketing Updates" />
+                        <Label htmlFor={`${formId}-name`}>Name <span className="text-destructive">*</span></Label>
+                        <Input id={`${formId}-name`} value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="e.g., Marketing Updates" />
                     </div>
                     <div className="space-y-2">
-                        <Label>Key <span className="text-destructive">*</span></Label>
-                        <Input value={formKey} onChange={(e) => setFormKey(e.target.value)} placeholder="e.g., marketing" className="font-mono" />
-                        <p className="text-xs text-muted-foreground">Unique identifier for this topic</p>
+                        <Label htmlFor={`${formId}-key`}>Key <span className="text-destructive">*</span></Label>
+                        <Input id={`${formId}-key`} aria-describedby={`${formId}-key-help`} value={formKey} onChange={(e) => setFormKey(e.target.value)} placeholder="e.g., marketing" className="font-mono" />
+                        <p id={`${formId}-key-help`} className="text-xs text-muted-foreground">Unique identifier for this topic</p>
                     </div>
                     <div className="space-y-2">
-                        <Label>Description</Label>
-                        <Textarea value={formDesc} onChange={(e) => setFormDesc(e.target.value)} placeholder="Optional topic description" rows={3} />
+                        <Label htmlFor={`${formId}-description`}>Description</Label>
+                        <Textarea id={`${formId}-description`} value={formDesc} onChange={(e) => setFormDesc(e.target.value)} placeholder="Optional topic description" rows={3} />
                     </div>
                     {workflows.length > 0 && (
                         <div className="space-y-2">
-                            <Label>On Subscribe Workflow (optional)</Label>
+                            <Label htmlFor={`${formId}-workflow`}>On Subscribe Workflow (optional)</Label>
                             <Select
                                 value={formOnSubscribeTriggerId || 'none'}
                                 onValueChange={(val: string) => setFormOnSubscribeTriggerId(val === 'none' ? '' : val)}
                             >
-                                <SelectTrigger>
+                                <SelectTrigger id={`${formId}-workflow`} aria-describedby={`${formId}-workflow-help`}>
                                     <SelectValue placeholder="None" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -405,7 +407,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                                     ))}
                                 </SelectContent>
                             </Select>
-                            <p className="text-xs text-muted-foreground">Trigger this workflow for each new subscriber when they are added</p>
+                            <p id={`${formId}-workflow-help`} className="text-xs text-muted-foreground">Trigger this workflow for each new subscriber when they are added</p>
                         </div>
                     )}
                     <div className="flex items-center gap-2 pt-2">
@@ -483,6 +485,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                                     <Button
                                         variant="ghost"
                                         size="sm"
+                                        aria-label={`Remove ${sub.full_name?.trim() || sub.email || sub.user_id} from topic`}
                                         onClick={() => handleRemoveSubscriber(sub.user_id)}
                                     >
                                         <X className="h-3.5 w-3.5" />
