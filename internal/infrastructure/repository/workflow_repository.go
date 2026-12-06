@@ -109,8 +109,16 @@ func (r *WorkflowRepository) ListWorkflows(ctx context.Context, appID, environme
 		})
 	}
 	if environmentID != "" && environmentID != "default" {
+		// Existing indexes may store environment_id as text with a keyword subfield.
+		// Use a complete ID match on either mapping.
 		filters = append(filters, map[string]interface{}{
-			"term": map[string]interface{}{"environment_id": environmentID},
+			"bool": map[string]interface{}{
+				"should": []map[string]interface{}{
+					{"term": map[string]interface{}{"environment_id": environmentID}},
+					{"term": map[string]interface{}{"environment_id.keyword": environmentID}},
+				},
+				"minimum_should_match": 1,
+			},
 		})
 	}
 
