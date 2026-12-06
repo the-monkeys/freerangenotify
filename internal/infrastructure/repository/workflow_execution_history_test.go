@@ -6,6 +6,7 @@ import (
 	"github.com/elastic/go-elasticsearch/v8"
 	"github.com/stretchr/testify/require"
 	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
+	"github.com/the-monkeys/freerangenotify/internal/domain/workflow"
 	"go.uber.org/zap"
 	"io"
 	"net/http"
@@ -52,7 +53,7 @@ func TestWorkflowExecutionHistoryQueryScopesAllAndFilteredPages(t *testing.T) {
 				require.Equal(t, []interface{}{map[string]interface{}{"started_at": map[string]interface{}{"order": "desc"}}}, q["sort"])
 				return workflowHistoryResponse(r, 200, `{"hits":{"total":{"value":12001,"relation":"eq"},"hits":[{"_id":"owned-execution","_source":{"id":"owned-execution","app_id":"owned-app","workflow_id":"owned-workflow","status":"completed"}}]}}`), nil
 			})
-			rows, total, err := repo.ListExecutionsByApp(context.Background(), "owned-app", workflowID, 1, 2)
+			rows, total, err := repo.ListExecutionsByApp(context.Background(), "owned-app", workflowID, "", 1, 2)
 			require.NoError(t, err)
 			require.EqualValues(t, 12001, total)
 			require.Len(t, rows, 1)
@@ -66,10 +67,17 @@ func TestWorkflowExecutionHistoryQueryKeepsSelectedEnvironment(t *testing.T) {
 		var q map[string]interface{}
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&q))
 		filters := q["query"].(map[string]interface{})["bool"].(map[string]interface{})["filter"].([]interface{})
-		require.Equal(t, []interface{}{map[string]interface{}{"term": map[string]interface{}{"app_id": "other-app"}}, map[string]interface{}{"term": map[string]interface{}{"environment_id": "development"}}}, filters)
+		require.Equal(t, []interface{}{
+			map[string]interface{}{"term": map[string]interface{}{"app_id": "owned-app"}},
+			map[string]interface{}{"term": map[string]interface{}{"status": "failed"}},
+			map[string]interface{}{"term": map[string]interface{}{"environment_id": "development"}},
+		}, filters)
+		require.EqualValues(t, 1, q["size"])
+		require.EqualValues(t, 2, q["from"])
+		require.Equal(t, true, q["track_total_hits"])
 		return workflowHistoryResponse(r, 200, `{"hits":{"total":{"value":0,"relation":"eq"},"hits":[]}}`), nil
 	})
-	rows, total, err := repo.ListExecutionsByApp(channelconnection.WithEnvironment(context.Background(), "development"), "other-app", "", 20, 0)
+	rows, total, err := repo.ListExecutionsByApp(channelconnection.WithEnvironment(context.Background(), "development"), "owned-app", "", workflow.ExecStatusFailed, 1, 2)
 	require.NoError(t, err)
 	require.Empty(t, rows)
 	require.Zero(t, total)
@@ -80,7 +88,7 @@ func TestWorkflowExecutionHistoryQueryRefusesMissingApplication(t *testing.T) {
 		calls++
 		return workflowHistoryResponse(r, 200, `{}`), nil
 	})
-	_, _, err := repo.ListExecutionsByApp(context.Background(), "", "", 20, 0)
+	_, _, err := repo.ListExecutionsByApp(context.Background(), "", "", "", 20, 0)
 	require.Error(t, err)
 	require.Zero(t, calls)
 }

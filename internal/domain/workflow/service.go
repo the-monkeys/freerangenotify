@@ -17,7 +17,7 @@ type Service interface {
 	TriggerForUserIDs(ctx context.Context, appID, triggerID string, userIDs []string, payload map[string]any) (*TriggerForUserIDsResult, error)
 	CancelExecution(ctx context.Context, executionID, appID string) error
 	GetExecution(ctx context.Context, executionID, appID string) (*WorkflowExecution, error)
-	ListExecutions(ctx context.Context, workflowID, appID string, limit, offset int) ([]*WorkflowExecution, int64, error)
+	ListExecutions(ctx context.Context, workflowID, appID string, status ExecutionStatus, limit, offset int) ([]*WorkflowExecution, int64, error)
 }
 
 // CreateRequest is the input for creating a workflow.

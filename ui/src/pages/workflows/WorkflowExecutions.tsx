@@ -71,9 +71,10 @@ const WorkflowExecutions: React.FC = () => {
             apiKey!,
             PAGE_SIZE,
             offset,
-            workflowFilter === 'all' ? undefined : workflowFilter
+            workflowFilter === 'all' ? undefined : workflowFilter,
+            statusFilter === 'all' ? undefined : statusFilter
         ),
-        [apiKey, offset, workflowFilter],
+        [apiKey, offset, workflowFilter, statusFilter],
         { enabled: !!apiKey }
     );
 
@@ -179,7 +180,7 @@ const WorkflowExecutions: React.FC = () => {
                             ))}
                         </SelectContent>
                     </Select>
-                    <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as ExecutionStatus | 'all')}>
+                    <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v as ExecutionStatus | 'all'); setPage(1); }}>
                         <SelectTrigger className="w-full min-h-11 sm:w-[160px]" aria-label="Execution status">
                             <SelectValue placeholder="All statuses" />
                         </SelectTrigger>
@@ -317,15 +318,15 @@ const WorkflowExecutions: React.FC = () => {
                         </Table>
                     </div>
 
-                    {total > PAGE_SIZE && (
-                        <Pagination
-                            currentPage={page}
-                            totalItems={total}
-                            pageSize={PAGE_SIZE}
-                            onPageChange={setPage}
-                        />
-                    )}
                 </>
+            )}
+            {!loading && total > PAGE_SIZE && (
+                <Pagination
+                    currentPage={page}
+                    totalItems={total}
+                    pageSize={PAGE_SIZE}
+                    onPageChange={setPage}
+                />
             )}
         </div>
     );

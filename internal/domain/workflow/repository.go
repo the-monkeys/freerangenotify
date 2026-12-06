@@ -22,7 +22,7 @@ type Repository interface {
 	GetExecution(ctx context.Context, id string) (*WorkflowExecution, error)
 	UpdateExecution(ctx context.Context, exec *WorkflowExecution) error
 	ListExecutions(ctx context.Context, workflowID string, limit, offset int) ([]*WorkflowExecution, int64, error)
-	ListExecutionsByApp(ctx context.Context, appID, workflowID string, limit, offset int) ([]*WorkflowExecution, int64, error)
+	ListExecutionsByApp(ctx context.Context, appID, workflowID string, status ExecutionStatus, limit, offset int) ([]*WorkflowExecution, int64, error)
 	GetActiveExecutions(ctx context.Context, userID, workflowID string) ([]*WorkflowExecution, error)
 
 	// Recovery: find executions stuck in "running" for too long

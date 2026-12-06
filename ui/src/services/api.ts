@@ -34,6 +34,7 @@ import type {
   TriggerByTopicRequest,
   TriggerByTopicResult,
   WorkflowExecution,
+  ExecutionStatus,
   WorkflowSchedule,
   CreateScheduleRequest,
   UpdateScheduleRequest,
@@ -846,9 +847,10 @@ export const workflowsAPI = {
     return data.data as TriggerByTopicResult;
   },
 
-  listExecutions: async (apiKey: string, limit = 20, offset = 0, workflowId?: string) => {
+  listExecutions: async (apiKey: string, limit = 20, offset = 0, workflowId?: string, status?: ExecutionStatus) => {
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
     if (workflowId) params.set('workflow_id', workflowId);
+    if (status) params.set('status', status);
     const { data } = await api.get<ApiResponse<WorkflowExecution[]> & { total: number }>(`/workflows/executions?${params}`, {
       headers: getAuthHeaders(apiKey)
     });

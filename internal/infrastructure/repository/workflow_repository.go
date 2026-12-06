@@ -209,16 +209,19 @@ func (r *WorkflowRepository) ListExecutions(ctx context.Context, workflowID stri
 	return r.searchExecutionPage(ctx, query)
 }
 
-// ListExecutionsByApp supports an optional workflow filter inside a mandatory
+// ListExecutionsByApp supports optional workflow and status filters inside a mandatory
 // application and environment boundary. The older filtered method is retained
 // for internal compatibility; HTTP service reads use this scoped entry point.
-func (r *WorkflowRepository) ListExecutionsByApp(ctx context.Context, appID, workflowID string, limit, offset int) ([]*workflow.WorkflowExecution, int64, error) {
+func (r *WorkflowRepository) ListExecutionsByApp(ctx context.Context, appID, workflowID string, status workflow.ExecutionStatus, limit, offset int) ([]*workflow.WorkflowExecution, int64, error) {
 	if appID == "" {
 		return nil, 0, fmt.Errorf("application scope is required")
 	}
 	filters := []interface{}{map[string]interface{}{"term": map[string]interface{}{"app_id": appID}}}
 	if workflowID != "" {
 		filters = append(filters, map[string]interface{}{"term": map[string]interface{}{"workflow_id": workflowID}})
+	}
+	if status != "" {
+		filters = append(filters, map[string]interface{}{"term": map[string]interface{}{"status": string(status)}})
 	}
 	env := channelconnection.EnvironmentID(ctx)
 	if env == "default" {

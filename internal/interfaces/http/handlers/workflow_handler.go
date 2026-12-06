@@ -363,13 +363,15 @@ func (h *WorkflowHandler) TriggerByTopic(c *fiber.Ctx) error {
 
 // ListExecutions handles GET /v1/workflows/executions
 // @Summary List workflow executions
-// @Description List workflow execution history with optional workflow_id filter
+// @Description List workflow execution history with optional workflow and status filters
 // @Tags Workflows
 // @Produce json
 // @Param workflow_id query string false "Filter by workflow ID"
+// @Param status query string false "Filter by execution status" Enums(running, paused, completed, failed, cancelled)
 // @Param limit query int false "Limit results" default(20)
 // @Param offset query int false "Offset for pagination" default(0)
 // @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} map[string]interface{}
 // @Failure 401 {object} map[string]interface{}
 // @Failure 500 {object} map[string]interface{}
 // @Security ApiKeyAuth
@@ -378,11 +380,12 @@ func (h *WorkflowHandler) TriggerByTopic(c *fiber.Ctx) error {
 func (h *WorkflowHandler) ListExecutions(c *fiber.Ctx) error {
 	appID := c.Locals("app_id").(string)
 	workflowID := c.Query("workflow_id")
+	status := workflow.ExecutionStatus(c.Query("status"))
 	limit, _ := strconv.Atoi(c.Query("limit", "20"))
 	offset, _ := strconv.Atoi(c.Query("offset", "0"))
 
 	envID, _ := c.Locals("environment_id").(string)
-	executions, total, err := h.service.ListExecutions(channelconnection.WithEnvironment(c.Context(), envID), workflowID, appID, limit, offset)
+	executions, total, err := h.service.ListExecutions(channelconnection.WithEnvironment(c.Context(), envID), workflowID, appID, status, limit, offset)
 	if err != nil {
 		return h.serviceError(c, err)
 	}

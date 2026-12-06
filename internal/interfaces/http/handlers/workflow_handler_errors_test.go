@@ -42,7 +42,7 @@ func (s *workflowHTTPService) Trigger(context.Context, string, *workflow.Trigger
 func (s *workflowHTTPService) TriggerByTopic(context.Context, string, *workflow.TriggerByTopicRequest) (*workflow.TriggerByTopicResult, error) {
 	return &workflow.TriggerByTopicResult{}, s.err
 }
-func (s *workflowHTTPService) ListExecutions(context.Context, string, string, int, int) ([]*workflow.WorkflowExecution, int64, error) {
+func (s *workflowHTTPService) ListExecutions(context.Context, string, string, workflow.ExecutionStatus, int, int) ([]*workflow.WorkflowExecution, int64, error) {
 	return []*workflow.WorkflowExecution{}, 0, s.err
 }
 func (s *workflowHTTPService) GetExecution(context.Context, string, string) (*workflow.WorkflowExecution, error) {
