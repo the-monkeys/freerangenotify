@@ -11,7 +11,7 @@ function exercise(mode,enabled,time){
   advScheduleEnabled:enabled,advRecurrenceEnabled:false,broadcastScheduleEnabled:enabled,quickScheduleEnabled:enabled,
   advSendInFlight:{current:false},quickSendInFlight:{current:false},selectedUsers:['recipient-a','recipient-b'],selectedTargets:[],formSelectedTemplate:template,
   quickHistoryScope:{active:true,stop:null},
-  quickTemplateId:template.id,quickSelectedTemplate:template,templates:[template],quickTo:'recipient-a',quickData:{},quickPriority:'normal',
+  quickTemplateId:template.id,quickSelectedTemplate:template,quickSelectedTemplateIsLinked:false,templates:[template],quickTo:'recipient-a',quickData:{},quickPriority:'normal',
   quickScheduledAt:time||'',scheduleTimezone:'Asia/Calcutta',isFreeformWhatsApp:false,isMetaSelection:()=>false,
   checkVerificationAndBlock:()=>false,WEBHOOK_LIKE_CHANNELS:['webhook'],quickWebhookTarget:'',
   nowInTimezone:timezone.nowInTimezone,scheduleToISO:timezone.localInTimezoneToISO,

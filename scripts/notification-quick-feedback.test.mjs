@@ -3,15 +3,15 @@ import test from 'node:test';
 import {loadUI,loadUIHandler} from './ui-render-helper.mjs';
 
 const storedRecord={notification_id:'stored-notification',user_id:'owned-recipient',channel:'sse',status:'queued',created_at:'2026-12-02T00:00:00Z',content:{title:'Stored title',body:'Stored body'}};
-function exercise(send=async()=>({notification_id:'stored-notification',status:'queued',user_id:'owned-recipient',channel:'sse'}),read=async()=>storedRecord) {
+function exercise(send=async()=>({notification_id:'stored-notification',status:'queued',user_id:'owned-recipient',channel:'sse'}),read=async()=>storedRecord,{linked=false}={}) {
  const state={requests:[],errors:[],success:[],invented:[],expired:[],refreshes:0,resets:0,busy:[],flight:{current:false},timers:new Map(),cacheWrites:[],scope:{active:true,stop:null},revision:0};
  state.cacheData={notifications:[{notification_id:'older',status:'read'}],total:1};
  const template={id:'owned-sse-template',name:'local-sse-template',channel:'sse'};
  const setters=Object.fromEntries(['To','TemplateId','Data','Priority','ScheduledAt','ScheduleEnabled','DigestRuleId','WebhookTarget','FreeformBody','FreeformTitle','MetaPreviewOpen','Media','RichContent'].map(name=>['setQuick'+name,()=>state.resets++]));
  const globals={...setters,quickSendInFlight:state.flight,apiKey:'owned-app',isFreeformWhatsApp:false,isMetaSelection:()=>false,
-  quickTemplateId:template.id,templates:[template],quickSelectedTemplate:template,quickTo:'owned-recipient',WEBHOOK_LIKE_CHANNELS:[],
-  quickWebhookTarget:'',quickScheduleEnabled:false,quickScheduledAt:'',quickDigestRuleId:'',quickPriority:'normal',quickData:{name:'Local'},quickMedia:null,
-  checkVerificationAndBlock:()=>false,digestRules:[],quickRichContent:{},quickRichContentEpoch:{current:0},
+  quickTemplateId:template.id,templates:[template],quickSelectedTemplate:template,quickSelectedTemplateIsLinked:linked,quickTo:'owned-recipient',WEBHOOK_LIKE_CHANNELS:[],
+  quickWebhookTarget:'',quickScheduleEnabled:false,quickScheduledAt:'',quickDigestRuleId:linked?'digest-1':'',quickPriority:'normal',quickData:{name:'Local'},quickMedia:null,
+  checkVerificationAndBlock:()=>false,digestRules:[{id:'digest-1',digest_key:'operations'}],quickRichContent:{},quickRichContentEpoch:{current:0},
   isRichContentEmpty:()=>true,emptyRichContent:()=>({}),setQuickSending:value=>state.busy.push(value),
   quickSendAPI:{send:async(key,payload)=>{state.requests.push({key,payload:JSON.parse(JSON.stringify(payload))});return send();}},
   buildOptimisticNotification:value=>({notification_id:'made-up-id',...value}),prependOptimisticNotifications:rows=>state.invented.push(...rows),
@@ -36,6 +36,15 @@ test('Quick Send refreshes authoritative history without fabricating notificatio
 
 test('Quick Send describes asynchronous acceptance without claiming delivery',async()=>{
  const s=exercise();await s.run();assert.equal(s.success.length,1);assert.match(s.success[0],/accepted/i);assert.doesNotMatch(s.success[0],/sent|delivered/i);assert.ok(s.resets>0);
+});
+
+test('linked Quick Send uses the selected template ID without a stale digest rule', async () => {
+ const s = exercise(undefined, undefined, { linked: true });
+ await s.run();
+ assert.deepEqual(s.errors, []);
+ assert.equal(s.requests.length, 1);
+ assert.equal(s.requests[0].payload.template, 'owned-sse-template');
+ assert.equal(s.requests[0].payload.digest_key, undefined);
 });
 
 test('Quick Send request failure retains the draft, releases the guard and does not replay',async()=>{

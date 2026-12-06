@@ -34,7 +34,7 @@ function exercise(send=async()=>{}) {
  const template={id:'template-id',name:'local-template',channel:'email'};
  state.handler=(to='recipient-a',extra={})=>loadUIHandler('components/AppNotifications.tsx','handleQuickSend',{
   ...setters,quickSendInFlight:state.inFlight,apiKey:'dashboard:owned-app',isFreeformWhatsApp:false,isTwilioSelection:()=>false,isMetaSelection:()=>false,
-  quickTemplateId:template.id,templates:[template],quickSelectedTemplate:template,quickTo:to,WEBHOOK_LIKE_CHANNELS:[],
+  quickTemplateId:template.id,templates:[template],quickSelectedTemplate:template,quickSelectedTemplateIsLinked:false,quickTo:to,WEBHOOK_LIKE_CHANNELS:[],
   quickWebhookTarget:'',quickScheduleEnabled:false,quickScheduledAt:'',quickDigestRuleId:'',quickPriority:'normal',quickData:{customer_name:'Local'},quickMedia:null,
   checkVerificationAndBlock:()=>false,digestRules:[],quickRichContent:state.rich,quickRichContentEpoch:state.epoch,
   isRichContentEmpty:rich.isRichContentEmpty,richContentToPayload:rich.richContentToPayload,emptyRichContent:rich.emptyRichContent,
