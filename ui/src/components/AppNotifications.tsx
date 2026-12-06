@@ -1562,6 +1562,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                         ) : (
                                             <>
                                                 <UserSearchSelect
+                                                    id="quickTo"
                                                     apiKey={apiKey}
                                                     value={isQuickWebhookLike ? '' : quickTo}
                                                     onChange={setQuickTo}
@@ -1863,7 +1864,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                     <div className="space-y-2">
                                         <Label htmlFor="quickPriority">Priority</Label>
                                         <Select value={quickPriority} onValueChange={setQuickPriority}>
-                                            <SelectTrigger>
+                                            <SelectTrigger id="quickPriority">
                                                 <SelectValue />
                                             </SelectTrigger>
                                             <SelectContent>

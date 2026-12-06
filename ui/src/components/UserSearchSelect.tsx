@@ -8,6 +8,7 @@ import { useUserSearch, formatUserLabel } from '../hooks/use-user-search';
 import { usersAPI } from '../services/api';
 
 interface UserSearchSelectProps {
+    id?: string;
     apiKey: string;
     value: string;
     onChange: (userId: string) => void;
@@ -16,6 +17,7 @@ interface UserSearchSelectProps {
 }
 
 const UserSearchSelect: React.FC<UserSearchSelectProps> = ({
+    id,
     apiKey,
     value,
     onChange,
@@ -62,6 +64,7 @@ const UserSearchSelect: React.FC<UserSearchSelectProps> = ({
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
                 <Button
+                    id={id}
                     variant="outline"
                     role="combobox"
                     aria-expanded={open}
