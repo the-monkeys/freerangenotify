@@ -156,7 +156,7 @@ func (s *teamService) sendInvitationEmail(email, appName string, role auth.Role,
 	smtpFromEmail := os.Getenv("FREERANGE_PROVIDERS_SMTP_FROM_EMAIL")
 	smtpFromName := os.Getenv("FREERANGE_PROVIDERS_SMTP_FROM_NAME")
 
-	if smtpHost == "" || smtpUsername == "" || smtpPassword == "" || smtpFromEmail == "" {
+	if smtpHost == "" || smtpFromEmail == "" || (smtpUsername == "") != (smtpPassword == "") {
 		return fmt.Errorf("SMTP not configured — invitation email not sent")
 	}
 
@@ -225,7 +225,10 @@ func (s *teamService) sendInvitationEmail(email, appName string, role auth.Role,
 	msg := fmt.Sprintf("From: %s <%s>\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=\"UTF-8\"\r\n\r\n%s",
 		smtpFromName, smtpFromEmail, email, subject, body)
 
-	smtpAuth := smtp.PlainAuth("", smtpUsername, smtpPassword, smtpHost)
+	var smtpAuth smtp.Auth
+	if smtpUsername != "" {
+		smtpAuth = smtp.PlainAuth("", smtpUsername, smtpPassword, smtpHost)
+	}
 	addr := fmt.Sprintf("%s:%d", smtpHost, smtpPort)
 
 	if err := smtp.SendMail(addr, smtpAuth, smtpFromEmail, []string{email}, []byte(msg)); err != nil {
