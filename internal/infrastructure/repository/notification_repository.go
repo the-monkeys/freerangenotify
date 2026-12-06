@@ -412,6 +412,10 @@ func (r *NotificationRepository) UpdateSnooze(ctx context.Context, id string, st
 	} else {
 		updateDoc["snoozed_until"] = nil
 	}
+	if status == notification.StatusSnoozed {
+		// History searches immediately after the snooze request succeeds.
+		return r.BaseRepository.updateWithRefresh(ctx, id, updateDoc, RefreshWaitFor)
+	}
 	return r.BaseRepository.Update(ctx, id, updateDoc)
 }
 

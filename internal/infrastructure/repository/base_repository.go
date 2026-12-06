@@ -121,6 +121,10 @@ func (r *BaseRepository) GetByID(ctx context.Context, id string) (map[string]int
 
 // Update updates an existing document
 func (r *BaseRepository) Update(ctx context.Context, id string, document interface{}) error {
+	return r.updateWithRefresh(ctx, id, document, r.defaultRefresh)
+}
+
+func (r *BaseRepository) updateWithRefresh(ctx context.Context, id string, document interface{}, refresh RefreshPolicy) error {
 	data, err := json.Marshal(map[string]interface{}{
 		"doc": document,
 	})
@@ -132,7 +136,7 @@ func (r *BaseRepository) Update(ctx context.Context, id string, document interfa
 		Index:      r.indexName,
 		DocumentID: id,
 		Body:       strings.NewReader(string(data)),
-		Refresh:    string(r.defaultRefresh),
+		Refresh:    string(refresh),
 	}
 
 	res, err := req.Do(ctx, r.client)
