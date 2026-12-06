@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"strings"
 	"time"
 
@@ -141,13 +142,19 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*domainfile.F
 	if strings.TrimSpace(in.Name) == "" {
 		return nil, domainfile.ErrInvalidFileName
 	}
-	mime := strings.ToLower(strings.TrimSpace(in.MIMEType))
-	if mime == "" {
+	contentType := strings.TrimSpace(in.MIMEType)
+	if contentType == "" {
 		return nil, domainfile.ErrInvalidMIMEType
 	}
-	if !s.mimeAllowed(mime) {
+	mediaType, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
 		return nil, domainfile.ErrUnsupportedMIMEType
 	}
+	_, explicitlyAllowed := s.allowed[strings.ToLower(contentType)]
+	if !explicitlyAllowed && !s.mimeAllowed(mediaType) {
+		return nil, domainfile.ErrUnsupportedMIMEType
+	}
+	storedType := mime.FormatMediaType(mediaType, params)
 	if in.DeclaredSize <= 0 {
 		return nil, domainfile.ErrInvalidSize
 	}
@@ -185,7 +192,7 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*domainfile.F
 	}
 
 	if s.cfg.VirusScanner != nil && avBuf != nil {
-		if err := s.cfg.VirusScanner.Scan(ctx, in.Name, mime, avBuf); err != nil {
+		if err := s.cfg.VirusScanner.Scan(ctx, in.Name, storedType, avBuf); err != nil {
 			// Cleanup on AV failure.
 			_ = s.store.Delete(ctx, in.AppID, fileID)
 			return nil, fmt.Errorf("file service: scan: %w", err)
@@ -203,7 +210,7 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*domainfile.F
 		AppID:     in.AppID,
 		Name:      in.Name,
 		Size:      in.DeclaredSize,
-		MIMEType:  mime,
+		MIMEType:  storedType,
 		SHA256:    hex.EncodeToString(hasher.Sum(nil)),
 		ExpiresAt: expires,
 		CreatedAt: now,
@@ -217,7 +224,7 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*domainfile.F
 	s.logger.Info("file uploaded",
 		zap.String("app_id", in.AppID),
 		zap.String("file_id", fileID),
-		zap.String("mime", mime),
+		zap.String("mime", storedType),
 		zap.Int64("size", in.DeclaredSize),
 	)
 	return obj, nil
