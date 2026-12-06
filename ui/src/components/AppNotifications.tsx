@@ -158,7 +158,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
 
     // 5. Topics
     const { data: topicsData } = useApiQuery(
-        () => topicsAPI.list(apiKey, 100, 0),
+        () => topicsAPI.list(apiKey, 100, 0, { ownedOnly: true }),
         [apiKey],
         { cacheKey: `topics-list-${apiKey}`, staleTime: 60000 }
     );

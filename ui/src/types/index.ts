@@ -915,6 +915,7 @@ export interface UpdateDigestRuleRequest {
 export interface Topic {
     id: string;
     app_id: string;
+    linked?: boolean;
     environment_id?: string;
     name: string;
     key: string;

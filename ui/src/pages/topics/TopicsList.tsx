@@ -299,9 +299,12 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                             <TableBody>
                                 {topics.map((topic) => (
                                     <TableRow key={topic.id}>
-                                        <TableCell>
+                                        <TableCell className="whitespace-normal">
                                             <div>
-                                                <span className="font-medium">{topic.name}</span>
+                                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                    <span className="min-w-0 break-words font-medium">{topic.name}</span>
+                                                    {topic.linked && <Badge variant="outline">Linked · read-only</Badge>}
+                                                </div>
                                                 {topic.description && (
                                                     <p className="text-xs text-muted-foreground truncate max-w-[200px]">
                                                         {topic.description}
@@ -313,45 +316,49 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                                             {topic.key}
                                         </TableCell>
                                         <TableCell className="hidden md:table-cell">
-                                            <Button
-                                                variant="ghost"
-                                                size="sm"
-                                                className="gap-1.5"
-                                                aria-label={`Subscribers for ${topic.name}, ${topic.subscriber_count ?? 0} total`}
-                                                onClick={() => loadSubscribers(topic)}
-                                            >
-                                                <Users className="h-3.5 w-3.5" />
-                                                {topic.subscriber_count ?? 0}
-                                            </Button>
+                                            {topic.linked ? (topic.subscriber_count ?? 0) : (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="gap-1.5"
+                                                    aria-label={`Subscribers for ${topic.name}, ${topic.subscriber_count ?? 0} total`}
+                                                    onClick={() => loadSubscribers(topic)}
+                                                >
+                                                    <Users className="h-3.5 w-3.5" />
+                                                    {topic.subscriber_count ?? 0}
+                                                </Button>
+                                            )}
                                         </TableCell>
                                         <TableCell className="hidden lg:table-cell text-xs text-muted-foreground">
                                             {timeAgo(topic.updated_at)}
                                         </TableCell>
                                         <TableCell>
-                                            <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                    <Button variant="ghost" size="sm" aria-label={`Actions for ${topic.name}`}>
-                                                        <MoreHorizontal className="h-4 w-4" />
-                                                    </Button>
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuContent align="end">
-                                                    <DropdownMenuItem onClick={() => openEdit(topic)}>
-                                                        <Pencil className="h-3.5 w-3.5 mr-2" />
-                                                        Edit
-                                                    </DropdownMenuItem>
-                                                    <DropdownMenuItem onClick={() => loadSubscribers(topic)}>
-                                                        <Users className="h-3.5 w-3.5 mr-2" />
-                                                        Subscribers
-                                                    </DropdownMenuItem>
-                                                    <DropdownMenuItem
-                                                        className="text-destructive"
-                                                        onClick={() => setDeleteTarget(topic)}
-                                                    >
-                                                        <Trash2 className="h-3.5 w-3.5 mr-2" />
-                                                        Delete
-                                                    </DropdownMenuItem>
-                                                </DropdownMenuContent>
-                                            </DropdownMenu>
+                                            {!topic.linked && (
+                                                <DropdownMenu>
+                                                    <DropdownMenuTrigger asChild>
+                                                        <Button variant="ghost" size="sm" aria-label={`Actions for ${topic.name}`}>
+                                                            <MoreHorizontal className="h-4 w-4" />
+                                                        </Button>
+                                                    </DropdownMenuTrigger>
+                                                    <DropdownMenuContent align="end">
+                                                        <DropdownMenuItem onClick={() => openEdit(topic)}>
+                                                            <Pencil className="h-3.5 w-3.5 mr-2" />
+                                                            Edit
+                                                        </DropdownMenuItem>
+                                                        <DropdownMenuItem onClick={() => loadSubscribers(topic)}>
+                                                            <Users className="h-3.5 w-3.5 mr-2" />
+                                                            Subscribers
+                                                        </DropdownMenuItem>
+                                                        <DropdownMenuItem
+                                                            className="text-destructive"
+                                                            onClick={() => setDeleteTarget(topic)}
+                                                        >
+                                                            <Trash2 className="h-3.5 w-3.5 mr-2" />
+                                                            Delete
+                                                        </DropdownMenuItem>
+                                                    </DropdownMenuContent>
+                                                </DropdownMenu>
+                                            )}
                                         </TableCell>
                                     </TableRow>
                                 ))}

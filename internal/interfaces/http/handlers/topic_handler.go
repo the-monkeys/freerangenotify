@@ -22,6 +22,11 @@ type TopicHandler struct {
 	userRepo  user.Repository
 }
 
+type topicListItem struct {
+	*topic.Topic
+	Linked bool `json:"linked,omitempty"`
+}
+
 func (h *TopicHandler) SetLinkRepo(repo resourcelink.Repository) { h.linkRepo = repo }
 func (h *TopicHandler) SetTopicRepo(repo topic.Repository)       { h.topicRepo = repo }
 func (h *TopicHandler) SetUserRepo(repo user.Repository)         { h.userRepo = repo }
@@ -86,6 +91,7 @@ func (h *TopicHandler) Create(c *fiber.Ctx) error {
 // @Produce json
 // @Param limit query int false "Limit results" default(50)
 // @Param offset query int false "Offset for pagination" default(0)
+// @Param owned_only query bool false "Exclude linked topics"
 // @Success 200 {object} map[string]interface{}
 // @Failure 401 {object} map[string]interface{}
 // @Failure 500 {object} map[string]interface{}
@@ -104,7 +110,7 @@ func (h *TopicHandler) List(c *fiber.Ctx) error {
 
 	// Include linked topics from other apps in a single query.
 	var linkedIDs []string
-	if h.linkRepo != nil {
+	if h.linkRepo != nil && c.Query("owned_only") != "true" {
 		linkedIDs, _ = h.linkRepo.GetAllLinkedResourceIDs(c.Context(), appID, resourcelink.TypeTopic)
 	}
 
@@ -114,10 +120,14 @@ func (h *TopicHandler) List(c *fiber.Ctx) error {
 			"error": err.Error(),
 		})
 	}
+	items := make([]topicListItem, 0, len(topics))
+	for _, t := range topics {
+		items = append(items, topicListItem{Topic: t, Linked: t.AppID != appID})
+	}
 
 	return c.JSON(fiber.Map{
 		"success": true,
-		"data":    topics,
+		"data":    items,
 		"total":   total,
 	})
 }

@@ -83,7 +83,7 @@ func (r *TopicRepository) List(ctx context.Context, appID, environmentID string,
 			"bool": map[string]interface{}{
 				"should": []map[string]interface{}{
 					{"term": map[string]interface{}{"app_id": appID}},
-					{"terms": map[string]interface{}{"topic_id": linkedIDs}},
+					{"ids": map[string]interface{}{"values": linkedIDs}},
 				},
 				"minimum_should_match": 1,
 			},

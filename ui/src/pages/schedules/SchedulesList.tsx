@@ -80,7 +80,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
     const workflows: Workflow[] = workflowsData?.workflows ?? [];
 
     const { data: topicsData } = useApiQuery(
-        () => topicsAPI.list(apiKey!, 100, 0),
+        () => topicsAPI.list(apiKey!, 100, 0, { ownedOnly: true }),
         [apiKey],
         { enabled: !!apiKey }
     );

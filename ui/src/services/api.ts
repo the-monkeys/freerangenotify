@@ -950,9 +950,10 @@ export const topicsAPI = {
     return data.data;
   },
 
-  list: async (apiKey: string, limit = 20, offset = 0) => {
-    const { data } = await api.get<ApiResponse<Topic[]> & { total: number }>(`/topics/?limit=${limit}&offset=${offset}`, {
-      headers: getAuthHeaders(apiKey)
+  list: async (apiKey: string, limit = 20, offset = 0, options?: { ownedOnly?: boolean }) => {
+    const { data } = await api.get<ApiResponse<Topic[]> & { total: number }>('/topics/', {
+      headers: getAuthHeaders(apiKey),
+      params: { limit, offset, owned_only: options?.ownedOnly ? true : undefined }
     });
     return { topics: data.data, total: data.total };
   },

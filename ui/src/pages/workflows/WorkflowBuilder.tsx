@@ -455,7 +455,7 @@ const WorkflowBuilder: React.FC = () => {
                                 value={testTopicId}
                                 onChange={setTestTopicId}
                                 fetcher={async () => {
-                                    const res = await topicsAPI.list(apiKey!, 100, 0);
+                                    const res = await topicsAPI.list(apiKey!, 100, 0, { ownedOnly: true });
                                     return res.topics || [];
                                 }}
                                 labelKey="name"
