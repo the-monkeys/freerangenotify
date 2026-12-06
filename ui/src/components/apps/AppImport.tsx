@@ -288,15 +288,16 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                                             </summary>
                                             <div className="mt-2 max-h-48 overflow-y-auto space-y-1">
                                                 {srcLinks.map(link => (
-                                                    <div key={link.link_id} className="flex items-center justify-between py-1 px-2 rounded hover:bg-muted/50">
-                                                        <div className="flex items-center gap-2 text-xs">
+                                                    <div key={link.link_id} className="flex flex-wrap items-center justify-between gap-x-2 rounded px-2 py-1 hover:bg-muted/50">
+                                                        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
                                                             <Badge variant="outline" className="text-[10px]">{link.resource_type}</Badge>
                                                             <span className="font-mono text-muted-foreground">{link.resource_id.slice(0, 12)}...</span>
                                                         </div>
                                                         <Button
                                                             variant="ghost"
-                                                            size="sm"
-                                                            className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+                                                            size="icon"
+                                                            className="h-11 w-11 shrink-0 p-0 text-muted-foreground hover:text-destructive"
+                                                            aria-label={`Remove ${link.resource_type.replace(/_/g, ' ')} link for ${link.resource_id.slice(0, 12)}`}
                                                             onClick={() => handleUnlink(link.link_id)}
                                                         >
                                                             <Unlink className="h-3 w-3" />
