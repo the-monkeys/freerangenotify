@@ -274,6 +274,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId }) => {
                         <Button
                             variant="ghost"
                             size="sm"
+                            className="max-lg:min-h-11"
                             onClick={handleDownloadCSVTemplate}
                             title="Download CSV template"
                         >
@@ -290,6 +291,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId }) => {
                         <Button
                             variant="outline"
                             size="sm"
+                            className="max-lg:min-h-11"
                             onClick={() => fileInputRef.current?.click()}
                             disabled={uploadingCSV || savingUser}
                         >
@@ -298,6 +300,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId }) => {
                         </Button>
                         <Button
                             size="sm"
+                            className="max-lg:min-h-11"
                             disabled={savingUser}
                             onClick={() => {
                                 setShowAddForm(!showAddForm);
@@ -552,7 +555,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId }) => {
                             </div>
                         </div>
                         <div className="flex justify-end mt-6">
-                            <Button type="submit">{savingUser ? 'Saving...' : editingUser ? 'Update User' : 'Create User'}</Button>
+                            <Button type="submit" className="max-lg:min-h-11">{savingUser ? 'Saving...' : editingUser ? 'Update User' : 'Create User'}</Button>
                         </div>
                         </fieldset>
                     </form>

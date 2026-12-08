@@ -590,11 +590,12 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                         <Badge variant="outline" className="rounded-sm py-1.5 px-2">
                             {totalCount} {filterActive ? (totalCount === 1 ? 'Result' : 'Results') : 'Total'}
                         </Badge>
-                        <Button variant="outline" size="sm" onClick={() => navigate(`/apps/${appId}?tab=browse-library${environmentId === 'default' ? '' : `&environment=${encodeURIComponent(environmentId)}`}`)}>
+                        <Button variant="outline" size="sm" className="max-lg:min-h-11" onClick={() => navigate(`/apps/${appId}?tab=browse-library${environmentId === 'default' ? '' : `&environment=${encodeURIComponent(environmentId)}`}`)}>
                             Browse Library
                         </Button>
                         <Button
                             size="sm"
+                            className="max-lg:min-h-11"
                             disabled={savingTemplate}
                             onClick={() => {
                                 if (showAddForm) {
@@ -797,7 +798,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                             </p>
                         </div>
                         <div className="flex justify-end mt-6">
-                            <Button type="submit" size="sm" disabled={savingTemplate}>{savingTemplate ? 'Saving template...' : editingTemplate ? 'Update Template' : 'Create Template'}</Button>
+                            <Button type="submit" size="sm" className="max-lg:min-h-11" disabled={savingTemplate}>{savingTemplate ? 'Saving template...' : editingTemplate ? 'Update Template' : 'Create Template'}</Button>
                         </div>
                         </fieldset>
                     </form>

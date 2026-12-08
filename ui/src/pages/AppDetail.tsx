@@ -286,7 +286,7 @@ const AppDetailContent: React.FC = () => {
                                     <code className="rounded-md border border-border/80 bg-background/80 px-2 py-0.5 font-mono text-[11px] font-semibold sm:text-xs break-all">
                                         {app.app_id}
                                     </code>
-                                    <Button variant="outline" size="sm" aria-label="Copy application ID" title="Copy application ID" onClick={() => {
+                                    <Button variant="outline" size="sm" className="max-lg:min-h-11 max-lg:min-w-11" aria-label="Copy application ID" title="Copy application ID" onClick={() => {
                                         navigator.clipboard.writeText(app.app_id);
                                         setCopied(true);
                                         setTimeout(() => setCopied(false), 2000);
@@ -301,6 +301,7 @@ const AppDetailContent: React.FC = () => {
                                         <Label htmlFor="appName">Application Name</Label>
                                         <Input
                                             id="appName"
+                                            className="max-lg:min-h-11"
                                             type="text"
                                             value={appName}
                                             disabled={overviewSaving}
@@ -321,7 +322,7 @@ const AppDetailContent: React.FC = () => {
 
                                     <div className="flex items-center justify-end gap-3">
                                         {overviewDirty && <p role="status" className="text-xs text-muted-foreground">Unsaved changes</p>}
-                                        <Button type="submit" disabled={overviewSaving} className='w-24'>{overviewSaving ? 'Saving...' : 'Save'}</Button>
+                                        <Button type="submit" disabled={overviewSaving} className="w-24 max-lg:min-h-11">{overviewSaving ? 'Saving...' : 'Save'}</Button>
                                     </div>
                                 </form>
                             </CardContent>
