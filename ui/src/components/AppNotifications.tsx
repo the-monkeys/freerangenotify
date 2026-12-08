@@ -45,6 +45,7 @@ import { NotificationSnoozeActions } from './notifications/NotificationSnoozeAct
 
 interface AppNotificationsProps {
     apiKey: string;
+    canWrite?: boolean;
     webhooks?: Record<string, string>;
     appId?: string;
     providersLoading?: boolean;
@@ -107,7 +108,7 @@ const SEND_FORM_INFO_CLASS = 'text-sm text-muted-foreground';
 const SEND_FORM_SECTION_CLASS = 'rounded-lg border border-border bg-background';
 type PreviewSource = 'quick' | 'advanced' | 'broadcast';
 
-const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webhooks, providersLoading, providersError, onUnreadCount, ownerPhoneVerified, ownerUserId, onOwnerPhoneVerified }) => {
+const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = true, appId, webhooks, providersLoading, providersError, onUnreadCount, ownerPhoneVerified, ownerUserId, onOwnerPhoneVerified }) => {
     const [page, setPage] = useState(1);
     const [pageSize] = useState(20);
     const [filters, setFilters] = useState<{ status?: string; channel?: string; from?: string; to?: string }>({});
@@ -1519,7 +1520,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
             <CardHeader>
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
                     <CardTitle>Notifications</CardTitle>
-                    <div className="flex items-center gap-2 flex-wrap">
+                    {canWrite && <div className="flex items-center gap-2 flex-wrap">
                         <Button variant="outline" size="sm" className="min-h-11" onClick={handleMarkPageRead} disabled={bulkActing || !notifications.some(item => item.user_id && (item.status === 'sent' || item.status === 'delivered'))} title="Mark unread sent or delivered notifications on this page as read">
                             <CheckSquare className="h-3.5 w-3.5 mr-1.5" />Mark page read
                         </Button>
@@ -1534,11 +1535,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                         >
                             {showSendForm ? 'Hide Send Form' : 'Create Notification'}
                         </Button>
-                    </div>
+                    </div>}
                 </div>
             </CardHeader>
             <CardContent>
-                {showSendForm && (
+                {canWrite && showSendForm && (
                     <Tabs defaultValue="quick" className="mb-8">
                         <TabsList >
                             <TabsTrigger value="quick">Quick Send</TabsTrigger>
@@ -3131,8 +3132,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                         </div>
                     ) : (
                         <>
-                            {/* Bulk Actions Bar — always visible */}
-                            <div className="flex flex-wrap items-center gap-2 px-3 py-2 mb-2 bg-muted/60 border border-border rounded-lg">
+                            {canWrite && <div className="flex flex-wrap items-center gap-2 px-3 py-2 mb-2 bg-muted/60 border border-border rounded-lg">
                                 <span className="w-full text-sm font-medium text-foreground sm:w-auto sm:mr-2">
                                     {selectedIds.size > 0 ? `${selectedIds.size} selected` : 'Select rows to enable bulk actions'}
                                 </span>
@@ -3154,19 +3154,19 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                         Clear
                                     </Button>
                                 )}
-                            </div>
+                            </div>}
 
                             <div className="overflow-x-auto">
                                 <Table>
                                     <TableHeader>
                                         <TableRow>
-                                            <TableHead className="w-10">
+                                            {canWrite && <TableHead className="w-10">
                                                 <Checkbox
                                                     aria-label="Select all notifications on this page"
                                                     checked={notifications.length > 0 && selectedIds.size === notifications.length}
                                                     onCheckedChange={toggleSelectAll}
                                                 />
-                                            </TableHead>
+                                            </TableHead>}
                                             <TableHead className="hidden md:table-cell">ID</TableHead>
                                             <TableHead className="hidden lg:table-cell">User</TableHead>
                                             <TableHead>Title</TableHead>
@@ -3174,7 +3174,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                             <TableHead>Status</TableHead>
                                             <TableHead className="hidden md:table-cell">Scheduled At</TableHead>
                                             <TableHead className="hidden md:table-cell">Sent At</TableHead>
-                                            <TableHead className="w-10" />
+                                            {canWrite && <TableHead className="w-10" />}
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
@@ -3184,13 +3184,13 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                                 className="cursor-pointer hover:bg-muted/50"
                                                 onClick={() => setDetailNotif(n)}
                                             >
-                                                <TableCell onClick={e => e.stopPropagation()}>
+                                                {canWrite && <TableCell onClick={e => e.stopPropagation()}>
                                                     <Checkbox
                                                         aria-label={`Select notification ${n.content?.title || 'Untitled'} (${n.notification_id})`}
                                                         checked={selectedIds.has(n.notification_id)}
                                                         onCheckedChange={() => toggleSelect(n.notification_id)}
                                                     />
-                                                </TableCell>
+                                                </TableCell>}
                                                 <TableCell className="hidden md:table-cell text-xs text-muted-foreground font-mono">{n.notification_id?.substring(0, 8)}...</TableCell>
                                                 <TableCell className="hidden lg:table-cell text-foreground">
                                                     {n.user_id ?
@@ -3229,7 +3229,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                                 <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
                                                     {n.sent_at ? new Date(n.sent_at).toLocaleString() : '-'}
                                                 </TableCell>
-                                                <TableCell onClick={e => e.stopPropagation()} className="space-x-1">
+                                                {canWrite && <TableCell onClick={e => e.stopPropagation()} className="space-x-1">
                                                     {(n.status === 'pending' || n.status === 'queued') && (
                                                         <Button
                                                             variant="ghost"
@@ -3244,7 +3244,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                                     <NotificationSnoozeActions status={n.status} compact
                                                         onSnooze={hours => handleSnooze(n.notification_id, hours)}
                                                         onUnsnooze={() => handleUnsnooze(n.notification_id)} />
-                                                </TableCell>
+                                                </TableCell>}
                                             </TableRow>
                                         ))}
                                     </TableBody>
@@ -3373,7 +3373,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                     </pre>
                                 </div>
                             )}
-                            <div className="flex items-center gap-2 pt-2 border-t border-border flex-wrap">
+                            {canWrite && <div className="flex items-center gap-2 pt-2 border-t border-border flex-wrap">
                                 {(detailNotif.status === 'pending' || detailNotif.status === 'queued') && (
                                     <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700"
                                         onClick={() => handleCancel(detailNotif.notification_id)}
@@ -3398,7 +3398,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                                 >
                                     <Archive className="h-3.5 w-3.5 mr-1.5" />Archive
                                 </Button>
-                            </div>
+                            </div>}
                         </div>
                     )}
                 </SlidePanel>
@@ -3420,7 +3420,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                 />
 
                 {/* Batch Send Dialog */}
-                <Dialog open={showBatchSend} onOpenChange={handleBatchOpenChange}>
+                <Dialog open={canWrite && showBatchSend} onOpenChange={handleBatchOpenChange}>
                     <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col"
                         onOpenAutoFocus={handleBatchOpenAutoFocus} onCloseAutoFocus={handleBatchCloseAutoFocus}>
                         <DialogHeader>

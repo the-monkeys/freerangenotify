@@ -45,6 +45,9 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
     const [searchParams, setSearchParams] = useSearchParams();
     const { setAppId: setNavAppId, setAppName: setNavAppName, setUnreadCount: setNavUnreadCount } = useAppNav();
     const [app, setApp] = useState<Application | null>(null);
+    const canManageApp = app?.role === 'owner' || app?.role === 'admin'
+        || (!app?.role && !!currentUserId && app?.admin_user_id === currentUserId);
+    const canWriteMessaging = canManageApp || app?.role === 'editor';
     const [loading, setLoading] = useState(true);
     const alive = useRef(true);
     useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -203,7 +206,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
 
     const handleUpdateOverview = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!id || overviewSaveInFlight.current) return;
+        if (!id || !canManageApp || overviewSaveInFlight.current) return;
         overviewSaveInFlight.current = true;
         setOverviewSaving(true);
         try {
@@ -271,8 +274,6 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
 
     if (loading || (app && app.app_id !== id)) return <div className="flex justify-center items-center min-h-screen"><Spinner /></div>;
     if (!app) return <div className="flex justify-center items-center min-h-screen">Application not found</div>;
-    const canManageProviders = app.role === 'owner' || app.role === 'admin'
-        || (!app.role && !!currentUserId && app.admin_user_id === currentUserId);
 
     return (
         <div className="mx-auto max-w-7xl">
@@ -307,6 +308,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                             type="text"
                                             value={appName}
                                             disabled={overviewSaving}
+                                            readOnly={!canManageApp}
                                             onChange={(e) => setAppName(e.target.value)}
                                             required
                                         />
@@ -318,14 +320,15 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                             className="min-h-25"
                                             value={description}
                                             disabled={overviewSaving}
+                                            readOnly={!canManageApp}
                                             onChange={(e) => setDescription(e.target.value)}
                                         />
                                     </div>
 
-                                    <div className="flex items-center justify-end gap-3">
+                                    {canManageApp && <div className="flex items-center justify-end gap-3">
                                         {overviewDirty && <p role="status" className="text-xs text-muted-foreground">Unsaved changes</p>}
                                         <Button type="submit" disabled={overviewSaving} className="w-24 max-lg:min-h-11">{overviewSaving ? 'Saving...' : 'Save'}</Button>
-                                    </div>
+                                    </div>}
                                 </form>
                             </CardContent>
                         </Card>
@@ -336,20 +339,20 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                 )}
 
                 {app && activeTab === 'users' && (
-                    <AppUsers key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} />
+                    <AppUsers key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} canWrite={canWriteMessaging} />
                 )}
                 {app && activeTab === 'templates' && (
-                    <AppTemplates key={messagingScope} appId={app.app_id} apiKey={messagingApiKey} environmentId={messagingEnvironment} webhooks={webhooks} />
+                    <AppTemplates key={messagingScope} appId={app.app_id} apiKey={messagingApiKey} environmentId={messagingEnvironment} webhooks={webhooks} canWrite={canWriteMessaging} />
                 )}
                 {app && activeTab === 'browse-library' && (
                     <TemplateLibrary key={messagingScope} />
                 )}
                 {app && activeTab === 'notifications' && (
-                    <AppNotifications key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} providersLoading={providersLoading} providersError={providersError} webhooks={webhooks} onUnreadCount={handleUnreadCount} ownerPhoneVerified={app.owner_phone_verified} ownerUserId={app.admin_user_id} onOwnerPhoneVerified={refreshOwnerPhoneStatus} />
+                    <AppNotifications key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} providersLoading={providersLoading} providersError={providersError} webhooks={webhooks} onUnreadCount={handleUnreadCount} ownerPhoneVerified={app.owner_phone_verified} ownerUserId={app.admin_user_id} onOwnerPhoneVerified={refreshOwnerPhoneStatus} canWrite={canWriteMessaging} />
                 )}
 
                 {activeTab === 'files' && (
-                    <AppFiles key={messagingScope} apiKey={messagingApiKey} />
+                    <AppFiles key={messagingScope} apiKey={messagingApiKey} canWrite={canWriteMessaging} />
                 )}
 
                 {app && activeTab === 'whatsapp' && (
@@ -1039,7 +1042,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
 
                 {/* Providers Tab */}
                 {activeTab === 'providers' && app && (
-                    <AppProviders appId={app.app_id} canManage={canManageProviders} />
+                    <AppProviders appId={app.app_id} canManage={canManageApp} />
                 )}
 
                 {/* Import Tab */}

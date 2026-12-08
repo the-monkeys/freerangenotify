@@ -30,11 +30,12 @@ import { ChevronDown, ChevronsUpDown, Copy, Eye, FlaskConical, GitCompareArrows,
 interface AppTemplatesProps {
     appId: string;
     apiKey: string;
+    canWrite?: boolean;
     environmentId?: string;
     webhooks?: Record<string, string>;
 }
 
-const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentId = 'default', webhooks }) => {
+const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, canWrite = true, environmentId = 'default', webhooks }) => {
     const navigate = useNavigate();
     const [showAddForm, setShowAddForm] = useState(false);
     const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
@@ -593,7 +594,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                         <Button variant="outline" size="sm" className="max-lg:min-h-11" onClick={() => navigate(`/apps/${appId}?tab=browse-library${environmentId === 'default' ? '' : `&environment=${encodeURIComponent(environmentId)}`}`)}>
                             Browse Library
                         </Button>
-                        <Button
+                        {canWrite && <Button
                             size="sm"
                             className="max-lg:min-h-11"
                             disabled={savingTemplate}
@@ -608,7 +609,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                             }}
                         >
                             {showAddForm ? 'Cancel' : 'Create Template'}
-                        </Button>
+                        </Button>}
                     </div>
                 </div>
             </CardHeader>
@@ -634,7 +635,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                     {(search || channel !== 'all') && <Button variant="outline" className="col-span-2 min-h-11" onClick={() => { setSearch(''); setChannel('all'); setPage(1); }}>Clear filters</Button>}
                 </div>
 
-                {showAddForm && (
+                {canWrite && showAddForm && (
                     <form onSubmit={handleCreateTemplate} className="rounded-xl border border-border bg-background p-4 sm:p-5 space-y-4">
                         <fieldset disabled={savingTemplate} className="min-w-0 space-y-4">
                         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
@@ -847,8 +848,8 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                                                 </div>}
                                             </div>
                                             <div className="flex shrink-0 flex-wrap items-center gap-2 sm:max-w-[55%] sm:justify-end">
-                                                <Button variant="outline" size="sm" className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => openPreviewDialog(tmpl)}><Eye className="size-3.5" />Preview</Button>
-                                                {!isLinked && <Button variant="outline" size="sm" disabled={savingTemplate} className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => handleEditTemplate(tmpl)}><Pencil className="size-3.5" />Edit</Button>}
+                                                {canWrite && <Button variant="outline" size="sm" className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => openPreviewDialog(tmpl)}><Eye className="size-3.5" />Preview</Button>}
+                                                {canWrite && !isLinked && <Button variant="outline" size="sm" disabled={savingTemplate} className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => handleEditTemplate(tmpl)}><Pencil className="size-3.5" />Edit</Button>}
                                                 <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" aria-expanded={!!expandedTemplates[tmpl.id]} aria-controls={`template-details-${tmpl.id}`}
                                                     onClick={() => setExpandedTemplates(previous => ({ ...previous, [tmpl.id]: !previous[tmpl.id] }))}>
                                                     <ChevronDown className={`size-3.5 ${expandedTemplates[tmpl.id] ? 'rotate-180' : ''}`} />{expandedTemplates[tmpl.id] ? 'Hide details' : 'Details'}
@@ -944,6 +945,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                                                 <GitCompareArrows className="h-3.5 w-3.5" />
                                                 Compare
                                             </Button>
+                                            {canWrite && <>
                                             <Button
                                                 onClick={() => setTestTemplate(tmpl)}
                                                 variant="outline"
@@ -982,6 +984,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                                                 <Trash2 className="h-3.5 w-3.5" />
                                                 Delete
                                             </Button>
+                                            </>}
                                         </div>}
                                         </div>}
                                     </div>
@@ -998,17 +1001,17 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                     onPageChange={setPage}
                 /></div>}
 
-                <details className="text-xs text-muted-foreground">
+                {canWrite && <details className="text-xs text-muted-foreground">
                     <summary className="w-fit cursor-pointer py-1 text-sm">About template actions</summary>
                     <p className="max-w-3xl py-2 leading-relaxed">
                         Preview renders with sample data, Compare checks version diffs, Test sends sample delivery,
                         Controls updates safe business fields, Save Version snapshots current content,
                         Edit updates source, and Delete permanently removes a template.
                     </p>
-                </details>
+                </details>}
 
                 <EditablePreviewPanel
-                    slidePreview={slidePreview}
+                    slidePreview={canWrite ? slidePreview : null}
                     templates={templates}
                     activePreviews={activePreviews}
                     savingDefaults={savingDefaults}
@@ -1033,7 +1036,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                 )}
 
                 {/* Template Test Panel */}
-                {testTemplate && (
+                {canWrite && testTemplate && (
                     <TemplateTestPanel
                         apiKey={apiKey}
                         template={testTemplate}
@@ -1126,14 +1129,14 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, environmentI
                                                             </div>
                                                         </DialogContent>
                                                     </Dialog>
-                                                    <Button
+                                                    {canWrite && <Button
                                                         variant="outline"
                                                         size="sm"
                                                         className="text-xs"
                                                         onClick={() => handleRestoreVersion(v)}
                                                     >
                                                         Restore
-                                                    </Button>
+                                                    </Button>}
                                                 </div>
                                             </TableCell>
                                         </TableRow>

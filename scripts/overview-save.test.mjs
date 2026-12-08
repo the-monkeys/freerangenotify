@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadUIHandler } from './ui-render-helper.mjs';
 
-function exercise(update) {
+function exercise(update, canManageApp = true) {
   const states = [];
-  const save = loadUIHandler('pages/AppDetail.tsx','handleUpdateOverview', {id:'owned-app', appName:'Saved name', description:'', webhookUrl:'https://example.com/hook', applicationsAPI:{update},
+  const save = loadUIHandler('pages/AppDetail.tsx','handleUpdateOverview', {id:'owned-app', canManageApp, appName:'Saved name', description:'', webhookUrl:'https://example.com/hook', applicationsAPI:{update},
     overviewSaveInFlight:{current:false}, setOverviewSaving:value=>states.push(value), alive:{current:true},
     setApp(){},setSettings(){},setStaticHeadersText(){},setEventMappingText(){},setNavAppName(){},
     localStorage:{setItem(){}},window:{dispatchEvent(){}},CustomEvent:class{},toast:{success(){},error(){}},console:{error(){}},
@@ -12,6 +12,14 @@ function exercise(update) {
   return {save:()=>save({preventDefault(){}}),states};
 }
 const result = {app_id:'owned-app',app_name:'Saved name',settings:{}};
+
+test('read-only Overview does not submit a save',async()=>{
+  let requests=0;
+  const action=exercise(async()=>{requests++;return result;},false);
+  await action.save();
+  assert.equal(requests,0);
+  assert.deepEqual(action.states,[]);
+});
 
 test('Overview ignores concurrent saves and releases the form after completion', async()=>{
   let release; const pending=new Promise(resolve=>release=resolve); const requests=[];

@@ -18,6 +18,14 @@ test('Provider management follows explicit app roles and supports legacy owner m
   assert.equal(props.find(p=>p.appId==='owned-app'&&Object.hasOwn(p,'canManage'))?.canManage,canManage);
  }
 });
+test('messaging tabs receive the existing editor and viewer access rules',()=>{
+ for(const tab of ['users','templates','notifications','files']){
+  for(const [role,canWrite] of [['viewer',false],['editor',true]]){
+   const {props}=renderAppTab(tab,role,'member');
+   assert.equal(props.find(p=>p.apiKey==='dashboard:owned-app'&&Object.hasOwn(p,'canWrite'))?.canWrite,canWrite);
+  }
+ }
+});
 test('Providers uses the same scoped query as Notifications',()=>{
  const calls=[],hooks={...React,useState:initial=>[initial,()=>{}],useMemo:fn=>fn(),useCallback:fn=>fn()};
  const Component=loadUI('components/apps/AppProviders.tsx',{react:hooks,'../../services/api':{},'../../hooks/use-api-query':{useApiQuery:()=>({data:[],loading:false,refetch(){}})},'../../hooks/use-app-providers':{useAppProviders:id=>{calls.push(id);return{providers:[],loading:false,error:null,refetch(){}}}}}).default;

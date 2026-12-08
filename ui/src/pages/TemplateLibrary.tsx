@@ -169,7 +169,7 @@ interface TemplateLibraryCardProps {
     category: string;
     cloning: string | null;
     onOpenFullscreen: (template: Template) => void;
-    onImport: (name: string) => void;
+    onImport?: (name: string) => void;
 }
 
 function TemplateLibraryCard({ template, category, cloning, onOpenFullscreen, onImport }: TemplateLibraryCardProps) {
@@ -187,9 +187,9 @@ function TemplateLibraryCard({ template, category, cloning, onOpenFullscreen, on
         </div>
         <div className="flex shrink-0 gap-2">
             <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => onOpenFullscreen(template)}>Preview</Button>
-            <Button size="sm" className="min-h-11 sm:min-h-8" disabled={cloning !== null} onClick={() => onImport(template.name)}>
+            {onImport && <Button size="sm" className="min-h-11 sm:min-h-8" disabled={cloning !== null} onClick={() => onImport(template.name)}>
                 {cloning === template.name ? <><Loader2 className="size-4 animate-spin" />Importing…</> : 'Import'}
-            </Button>
+            </Button>}
         </div>
     </article>;
 }
@@ -212,6 +212,7 @@ export default function TemplateLibrary() {
     const templatesHref = `/apps/${appId}?tab=templates${environmentId === 'default' ? '' : `&environment=${encodeURIComponent(environmentId)}`}`;
     const { setAppId: setNavAppId, setAppName: setNavAppName } = useAppNav();
     const [apiKey, setApiKey] = useState('');
+    const [canWrite, setCanWrite] = useState(false);
     const [templates, setTemplates] = useState<Template[]>([]);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
@@ -269,7 +270,7 @@ export default function TemplateLibrary() {
     };
 
     const renderTemplatePreview = async (t: Template) => {
-        if (!apiKey) return;
+        if (!apiKey || !canWrite) return;
         const key = getTemplatePreviewKey(t);
 
         if (previewRenderedRef.current.has(key) || previewRequestInFlightRef.current.has(key)) return;
@@ -305,11 +306,13 @@ export default function TemplateLibrary() {
         let cancelled = false;
         setLoading(true);
         setLoadError(false);
+        setCanWrite(false);
         setTemplates([]);
         (async () => {
             try {
                 const app = await applicationsAPI.get(appId);
                 if (cancelled) return;
+                setCanWrite(app.role !== 'viewer');
                 setNavAppId(appId);
                 setNavAppName(app.app_name);
                 localStorage.setItem('last_app_name', app.app_name);
@@ -335,7 +338,7 @@ export default function TemplateLibrary() {
     };
 
     const handleImport = async (name: string) => {
-        if (!apiKey || importInFlight.current) return;
+        if (!apiKey || !canWrite || importInFlight.current) return;
         importInFlight.current = true;
         setCloning(name);
         try {
@@ -411,7 +414,7 @@ export default function TemplateLibrary() {
             <Card>
                 <CardHeader>
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div><CardTitle>Template Library</CardTitle><p className="mt-1 text-sm text-muted-foreground">Choose a template to preview or import.</p></div>
+                        <div><CardTitle>Template Library</CardTitle><p className="mt-1 text-sm text-muted-foreground">{canWrite ? 'Choose a template to preview or import.' : 'Choose a template to preview.'}</p></div>
                         <Button variant="outline" size="sm" onClick={() => navigate(templatesHref)}><ArrowLeft className="size-4" />Back to Templates</Button>
                     </div>
                 </CardHeader>
@@ -431,7 +434,7 @@ export default function TemplateLibrary() {
                         : loadError ? <div role="alert" className="flex flex-wrap items-center gap-3 py-6">Could not load the template library.<Button variant="outline" size="sm" onClick={() => setLoadAttempt(value => value + 1)}>Retry</Button></div>
                         : <section aria-label="Library templates">
                             <p className="text-xs text-muted-foreground" aria-live="polite">{filteredTemplates.length} {filteredTemplates.length === 1 ? 'template' : 'templates'}</p>
-                            {filteredTemplates.length === 0 ? <p className="py-8 text-sm text-muted-foreground">No templates match your search and channel.</p> : filteredTemplates.map(t => <TemplateLibraryCard key={t.name} template={t} category={getCategory(t)} cloning={cloning} onOpenFullscreen={openPreview} onImport={handleImport} />)}
+                            {filteredTemplates.length === 0 ? <p className="py-8 text-sm text-muted-foreground">No templates match your search and channel.</p> : filteredTemplates.map(t => <TemplateLibraryCard key={t.name} template={t} category={getCategory(t)} cloning={cloning} onOpenFullscreen={openPreview} onImport={canWrite ? handleImport : undefined} />)}
                         </section>}
                 </CardContent>
             </Card>

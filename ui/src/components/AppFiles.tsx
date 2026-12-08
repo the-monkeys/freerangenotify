@@ -14,6 +14,7 @@ import ConfirmDeleteDialog from './ConfirmDeleteDialog';
 
 interface AppFilesProps {
     apiKey: string;
+    canWrite?: boolean;
 }
 
 const PAGE_SIZE = 20;
@@ -33,7 +34,7 @@ function formatDate(iso?: string): string {
     return d.toLocaleString();
 }
 
-const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
+const AppFiles: React.FC<AppFilesProps> = ({ apiKey, canWrite = true }) => {
     const [files, setFiles] = useState<FileObject[]>([]);
     const [total, setTotal] = useState(0);
     const [loading, setLoading] = useState(false);
@@ -153,6 +154,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                         <RefreshCw className={`h-3.5 w-3.5 mr-1 ${loading ? 'animate-spin' : ''}`} />
                         Refresh
                     </Button>
+                    {canWrite && <>
                     <input
                         ref={fileInputRef}
                         type="file"
@@ -176,6 +178,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                             <><Upload className="h-3.5 w-3.5 mr-1" />Upload file</>
                         )}
                     </Button>
+                    </>}
                 </div>
             </CardHeader>
             <CardContent>
@@ -220,7 +223,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                                         {total > 0 ? (
                                             search.trim() ? 'No files match your filter on this page.' : 'No files on this page.'
                                         ) : (
-                                            <>No files uploaded yet. Click <strong>Upload file</strong> to add one.</>
+                                            canWrite ? <>No files uploaded yet. Click <strong>Upload file</strong> to add one.</> : 'No files uploaded yet.'
                                         )}
                                     </TableCell>
                                 </TableRow>
@@ -263,7 +266,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                                             >
                                                 <Download className="h-3.5 w-3.5" />
                                             </Button>
-                                            <Button
+                                            {canWrite && <Button
                                                 type="button"
                                                 size="sm"
                                                 variant="ghost"
@@ -273,7 +276,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                                                 onClick={() => setPendingDelete(f)}
                                             >
                                                 <Trash2 className="h-3.5 w-3.5 text-red-500" />
-                                            </Button>
+                                            </Button>}
                                         </div>
                                     </TableCell>
                                 </TableRow>
@@ -295,7 +298,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
             </CardContent>
 
             <ConfirmDeleteDialog
-                open={!!pendingDelete}
+                open={canWrite && !!pendingDelete}
                 onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
                 title="Delete file?"
                 description={

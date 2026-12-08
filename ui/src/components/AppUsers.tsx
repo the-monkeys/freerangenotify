@@ -50,9 +50,10 @@ const LANGUAGES = [
 interface AppUsersProps {
     apiKey: string;
     appId: string;
+    canWrite?: boolean;
 }
 
-const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId }) => {
+const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) => {
     const [showAddForm, setShowAddForm] = useState(false);
     const [editingUser, setEditingUser] = useState<string | null>(null);
     const [page, setPage] = useState(1);
@@ -281,6 +282,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId }) => {
                             <Download className="h-4 w-4 mr-1" />
                             CSV Template
                         </Button>
+                        {canWrite && <>
                         <input
                             type="file"
                             accept=".csv"
@@ -327,6 +329,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId }) => {
                         >
                             {showAddForm ? 'Cancel' : 'Add User'}
                         </Button>
+                        </>}
                     </div>
                 </div>
             </CardHeader>
@@ -340,7 +343,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId }) => {
                     onChange={setSearchInput}
                     showSearchIcon
                 />
-                {showAddForm && (
+                {canWrite && showAddForm && (
                     <form onSubmit={handleUpdateUser} aria-busy={savingUser} className="mb-8 bg-muted p-6 rounded border border-border">
                         <fieldset disabled={savingUser} className="space-y-4">
                         <h4 className="text-lg font-semibold mb-4">{editingUser ? 'Edit User' : 'Add New User'}</h4>
@@ -606,7 +609,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId }) => {
                                                 )}
                                             </TableCell>
                                             <TableCell>
-                                                {!linked && (
+                                                {canWrite && !linked && (
                                                     <>
                                                         <button
                                                             onClick={() => handleEditClick(user)}
@@ -644,7 +647,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId }) => {
                 />
 
                 <ConfirmDeleteDialog
-                    open={!!deleteTarget}
+                    open={canWrite && !!deleteTarget}
                     onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
                     title="Delete User"
                     description={deleteTarget ? `Delete user ${deleteTarget.email || deleteTarget.user_id}?` : 'Delete this user?'}
