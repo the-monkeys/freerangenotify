@@ -26,6 +26,7 @@ import { Loader2, Plug, Plus, Trash2, Copy, Check, RotateCcw, Send, ArrowLeft } 
 
 interface AppProvidersProps {
     appId: string;
+    canManage: boolean;
 }
 
 
@@ -65,7 +66,7 @@ const FILTER_KINDS: { value: string; label: string }[] = [
     { value: 'teams', label: 'Teams' },
 ];
 
-const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
+const AppProviders: React.FC<AppProvidersProps> = ({ appId, canManage }) => {
     const [registerOpen, setRegisterOpen] = useState(false);
     const [selectedType, setSelectedType] = useState<ProviderKind | 'custom' | null>(null);
     const [registering, setRegistering] = useState(false);
@@ -176,10 +177,12 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                         <Plug className="h-5 w-5" />
                         Custom Providers
                     </CardTitle>
-                    <Button size="sm" className="min-h-11" onClick={() => setRegisterOpen(true)}>
-                        <Plus className="h-4 w-4 mr-2" />
-                        Register Provider
-                    </Button>
+                    {canManage && (
+                        <Button size="sm" className="min-h-11" onClick={() => setRegisterOpen(true)}>
+                            <Plus className="h-4 w-4 mr-2" />
+                            Register Provider
+                        </Button>
+                    )}
                 </div>
                 {/* Filter chips */}
                 {providers && providers.length > 0 && (
@@ -210,8 +213,10 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                 ) : !filteredProviders || filteredProviders.length === 0 ? (
                     <EmptyState
                         title={providers?.length ? 'No matching providers' : 'No providers'}
-                        description={providers?.length ? 'No providers match this filter. Choose another type or clear the filter.' : 'No providers yet. Register Discord, Slack, Microsoft Teams, or a generic webhook to start delivering.'}
-                        action={providers?.length ? { label: 'Clear filter', onClick: () => setKindFilter('all') } : { label: 'Register Provider', onClick: () => setRegisterOpen(true) }}
+                        description={providers?.length ? 'No providers match this filter. Choose another type or clear the filter.' : canManage
+                            ? 'No providers yet. Register Discord, Slack, Microsoft Teams, or a generic webhook to start delivering.'
+                            : 'Providers appear here after an owner or admin registers them.'}
+                        action={providers?.length ? { label: 'Clear filter', onClick: () => setKindFilter('all') } : canManage ? { label: 'Register Provider', onClick: () => setRegisterOpen(true) } : undefined}
                     />
                 ) : (
                     <Table>
@@ -256,7 +261,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                                                     size="sm"
                                                     className="min-h-11 min-w-11"
                                                     onClick={() => handleSendTest(p)}
-                                                    disabled={testingProviderId === p.provider_id || !p.active || p.imported || p.allowed_actions?.test===false}
+                                                    disabled={!canManage || testingProviderId === p.provider_id || !p.active || p.imported || p.allowed_actions?.test===false}
                                                     aria-label="Send provider test"
                                                     title={p.active ? 'Send provider test notification' : 'Activate provider before sending a test'}
                                                 >
@@ -271,7 +276,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                                                     size="sm"
                                                     className="min-h-11 min-w-11"
                                                     onClick={() => setRotateConfirm(p)}
-                                                    disabled={rotatingProviderId === p.provider_id || p.imported || p.allowed_actions?.rotate===false}
+                                                    disabled={!canManage || rotatingProviderId === p.provider_id || p.imported || p.allowed_actions?.rotate===false}
                                                     aria-label="Rotate signing key"
                                                     title="Rotate signing key"
                                                 >
@@ -286,6 +291,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                                                     size="sm"
                                                     className="min-h-11 min-w-11 text-destructive hover:text-destructive"
                                                     onClick={() => setRemoveConfirm(p)}
+                                                    disabled={!canManage || p.allowed_actions?.remove === false}
                                                     aria-label="Remove provider"
                                                 >
                                                     <Trash2 className="h-4 w-4" />
@@ -301,7 +307,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
             </CardContent>
 
             {/* Register Provider Panel — two-step: type picker then typed form */}
-            <SlidePanel
+            {canManage && <SlidePanel
                 open={registerOpen}
                 onClose={() => { setRegisterOpen(false); resetPanel(); }}
                 title={selectedType ? `Register ${selectedType === 'custom' ? 'Custom' : KIND_LABEL[selectedType as ProviderKind] ?? selectedType} Provider` : 'Register Provider'}
@@ -322,7 +328,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                         </div>
                     )}
                 </div>
-            </SlidePanel>
+            </SlidePanel>}
 
             {/* Signing Key Dialog */}
             <Dialog open={!!signingKeyDialog} onOpenChange={open => { if (!open) setSigningKeyDialog(null); }}>

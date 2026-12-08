@@ -39,7 +39,7 @@ const TemplateLibrary = lazy(() => import('./TemplateLibrary'));
 const SMSConnection = lazy(() => import('../components/whatsapp/ChannelConnections').then(module => ({ default: module.Connection })));
 const AppBizBilling = lazy(() => import('../components/AppBizBilling'));
 
-const AppDetailContent: React.FC = () => {
+const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId }) => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
@@ -271,6 +271,8 @@ const AppDetailContent: React.FC = () => {
 
     if (loading || (app && app.app_id !== id)) return <div className="flex justify-center items-center min-h-screen"><Spinner /></div>;
     if (!app) return <div className="flex justify-center items-center min-h-screen">Application not found</div>;
+    const canManageProviders = app.role === 'owner' || app.role === 'admin'
+        || (!app.role && !!currentUserId && app.admin_user_id === currentUserId);
 
     return (
         <div className="mx-auto max-w-7xl">
@@ -1037,7 +1039,7 @@ const AppDetailContent: React.FC = () => {
 
                 {/* Providers Tab */}
                 {activeTab === 'providers' && app && (
-                    <AppProviders appId={app.app_id} />
+                    <AppProviders appId={app.app_id} canManage={canManageProviders} />
                 )}
 
                 {/* Import Tab */}
@@ -1186,5 +1188,5 @@ export default function AppDetail() {
     const { user } = useAuth();
     const [params] = useSearchParams();
     if (params.get('tab') === 'billing') return <Navigate to={accountBillingHref(id)} replace />;
-    return <AppDetailContent key={`${user?.user_id}:${id}`} />;
+    return <AppDetailContent key={`${user?.user_id}:${id}`} currentUserId={user?.user_id} />;
 }
