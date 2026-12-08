@@ -70,6 +70,28 @@ test('Quick Send does not start history reads for a scope left while acceptance 
  assert.equal(s.requests.length,1);assert.equal(s.refreshes,0);assert.equal(s.timers.size,0);
 });
 
+test('Quick Send resolves a worker update after the initial history window and then stops', async () => {
+ let reads = 0;
+ const s = exercise(undefined, async () => ({ ...storedRecord, status: ++reads < 5 ? 'queued' : 'sent' }));
+ const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+
+ await s.run();
+ await settle();
+ const delays = [];
+ while (s.timers.size) {
+  const [id, { fn, delay }] = [...s.timers][0];
+  s.timers.delete(id);
+  delays.push(delay);
+  fn();
+  await settle();
+ }
+
+ assert.deepEqual(delays, [500, 1000, 2000, 4000]);
+ assert.equal(s.cacheData.notifications[0].status, 'sent');
+ assert.equal(s.cacheData.total, 2);
+ assert.equal(s.requests.length, 1);
+});
+
 test('a delayed history response cannot overwrite a newer confirmed Mark Read cache mutation',async()=>{
  let resolve;const pending=new Promise(r=>resolve=r);const s=exercise(undefined,()=>pending);await s.run();
  s.confirmRead();resolve({...storedRecord,status:'sent'});

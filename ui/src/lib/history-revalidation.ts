@@ -3,12 +3,14 @@ interface HistoryRevalidation<T> {
   apply: (data: T) => void;
   onError?: () => void;
   isCurrent?: () => boolean;
+  delays?: readonly number[];
+  continueWhile?: (data: T) => boolean;
 }
 
 // A bounded series of reads reconciles an accepted record and its worker status.
 // Reads stay serial; a stopped view cannot apply late results or start timers.
 export function startHistoryRevalidation<T>(options: HistoryRevalidation<T>): () => void {
-  const delays = [500, 1000, 2000];
+  const delays = options.delays ?? [500, 1000, 2000];
   let stopped = false;
   let attempt = 0;
   let reportedError = false;
@@ -18,7 +20,10 @@ export function startHistoryRevalidation<T>(options: HistoryRevalidation<T>): ()
     if (!active()) return;
     try {
       const data = await options.read();
-      if (active()) options.apply(data);
+      if (active()) {
+        options.apply(data);
+        if (options.continueWhile?.(data) === false) stopped = true;
+      }
     } catch {
       if (active() && !reportedError) {
         reportedError = true;

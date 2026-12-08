@@ -1147,6 +1147,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
             if (canRevalidate && accepted?.notification_id) {
                 let expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
                 quickHistoryScope.stop = startHistoryRevalidation({
+                    delays: scheduledAt || selectedDigestRule ? undefined : [500, 1000, 2000, 4000, 8000],
+                    continueWhile: stored => ['pending', 'queued', 'processing'].includes(stored.status),
                     read: async () => {
                         const stored = await notificationsAPI.get(apiKey, accepted.notification_id);
                         if (stored.notification_id !== accepted.notification_id
