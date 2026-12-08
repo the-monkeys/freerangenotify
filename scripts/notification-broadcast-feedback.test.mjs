@@ -8,7 +8,7 @@ function exercise(response,extra={}){
   isMetaSelection:()=>false,advRichContent:{},isRichContentEmpty:()=>true,selectedTargets:[],formSelectedTemplate:{id:'template-a'},broadcastAttempt:s.attempt,
   advancedHistoryScope:s.scope,getApiQueryCacheRevision:()=>7,notificationsCacheKey:'notifs-owned-app-1-{}',
   reconcileAdvancedHistory:(receipts,revision)=>{s.reconciled.push({receipts:JSON.parse(JSON.stringify(receipts)),revision});return true;},
-  reconcileBroadcastHistory:()=>{s.fallbacks++;return true;},
+  reconcileHistoryList:()=>{s.fallbacks++;return true;},
   notificationsAPI:{broadcast:async(_k,payload,key)=>{s.requests.push({payload,key});if(response instanceof Error)throw response;return response;}},
   crypto:{randomUUID:()=> 'same-attempt-key'},refresh:()=>s.refreshes++,setBroadcastOutcome:v=>s.outcomes.push(v),
   resetAdvRichContent:()=>s.resets++,setFormData:()=>s.resets++,setDataInput:()=>s.resets++,setBroadcastWorkflowTriggerId(){},setBroadcastTopicKey(){},setBroadcastDigestRuleId(){},setFormMetaVars(){},setFormMetaPreviewOpen(){},createEmptyForm:()=>({}),clearFormMedia(){},
@@ -46,7 +46,7 @@ function fallback(read){
   notificationsAPI:{list:async(key,page,size,filters)=>{assert.equal(key,'owned-app');assert.equal(page,2);assert.equal(size,20);assert.equal(filters.status,'all');s.reads++;return read?read():{notifications:[fresh,{...old,status:'sent'}],total:2};}},
   toast:{warning:m=>s.warnings.push(m)},setTimeout:(fn,delay)=>{const id=s.timers.size+1;s.timers.set(id,{fn,delay});return id;},clearTimeout:id=>s.timers.delete(id),
  };
- Object.assign(globals,loadUI('lib/history-revalidation.ts',{},globals));s.run=()=>loadUIHandler('components/AppNotifications.tsx','reconcileBroadcastHistory',globals)(0);s.flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};return s;
+ Object.assign(globals,loadUI('lib/history-revalidation.ts',{},globals));s.run=(sendType='Broadcast')=>loadUIHandler('components/AppNotifications.tsx','reconcileHistoryList',globals)(0,sendType);s.flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};return s;
 }
 test('bounded Broadcast page reconciliation preserves earlier acknowledged Read data while adding server records',async()=>{
  const s=fallback();s.run();await s.flush();assert.equal(s.data.total,2);assert.equal(s.data.notifications.find(n=>n.notification_id==='old').status,'read');assert.equal(s.data.notifications[0].notification_id,'new');assert.ok(s.timers.size>0);s.scope.stop?.();
@@ -61,6 +61,17 @@ test('actual Broadcast fallback survives two early index snapshots and stops aft
  let calls=0;const s=fallback(async()=>({notifications:++calls<3?[]:[{notification_id:'new',status:'sent',channel:'sse',created_at:'2026-12-02T00:00:00Z'}],total:calls<3?1:2}));
  s.run();await s.flush();while(s.timers.size){const [id,t]=[...s.timers][0];s.timers.delete(id);t.fn();await s.flush();}
  assert.equal(calls,4);assert.equal(s.data.total,2);assert.equal(s.data.notifications[0].notification_id,'new');s.scope.stop?.();
+});
+
+test('Batch CSV reconciliation uses one bounded page read per pass even when index visibility is delayed',async()=>{
+ let calls=0;
+ const s=fallback(async()=>({notifications:++calls<5?[]:[{notification_id:'accepted-batch-row',status:'sent',channel:'in_app'}],total:calls<5?0:1}));
+ s.run('Batch CSV');await s.flush();
+ const delays=[];
+ while(s.timers.size){const [id,t]=[...s.timers][0];s.timers.delete(id);delays.push(t.delay);t.fn();await s.flush();}
+ assert.deepEqual(delays,[500,1000,2000,4000]);
+ assert.equal(calls,5);
+ assert.equal(s.data.notifications[0].notification_id,'accepted-batch-row');
 });
 test('a preserved acknowledgement cannot re-enter a conflicting status filter from a stale server snapshot',()=>{
  const {mergeFetchedHistory}=loadUI('lib/history-revalidation.ts');

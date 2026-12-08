@@ -195,13 +195,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
     };
     useEffect(setupAdvancedHistoryScope, [advancedHistoryScope]);
 
-    const reconcileBroadcastHistory = (revisionBeforeSend: number) => {
+    const reconcileHistoryList = (revisionBeforeSend: number, sendType: 'Broadcast' | 'Batch CSV') => {
         const current = advancedHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === revisionBeforeSend;
         expireApiQueryCache(`notifs-${apiKey}-`);
         if (!current) return;
         const beforeSend = new Map(notifications.map(record => [record.notification_id, record]));
         let expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
         advancedHistoryScope.stop = startHistoryRevalidation({
+            delays: sendType === 'Batch CSV' ? [500, 1000, 2000, 4000] : undefined,
             read: () => notificationsAPI.list(apiKey, page, pageSize, filters),
             isCurrent: () => advancedHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === expectedRevision,
             apply: result => {
@@ -209,7 +210,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                     existing => mergeFetchedHistory(existing, result, beforeSend, filters));
                 expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
             },
-            onError: () => toast.warning('Broadcast accepted, but history could not refresh yet. Use Refresh to check status.'),
+            onError: () => toast.warning(`${sendType} accepted, but history could not refresh yet. Use Refresh to check status.`),
         });
     };
 
@@ -525,6 +526,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
             return;
         }
 
+        advancedHistoryScope.stop?.();
+        advancedHistoryScope.stop = null;
+        const historyRevisionBeforeSend = getApiQueryCacheRevision(notificationsCacheKey);
         batchSendInFlight.current = true;
         setBatchSending(true);
         try {
@@ -565,10 +569,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                 toast.warning(`${result.sent} of ${result.total} accepted. Some rows were not accepted.`);
             }
             handleBatchOpenChange(false);
-            // Failed batch items may have no stored record. Reload actual history
-            // instead of inventing a pending row for every requested CSV entry.
-            expireApiQueryCache(`notifs-${apiKey}-`);
-            refresh();
+            // Read the history page as a whole. Large CSVs can contain more
+            // receipts than the page displays, and rejected rows may be absent.
+            if (result.sent > 0) reconcileHistoryList(historyRevisionBeforeSend, 'Batch CSV');
         } catch (err: any) {
             toast.error(extractErrorMessage(err, 'Batch send failed'));
         } finally {
@@ -1306,7 +1309,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                 if (!useWorkflow) {
                     // Full success normally has no recipient outcomes; partial
                     // outcomes may be capped. Reconcile the actual scoped page.
-                    reconcileBroadcastHistory(historyRevisionBeforeSend);
+                    reconcileHistoryList(historyRevisionBeforeSend, 'Broadcast');
                     refreshFromList = false;
                 }
                 if (result?.partial === true || (typeof result?.unknown === 'number' && result.unknown > 0)) {
