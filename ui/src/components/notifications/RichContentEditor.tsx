@@ -190,10 +190,10 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({ attachment, apiKey, onCha
 
     return (
         <div className="flex gap-2 items-start">
-            <div className="flex-1 space-y-1">
-                <div className="flex gap-2 items-center">
+            <div className="min-w-0 flex-1 space-y-1">
+                <div className="grid grid-cols-2 items-center gap-2 lg:grid-cols-[90px_110px_minmax(0,1fr)_120px]">
                     <Select value={attachment.type} onValueChange={(v) => onChange({ ...attachment, type: v as ContentAttachment['type'] })}>
-                        <SelectTrigger className="w-[90px] h-8 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectTrigger aria-label="Attachment type" className="h-8 w-full text-xs max-lg:min-h-11"><SelectValue /></SelectTrigger>
                         <SelectContent>
                             <SelectItem value="image">Image</SelectItem>
                             <SelectItem value="video">Video</SelectItem>
@@ -202,7 +202,7 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({ attachment, apiKey, onCha
                         </SelectContent>
                     </Select>
                     <Select value={source} onValueChange={(v) => switchSource(v as AttachmentSource)}>
-                        <SelectTrigger className="w-[110px] h-8 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectTrigger aria-label="Attachment source" className="h-8 w-full text-xs max-lg:min-h-11"><SelectValue /></SelectTrigger>
                         <SelectContent>
                             <SelectItem value="url">URL</SelectItem>
                             <SelectItem value="upload" disabled={!apiKey}>Upload</SelectItem>
@@ -212,15 +212,16 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({ attachment, apiKey, onCha
 
                     {source === 'url' && (
                         <Input
+                            aria-label="Attachment URL"
                             value={attachment.url ?? ''}
                             onChange={(e) => onChange({ ...attachment, url: e.target.value })}
                             placeholder="https://..."
-                            className="h-8 text-xs flex-1"
+                            className="col-span-2 h-8 min-w-0 text-xs max-lg:min-h-11 lg:col-span-1"
                         />
                     )}
 
                     {source === 'upload' && (
-                        <div className="flex-1 flex items-center gap-2">
+                        <div className="col-span-2 flex min-w-0 items-center gap-2 lg:col-span-1">
                             <input
                                 ref={fileInputRef}
                                 type="file"
@@ -235,7 +236,7 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({ attachment, apiKey, onCha
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                className="h-8 text-xs"
+                                className="h-8 text-xs max-lg:min-h-11"
                                 disabled={uploading || !apiKey}
                                 onClick={() => fileInputRef.current?.click()}
                             >
@@ -255,6 +256,7 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({ attachment, apiKey, onCha
 
                     {source === 'file_id' && (
                         <Input
+                            aria-label="Attachment file ID"
                             value={attachment.file_id ?? ''}
                             onChange={(e) => {
                                 const v = e.target.value;
@@ -274,20 +276,21 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({ attachment, apiKey, onCha
                                 onChange({ ...attachment, file_id: v });
                             }}
                             placeholder="file_xxxxxxxxxxxx"
-                            className="h-8 text-xs flex-1 font-mono"
+                            className="col-span-2 h-8 min-w-0 font-mono text-xs max-lg:min-h-11 lg:col-span-1"
                         />
                     )}
 
                     <Input
+                        aria-label="Attachment alt text"
                         value={attachment.alt_text ?? ''}
                         onChange={(e) => onChange({ ...attachment, alt_text: e.target.value })}
                         placeholder="Alt text"
-                        className="h-8 text-xs w-[120px]"
+                        className="col-span-2 h-8 min-w-0 text-xs max-lg:min-h-11 lg:col-span-1"
                     />
                 </div>
                 {error && <p className="text-[11px] text-red-500">{error}</p>}
             </div>
-            <Button type="button" variant="ghost" size="sm" className="h-8" onClick={onRemove}>
+            <Button type="button" variant="ghost" size="sm" aria-label="Remove attachment" className="h-8 max-lg:min-h-11 max-lg:min-w-11" onClick={onRemove}>
                 <X className="h-3.5 w-3.5" />
             </Button>
         </div>
@@ -342,7 +345,7 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
                         />
                     ))}
                     {value.attachments.length < 10 && (
-                        <Button type="button" variant="outline" size="sm" className="text-xs" onClick={() => {
+                        <Button type="button" variant="outline" size="sm" className="text-xs max-lg:min-h-11" onClick={() => {
                             update({ attachments: [...value.attachments, { type: 'image', url: '' }] });
                         }}><Plus className="h-3.5 w-3.5 mr-1" />Add Attachment</Button>
                     )}
@@ -356,13 +359,13 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
                 {/* Actions Tab */}
                 <TabsContent value="actions" className="mt-2 space-y-2">
                     {value.actions.map((act, i) => (
-                        <div key={i} className="flex gap-2 items-end">
+                        <div key={i} className="grid grid-cols-2 items-center gap-2 lg:grid-cols-[90px_120px_minmax(0,1fr)_90px_auto]">
                             <Select value={act.type} onValueChange={v => {
                                 const next = [...value.actions];
                                 next[i] = { ...next[i], type: v };
                                 update({ actions: next });
                             }}>
-                                <SelectTrigger className="w-[90px] h-8 text-xs"><SelectValue /></SelectTrigger>
+                                <SelectTrigger aria-label="Action type" className="h-8 w-full text-xs max-lg:min-h-11"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="link">Link</SelectItem>
                                     <SelectItem value="submit">Submit</SelectItem>
@@ -370,6 +373,7 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
                                 </SelectContent>
                             </Select>
                             <Input
+                                aria-label="Action button label"
                                 value={act.label}
                                 onChange={e => {
                                     const next = [...value.actions];
@@ -377,10 +381,11 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
                                     update({ actions: next });
                                 }}
                                 placeholder="Button label"
-                                className="h-8 text-xs w-[120px]"
+                                className="h-8 min-w-0 text-xs max-lg:min-h-11"
                             />
                             {act.type === 'link' && (
                                 <Input
+                                    aria-label="Action URL"
                                     value={act.url || ''}
                                     onChange={e => {
                                         const next = [...value.actions];
@@ -388,7 +393,7 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
                                         update({ actions: next });
                                     }}
                                     placeholder="https://..."
-                                    className="h-8 text-xs flex-1"
+                                    className="col-span-2 h-8 min-w-0 text-xs max-lg:min-h-11 lg:col-span-1"
                                 />
                             )}
                             <Select value={act.style || 'default'} onValueChange={v => {
@@ -396,20 +401,20 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
                                 next[i] = { ...next[i], style: v };
                                 update({ actions: next });
                             }}>
-                                <SelectTrigger className="w-[90px] h-8 text-xs"><SelectValue /></SelectTrigger>
+                                <SelectTrigger aria-label="Action appearance" className="h-8 w-full text-xs max-lg:min-h-11 lg:col-start-4"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="default">Default</SelectItem>
                                     <SelectItem value="primary">Primary</SelectItem>
                                     <SelectItem value="danger">Danger</SelectItem>
                                 </SelectContent>
                             </Select>
-                            <Button type="button" variant="ghost" size="sm" className="h-8" onClick={() => {
+                            <Button type="button" variant="ghost" size="sm" aria-label="Remove action" className="h-8 justify-self-end max-lg:min-h-11 max-lg:min-w-11" onClick={() => {
                                 update({ actions: value.actions.filter((_, j) => j !== i) });
                             }}><X className="h-3.5 w-3.5" /></Button>
                         </div>
                     ))}
                     {value.actions.length < 5 && (
-                        <Button type="button" variant="outline" size="sm" className="text-xs" onClick={() => {
+                        <Button type="button" variant="outline" size="sm" className="text-xs max-lg:min-h-11" onClick={() => {
                             update({ actions: [...value.actions, { type: 'link', label: '', url: '' }] });
                         }}><Plus className="h-3.5 w-3.5 mr-1" />Add Action</Button>
                     )}
@@ -419,8 +424,9 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
                 {/* Fields Tab */}
                 <TabsContent value="fields" className="mt-2 space-y-2">
                     {value.fields.map((fld, i) => (
-                        <div key={i} className="flex gap-2 items-center">
+                        <div key={i} className="grid grid-cols-2 items-center gap-2 lg:grid-cols-[120px_minmax(0,1fr)_auto_auto]">
                             <Input
+                                aria-label="Field name"
                                 value={fld.key}
                                 onChange={e => {
                                     const next = [...value.fields];
@@ -428,9 +434,10 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
                                     update({ fields: next });
                                 }}
                                 placeholder="Key"
-                                className="h-8 text-xs w-[120px]"
+                                className="h-8 min-w-0 text-xs max-lg:min-h-11"
                             />
                             <Input
+                                aria-label="Field value"
                                 value={fld.value}
                                 onChange={e => {
                                     const next = [...value.fields];
@@ -438,9 +445,9 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
                                     update({ fields: next });
                                 }}
                                 placeholder="Value"
-                                className="h-8 text-xs flex-1"
+                                className="h-8 min-w-0 text-xs max-lg:min-h-11"
                             />
-                            <label className="flex items-center gap-1 text-xs whitespace-nowrap">
+                            <label className="flex items-center gap-1 whitespace-nowrap text-xs max-lg:min-h-11">
                                 <Checkbox
                                     checked={fld.inline ?? false}
                                     onCheckedChange={(checked) => {
@@ -451,13 +458,13 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
                                 />
                                 Inline
                             </label>
-                            <Button type="button" variant="ghost" size="sm" className="h-8" onClick={() => {
+                            <Button type="button" variant="ghost" size="sm" aria-label="Remove field" className="h-8 justify-self-end max-lg:min-h-11 max-lg:min-w-11" onClick={() => {
                                 update({ fields: value.fields.filter((_, j) => j !== i) });
                             }}><X className="h-3.5 w-3.5" /></Button>
                         </div>
                     ))}
                     {value.fields.length < 25 && (
-                        <Button type="button" variant="outline" size="sm" className="text-xs" onClick={() => {
+                        <Button type="button" variant="outline" size="sm" className="text-xs max-lg:min-h-11" onClick={() => {
                             update({ fields: [...value.fields, { key: '', value: '', inline: false }] });
                         }}><Plus className="h-3.5 w-3.5 mr-1" />Add Field</Button>
                     )}
@@ -486,7 +493,7 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
                                 }
                             }}
                         >
-                            <SelectTrigger className="h-8 text-xs w-[160px]"><SelectValue /></SelectTrigger>
+                            <SelectTrigger aria-label="Severity" className="h-8 w-[160px] text-xs max-lg:min-h-11"><SelectValue /></SelectTrigger>
                             <SelectContent>
                                 <SelectItem value="none">None</SelectItem>
                                 <SelectItem value="info">Info (blue)</SelectItem>
@@ -499,6 +506,7 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
                     <div className="space-y-1.5">
                         <Label className="text-xs">Color Override (hex)</Label>
                         <Input
+                            aria-label="Color Override (hex)"
                             value={value.style?.color || ''}
                             onChange={e => {
                                 const color = e.target.value;
@@ -509,7 +517,7 @@ const RichContentEditor: React.FC<RichContentEditorProps> = ({ value, onChange, 
                                 }
                             }}
                             placeholder="#3498DB"
-                            className="h-8 text-xs w-[160px] font-mono"
+                            className="h-8 w-[160px] font-mono text-xs max-lg:min-h-11"
                         />
                     </div>
                 </TabsContent>
@@ -540,11 +548,12 @@ interface PollEditorProps {
 }
 
 const PollEditor: React.FC<PollEditorProps> = ({ poll, onChange }) => {
+    const questionId = React.useId();
     if (!poll) {
         return (
             <div className="text-center py-3">
                 <p className="text-xs text-muted-foreground mb-2">No poll configured.</p>
-                <Button type="button" variant="outline" size="sm" className="text-xs" onClick={() => {
+                <Button type="button" variant="outline" size="sm" className="text-xs max-lg:min-h-11" onClick={() => {
                     onChange({ question: '', choices: [{ label: '' }, { label: '' }] });
                 }}><Plus className="h-3.5 w-3.5 mr-1" />Add Poll</Button>
             </div>
@@ -554,21 +563,23 @@ const PollEditor: React.FC<PollEditorProps> = ({ poll, onChange }) => {
     return (
         <div className="space-y-2">
             <div className="flex justify-between items-center">
-                <Label className="text-xs">Question</Label>
-                <Button type="button" variant="ghost" size="sm" className="text-xs text-destructive h-6" onClick={() => onChange(null)}>
+                <Label htmlFor={questionId} className="text-xs">Question</Label>
+                <Button type="button" variant="ghost" size="sm" className="h-6 text-xs text-destructive max-lg:min-h-11" onClick={() => onChange(null)}>
                     Remove Poll
                 </Button>
             </div>
             <Input
+                id={questionId}
                 value={poll.question}
                 onChange={e => onChange({ ...poll, question: e.target.value })}
                 placeholder="What do you think?"
-                className="h-8 text-xs"
+                className="h-8 text-xs max-lg:min-h-11"
             />
             <Label className="text-xs">Choices (2-10)</Label>
             {poll.choices.map((ch, i) => (
                 <div key={i} className="flex gap-2 items-center">
                     <Input
+                        aria-label={`Choice ${i + 1} emoji`}
                         value={ch.emoji || ''}
                         onChange={e => {
                             const next = [...poll.choices];
@@ -576,9 +587,10 @@ const PollEditor: React.FC<PollEditorProps> = ({ poll, onChange }) => {
                             onChange({ ...poll, choices: next });
                         }}
                         placeholder="🎉"
-                        className="h-8 text-xs w-[50px]"
+                        className="h-8 w-[50px] shrink-0 text-xs max-lg:min-h-11"
                     />
                     <Input
+                        aria-label={`Choice ${i + 1}`}
                         value={ch.label}
                         onChange={e => {
                             const next = [...poll.choices];
@@ -586,21 +598,21 @@ const PollEditor: React.FC<PollEditorProps> = ({ poll, onChange }) => {
                             onChange({ ...poll, choices: next });
                         }}
                         placeholder={`Choice ${i + 1}`}
-                        className="h-8 text-xs flex-1"
+                        className="h-8 min-w-0 flex-1 text-xs max-lg:min-h-11"
                     />
                     {poll.choices.length > 2 && (
-                        <Button type="button" variant="ghost" size="sm" className="h-8" onClick={() => {
+                        <Button type="button" variant="ghost" size="sm" aria-label={`Remove choice ${i + 1}`} className="h-8 max-lg:min-h-11 max-lg:min-w-11" onClick={() => {
                             onChange({ ...poll, choices: poll.choices.filter((_, j) => j !== i) });
                         }}><X className="h-3.5 w-3.5" /></Button>
                     )}
                 </div>
             ))}
             {poll.choices.length < 10 && (
-                <Button type="button" variant="outline" size="sm" className="text-xs" onClick={() => {
+                <Button type="button" variant="outline" size="sm" className="text-xs max-lg:min-h-11" onClick={() => {
                     onChange({ ...poll, choices: [...poll.choices, { label: '' }] });
                 }}><Plus className="h-3.5 w-3.5 mr-1" />Add Choice</Button>
             )}
-            <label className="flex items-center gap-2 text-xs">
+            <label className="flex items-center gap-2 text-xs max-lg:min-h-11">
                 <Checkbox
                     checked={poll.multi_select ?? false}
                     onCheckedChange={(checked) => onChange({ ...poll, multi_select: !!checked })}
