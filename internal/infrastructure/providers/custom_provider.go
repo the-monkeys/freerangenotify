@@ -135,7 +135,7 @@ func (p *CustomProvider) Send(ctx context.Context, notif *notification.Notificat
 		}
 	}
 
-	body, err := p.buildPayload(payloadKind, notif, usr, true /* preferNativePoll */, attachmentRefs)
+	body, err := p.buildPayload(payloadKind, notif, usr, p.discordNativePolls, attachmentRefs)
 	if err != nil {
 		return NewErrorResult(fmt.Errorf("failed to marshal custom payload: %w", err), ErrorTypeInvalid), nil
 	}
@@ -157,13 +157,10 @@ func (p *CustomProvider) Send(ctx context.Context, notif *notification.Notificat
 	}
 
 	// Discord poll fallback. Plain incoming webhooks reject native poll
-	// payloads with HTTP 400 + body `{"proto_data":["poll"]}`. Application-
-	// owned webhooks (and some channel types) accept them. We optimistically
-	// emit native polls and, on this exact rejection, rebuild the payload
-	// with the embed-list fallback and retry once. This gives interactive
-	// polls wherever Discord allows them and degrades gracefully elsewhere
-	// without requiring per-provider configuration.
-	if payloadKind == "discord" && status == http.StatusBadRequest &&
+	// payloads with HTTP 400 + body `{"proto_data":["poll"]}`. Providers that
+	// opt into native polls may still get this response. Retry that explicit
+	// rejection once with the readable embed fallback.
+	if payloadKind == "discord" && p.discordNativePolls && status == http.StatusBadRequest &&
 		notif.Content.Poll != nil && isDiscordPollRejection(respBody) {
 		p.logger.Info("Discord webhook rejected native poll; falling back to embed list",
 			zap.String("provider", p.name),
@@ -210,8 +207,7 @@ func (p *CustomProvider) Send(ctx context.Context, notif *notification.Notificat
 
 // buildPayload renders the per-kind webhook body. When native is false the
 // Discord renderer is forced into embed-fallback mode for the Poll field;
-// when true the renderer emits a native Discord poll object so the caller
-// (Send) can let Discord accept it or trigger the fallback retry.
+// when true the configured provider can attempt a native Discord poll.
 //
 // attachmentRefs is honored by the discord branch only — it carries the
 // per-attachment upload filenames so the embed can reference multipart-
