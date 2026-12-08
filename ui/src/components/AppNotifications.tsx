@@ -728,13 +728,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
         return extractVariablesFromMetaTemplate(formSelectedMetaTemplate);
     }, [formSelectedMetaTemplate]);
 
-    // Auto-select first user when users load and quickTo is empty
-    useEffect(() => {
-        if (!quickTo && !quickToManual && users.length > 0) {
-            setQuickTo(users[0].user_id);
-        }
-    }, [users, quickTo, quickToManual]);
-
     // directly at send time — no helper needed.
 
     // Channels that deliver to an endpoint, not a user — recipient is irrelevant.
