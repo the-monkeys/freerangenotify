@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';import test from 'node:test';import {cre
 const Papa = createRequire(new URL('../ui/package.json', import.meta.url))('papaparse');
 const rows=[{user_id:'owned-a',channel:'email',template_id:'owned-template',customer_name:'A'},{user_id:'owned-b',channel:'email',template_id:'owned-template',customer_name:'B'}];
 function exercise(send,sourceRows=rows){
- const state={requests:[],busy:[],errors:[],success:[],warnings:[],closed:[],csv:[],drag:[],optimistic:[],refreshes:0,expired:[],flight:{current:false}};
+ const state={requests:[],busy:[],errors:[],success:[],warnings:[],closed:[],csv:[],drag:[],outcomes:[],optimistic:[],refreshes:0,expired:[],flight:{current:false}};
  const globals={batchRows:sourceRows,batchSending:false,batchSendInFlight:state.flight,apiKey:'owned-app',pageSize:20,
   setBatchSending:v=>state.busy.push(v),setShowBatchSend:v=>state.closed.push(v),setBatchCsv:v=>state.csv.push(v),setDragActive:v=>state.drag.push(v),
+  setBatchOutcome:value=>state.outcomes.push(JSON.parse(JSON.stringify(value))),
   notificationsAPI:{sendBatch:async(_key,payload)=>{state.requests.push(JSON.parse(JSON.stringify(payload)));return send(payload);}},
   toast:{success:m=>state.success.push(m),warning:m=>state.warnings.push(m),error:m=>state.errors.push(m)},extractErrorMessage:e=>e.message,
   prependOptimisticNotifications:v=>state.optimistic.push(v),buildOptimisticNotification:v=>({notification_id:'unpersisted-'+v.userId,...v}),refresh:()=>state.refreshes++,expireApiQueryCache:p=>state.expired.push(p),
@@ -20,7 +21,15 @@ test('overlapping batch clicks create one request until the first settles',async
 test('partial batch acceptance refreshes real history without inventing rows for rejected requests',async()=>{
  const s=exercise(async()=>({sent:1,total:2,items:[{notification_id:'stored-a',status:'pending'},{notification_id:'',status:'failed',error_message:'Unknown recipient'}]}));await s.run();
  assert.deepEqual(s.optimistic,[]);assert.equal(s.refreshes,1);assert.deepEqual(s.expired,['notifs-owned-app-']);assert.equal(s.success.length,0);assert.match(s.warnings[0],/1 of 2 accepted/i);
+ assert.deepEqual(s.outcomes,[{sent:1,total:2,rejectedRows:[2]}]);
+ assert.deepEqual(s.closed,[false]);
  assert.deepEqual(s.requests[0].notifications[0],{user_id:'owned-a',channel:'email',priority:'normal',template_id:'owned-template',data:{customer_name:'A'}});
+});
+test('an incomplete batch receipt preserves the aggregate without guessing rejected row positions',async()=>{
+ const s=exercise(async()=>({sent:1,total:2,items:[{status:'failed'}]}));
+ await s.run();
+ assert.deepEqual(s.outcomes,[{sent:1,total:2,rejectedRows:[]}]);
+ assert.equal(s.refreshes,1);
 });
 test('a successful enqueue is described as accepted rather than delivered',async()=>{
  const s=exercise(async()=>({sent:2,total:2,items:[]}));await s.run();assert.match(s.success[0],/accepted/i);assert.doesNotMatch(s.success[0],/sent successfully|delivered/i);assert.deepEqual(s.optimistic,[]);assert.equal(s.refreshes,1);assert.deepEqual(s.closed,[false]);assert.deepEqual(s.csv,[null]);assert.deepEqual(s.drag,[false]);

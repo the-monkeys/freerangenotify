@@ -465,6 +465,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
     const batchCsvFile = batchCsv?.file;
     const batchRows = batchCsv?.rows ?? [];
     const [batchSending, setBatchSending] = useState(false);
+    const [batchOutcome, setBatchOutcome] = useState<{ sent: number; total: number; rejectedRows: number[] } | null>(null);
     const batchSendInFlight = useRef(false);
     const [dragActive, setDragActive] = useState(false);
 
@@ -544,8 +545,23 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
 
             const result = await notificationsAPI.sendBatch(apiKey, { notifications });
             if (result.sent === result.total) {
+                setBatchOutcome(null);
                 toast.success(`Batch of ${result.sent} notification(s) accepted. Check delivery status in history.`);
             } else {
+                // The server returns one item per submitted row in submission order. An
+                // incomplete receipt cannot reliably identify individual rejected rows.
+                const rejectedRows: number[] = [];
+                const items: (Pick<Notification, 'status'> | null)[] = Array.isArray(result.items) ? result.items : [];
+                if (items.length === notifications.length && result.total === notifications.length) {
+                    items.forEach((item, index) => {
+                        if (item?.status === 'failed') rejectedRows.push(index + 1);
+                    });
+                }
+                setBatchOutcome({
+                    sent: result.sent,
+                    total: result.total,
+                    rejectedRows: rejectedRows.length === result.total - result.sent ? rejectedRows : [],
+                });
                 toast.warning(`${result.sent} of ${result.total} accepted. Some rows were not accepted.`);
             }
             handleBatchOpenChange(false);
@@ -2999,6 +3015,30 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, appId, webh
                             </Card>
                         </TabsContent>
                     </Tabs>
+                )}
+
+                {batchOutcome && (
+                    <section aria-label="Batch CSV result" className="mt-4 rounded-lg border border-border p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p role="status" className="text-sm font-medium">
+                                {batchOutcome.sent} of {batchOutcome.total} notifications accepted.
+                            </p>
+                            <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => setBatchOutcome(null)}>
+                                Dismiss batch result
+                            </Button>
+                        </div>
+                        {batchOutcome.rejectedRows.length > 0 ? (
+                            <>
+                                <p className="text-sm text-muted-foreground">These data rows were rejected. Row numbering starts below the CSV header.</p>
+                                <ul aria-label="Rejected CSV data rows" tabIndex={0} className="mt-2 max-h-40 list-disc overflow-y-auto pl-5 text-sm">
+                                    {batchOutcome.rejectedRows.map(row => <li key={row}>Row {row}</li>)}
+                                </ul>
+                                <p className="mt-2 text-sm text-muted-foreground">Correct and resend only the rejected rows.</p>
+                            </>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">The response did not identify rejected rows. Check history before sending again.</p>
+                        )}
+                    </section>
                 )}
 
                 <div className="flex flex-col items-start gap-3 mt-6 mb-3 sm:flex-row sm:items-center sm:justify-between">
