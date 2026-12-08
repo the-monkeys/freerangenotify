@@ -192,7 +192,7 @@ func (p *CustomProvider) Send(ctx context.Context, notif *notification.Notificat
 
 	if status < 200 || status >= 300 {
 		return NewErrorResult(
-			fmt.Errorf("custom provider %s returned status %d: %s", p.name, status, string(respBody)),
+			fmt.Errorf("custom provider %s returned status %d", p.name, status),
 			ErrorTypeProviderAPI,
 		), nil
 	}
@@ -242,7 +242,7 @@ func (p *CustomProvider) buildPayload(payloadKind string, notif *notification.No
 func (p *CustomProvider) postWebhook(ctx context.Context, body []byte, contentType string) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.webhookURL, bytes.NewReader(body))
 	if err != nil {
-		return 0, nil, fmt.Errorf("failed to create custom provider request: %w", err)
+		return 0, nil, fmt.Errorf("failed to create custom provider request: invalid webhook URL")
 	}
 
 	if contentType == "" {
@@ -264,7 +264,7 @@ func (p *CustomProvider) postWebhook(ctx context.Context, body []byte, contentTy
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("custom provider request failed: %w", err)
+		return 0, nil, fmt.Errorf("custom provider request failed: %w", safeWebhookTransportError(err))
 	}
 	defer resp.Body.Close()
 

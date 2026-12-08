@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 
@@ -61,20 +60,19 @@ func (p *SlackProvider) Send(ctx context.Context, notif *notification.Notificati
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhookURL, bytes.NewReader(body))
 	if err != nil {
-		return NewErrorResult(fmt.Errorf("failed to create Slack request: %w", err), ErrorTypeUnknown), nil
+		return NewErrorResult(fmt.Errorf("failed to create Slack request: invalid webhook URL"), ErrorTypeUnknown), nil
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return NewErrorResult(fmt.Errorf("Slack webhook request failed: %w", err), ErrorTypeNetwork), nil
+		return NewErrorResult(fmt.Errorf("Slack webhook request failed: %w", safeWebhookTransportError(err)), ErrorTypeNetwork), nil
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
 		return NewErrorResult(
-			fmt.Errorf("Slack returned status %d: %s", resp.StatusCode, string(respBody)),
+			fmt.Errorf("Slack returned status %d", resp.StatusCode),
 			ErrorTypeProviderAPI,
 		), nil
 	}

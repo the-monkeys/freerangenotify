@@ -686,8 +686,7 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 						notif.Metadata["webhook_url"] = url
 						logger.Info("Resolved webhook target from application webhooks map",
 							zap.String("notification_id", notif.NotificationID),
-							zap.String("target_name", target),
-							zap.String("url", url))
+							zap.String("target_name", target))
 						resolved = true
 					}
 				}
@@ -713,8 +712,7 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 						notif.Metadata["custom_provider_name"] = cp.Name
 						logger.Info("Resolved webhook target from custom provider",
 							zap.String("notification_id", notif.NotificationID),
-							zap.String("target_name", target),
-							zap.String("url", cp.WebhookURL))
+							zap.String("target_name", target))
 						resolved = true
 						break
 					}

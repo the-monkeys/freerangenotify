@@ -1,6 +1,7 @@
 package render
 
 import (
+	"maps"
 	"time"
 
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
@@ -41,7 +42,7 @@ func BuildGenericWebhookPayload(notif *notification.Notification) GenericWebhook
 		Status:     string(notif.Status),
 		TemplateID: notif.TemplateID,
 		Content:    notif.Content,
-		Metadata:   notif.Metadata,
+		Metadata:   webhookPayloadMetadata(notif.Metadata),
 		CreatedAt:  notif.CreatedAt,
 	}
 }
@@ -54,7 +55,7 @@ func BuildCustomStandardPayload(notif *notification.Notification, channel notifi
 		"user_id":         notif.UserID,
 		"channel":         string(channel),
 		"content":         notif.Content,
-		"metadata":        notif.Metadata,
+		"metadata":        webhookPayloadMetadata(notif.Metadata),
 		"priority":        string(notif.Priority),
 		"category":        notif.Category,
 		"created_at":      notif.CreatedAt,
@@ -69,4 +70,13 @@ func BuildCustomStandardPayload(notif *notification.Notification, channel notifi
 		}
 	}
 	return payload
+}
+
+func webhookPayloadMetadata(metadata map[string]interface{}) map[string]interface{} {
+	if _, hasRoutingURL := metadata["webhook_url"]; !hasRoutingURL {
+		return metadata
+	}
+	publicMetadata := maps.Clone(metadata)
+	delete(publicMetadata, "webhook_url")
+	return publicMetadata
 }

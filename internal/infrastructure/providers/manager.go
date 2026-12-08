@@ -102,9 +102,7 @@ func (m *Manager) Send(ctx context.Context, notif *notification.Notification, us
 		available, dynamicURL, err := m.presenceRepo.IsAvailable(ctx, usr.UserID)
 		if err == nil && available && dynamicURL != "" {
 			m.logger.Info("Smart Delivery: Overriding static webhook with dynamic URL",
-				zap.String("user_id", usr.UserID),
-				zap.String("static_url", usr.WebhookURL),
-				zap.String("dynamic_url", dynamicURL))
+				zap.String("user_id", usr.UserID))
 
 			// Create a copy of the user to avoid side effects on other goroutines/cache
 			userCopy := *usr
@@ -181,8 +179,7 @@ func (m *Manager) SendWithFallback(ctx context.Context, notif *notification.Noti
 		available, dynamicURL, err := m.presenceRepo.IsAvailable(ctx, usr.UserID)
 		if err == nil && available && dynamicURL != "" {
 			m.logger.Info("Smart Delivery: Overriding static webhook with dynamic URL (fallback path)",
-				zap.String("user_id", usr.UserID),
-				zap.String("dynamic_url", dynamicURL))
+				zap.String("user_id", usr.UserID))
 			userCopy := *usr
 			userCopy.WebhookURL = dynamicURL
 			usr = &userCopy
