@@ -50,8 +50,27 @@ test('partial webhook fanout reconciles accepted siblings and retains the correc
  await s.run();await s.flush();assert.deepEqual(s.invented,[]);assert.ok(s.data.notifications.some(n=>n.notification_id==='stored-a'));assert.equal(s.resets,0);assert.equal(s.errors.length,1);assert.equal(s.flight.current,false);s.scope.stop?.();
 });
 test('multiple polling passes do not recount receipts pushed off a small visible page',async()=>{
- const s=exercise({pageSize:1});await s.run();await s.flush();assert.equal(s.data.total,3);
+ const reads={a:0,b:0};
+ const s=exercise({pageSize:1,notificationsAPI:{sendBulk:async()=>({sent:2,total:2,items:[receipt('a'),receipt('b')]}),get:async(_key,id)=>{
+  const userId=id.slice(7);
+  return {...record(userId),status:++reads[userId]===1?'processing':'sent'};
+ }}});await s.run();await s.flush();assert.equal(s.data.total,3);
  const [key,timer]=[...s.timers][0];s.timers.delete(key);timer.fn();await s.flush();assert.equal(s.data.total,3);assert.equal(s.data.notifications.length,1);s.scope.stop?.();
+});
+test('small bulk sends keep checking unfinished receipts after the original refresh window',async()=>{
+ const reads={a:0,b:0};
+ const s=exercise({notificationsAPI:{sendBulk:async()=>({sent:2,total:2,items:[receipt('a'),receipt('b')]}),get:async(_key,id)=>{
+  const userId=id.slice(7);
+  reads[userId]++;
+  return {...record(userId),status:userId==='b'&&reads.b<5?'processing':'sent'};
+ }}});
+ await s.run();await s.flush();
+ const delays=[];
+ while(s.timers.size){const [id,timer]=[...s.timers][0];s.timers.delete(id);delays.push(timer.delay);timer.fn();await s.flush();}
+ assert.equal(s.data.notifications.find(row=>row.notification_id==='stored-b').status,'sent');
+ assert.deepEqual(reads,{a:1,b:5});
+ assert.deepEqual(delays,[500,1000,2000,4000]);
+ assert.equal(s.data.total,3);
 });
 test('stopping a pending multi-receipt pass prevents later sibling reads',async()=>{
  let release;const waiting=new Promise(r=>release=r);const reads=[];

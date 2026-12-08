@@ -228,12 +228,17 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
         let expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
         let reportedReadError = false;
         let stopped = false;
+        let pendingReceipts = accepted;
+        const smallImmediateBatch = accepted.length <= pageSize && !accepted.some(receipt => receipt.scheduled_at);
         const acceptedMatches = new Map<string, boolean>();
         const stop = startHistoryRevalidation({
+            delays: smallImmediateBatch ? [500, 1000, 2000, 4000, 8000] : undefined,
+            continueWhile: () => pendingReceipts.length > 0,
             read: async () => {
                 // Keep reads serial within each pass, including large recipient selections.
                 const records: (Notification | null)[] = [];
-                for (const receipt of accepted) {
+                const unfinished: Partial<Notification>[] = [];
+                for (const receipt of pendingReceipts) {
                     if (stopped || !advancedHistoryScope.active || getApiQueryCacheRevision(notificationsCacheKey) !== expectedRevision) break;
                     try {
                         const stored = await notificationsAPI.get(apiKey, receipt.notification_id!);
@@ -241,10 +246,13 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                             || (receipt.user_id !== undefined && (stored.user_id || '') !== receipt.user_id)
                             || (receipt.channel !== undefined && stored.channel !== receipt.channel)) throw new Error('Receipt mismatch');
                         records.push(stored);
+                        if (['pending', 'queued', 'processing'].includes(stored.status)) unfinished.push(receipt);
                     } catch {
                         records.push(null);
+                        unfinished.push(receipt);
                     }
                 }
+                pendingReceipts = unfinished;
                 return records;
             },
             isCurrent: () => !stopped && advancedHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === expectedRevision,
