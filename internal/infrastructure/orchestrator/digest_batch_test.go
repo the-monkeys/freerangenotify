@@ -231,6 +231,35 @@ func TestDigestBatchStillSendsLegacyEventsForActiveRules(t *testing.T) {
 	}
 }
 
+func TestDigestBatchNewManagerRecoversQueuedEvents(t *testing.T) {
+	dm, sender, repo, key := digestBatchFixture(t, 2)
+	ctx := context.Background()
+	digestBatchAdd(t, dm, "queued-first")
+	digestBatchAdd(t, dm, "queued-second")
+	if err := dm.redisClient.ZAdd(ctx, digestFlushKey, &redis.Z{Score: 1, Member: key}).Err(); err != nil {
+		t.Fatal(err)
+	}
+	dm.Shutdown()
+
+	client := redis.NewClient(&redis.Options{Addr: dm.redisClient.Options().Addr})
+	t.Cleanup(func() { _ = client.Close() })
+	replacement := NewDigestManager(dm.digestRepo, repo, sender, client, zap.NewNop())
+	t.Cleanup(replacement.Shutdown)
+	replacement.flushReady(ctx)
+	replacement.flushReady(ctx)
+
+	if got := digestBatchIDs(t, sender.sent); !reflect.DeepEqual(got, []string{"queued-first", "queued-second"}) || sender.calls != 1 {
+		t.Fatalf("replacement manager delivered %v across %d sends", got, sender.calls)
+	}
+	sort.Strings(repo.marked)
+	if !reflect.DeepEqual(repo.marked, []string{"queued-first", "queued-second"}) {
+		t.Fatalf("replacement manager marked %v", repo.marked)
+	}
+	if err := client.ZScore(ctx, digestFlushKey, key).Err(); err != redis.Nil {
+		t.Fatalf("replacement manager retained the completed schedule: %v", err)
+	}
+}
+
 func TestDigestBatchCapPreservesEveryEvent(t *testing.T) {
 	for _, tc := range []struct {
 		cap  int
