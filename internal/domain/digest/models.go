@@ -7,18 +7,19 @@ import (
 
 // DigestRule defines how notifications should be batched before delivery.
 type DigestRule struct {
-	ID            string    `json:"id"`
-	AppID         string    `json:"app_id"`
-	EnvironmentID string    `json:"environment_id,omitempty"`
-	Name          string    `json:"name"`
-	DigestKey     string    `json:"digest_key"`
-	Window        string    `json:"window"`
-	Channel       string    `json:"channel"`
-	TemplateID    string    `json:"template_id"`
-	MaxBatch      int       `json:"max_batch"`
-	Status        string    `json:"status"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID              string    `json:"id"`
+	AppID           string    `json:"app_id"`
+	EnvironmentID   string    `json:"environment_id,omitempty"`
+	Name            string    `json:"name"`
+	DigestKey       string    `json:"digest_key"`
+	Window          string    `json:"window"`
+	Channel         string    `json:"channel"`
+	TemplateID      string    `json:"template_id"`
+	MaxBatch        int       `json:"max_batch"`
+	Status          string    `json:"status"`
+	QueueGeneration string    `json:"queue_generation,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // Repository for digest rules.

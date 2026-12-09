@@ -616,3 +616,22 @@ Used the same six-service Compose cluster `frn-biz-9148443b4bbc45709f66d4309a25f
 Both test rules are inactive. Retained existing data and the new synthetic fixtures and receipts. No event was replayed, no rule deleted, and no cluster service restarted. API health ended at HTTP 200. Evidence is in `output/digest-rules-20261209-evidence.json` and `output/digest-rules-20261209-worker.log`. No credentials are in either record.
 
 Digest Rules release sign-off remains open. The in-flight case needs a product decision on whether disabling should cancel queued events or preserve their delivery. Changing it can drop events that were already accepted. Also pending are user-group partitioning within one recipient, live retry and late-arrival behavior, other delivery channels, complete role and device coverage, and permanent delete. No product code was changed in this pass. No push, CI, production changes or growth measurements.
+
+### 2026-12-09 Digest Rules cancellation fix
+
+Dave confirmed that disabling a rule must cancel events still queued for that digest. The worker now marks those sources Cancelled, removes their accumulator members, and sends no consolidated notification. A temporary rule lookup failure keeps the events queued for retry. Re-enabling keeps the cancellation in effect for older events and permits newly admitted events. The worker checks the rule between chunks and preserves a chunk already submitted for delivery.
+
+The three new regression cases reproduced one unwanted send for a disabled rule, one unwanted send on a temporary lookup failure, and two sends when disabled between chunks. All 11 Digest Manager test cases passed on isolated nonpersistent Redis after the fix, including cap 0/1/2, legacy pending events, re-enable, failed-send retries, and an arrival during a flush. All four focused Digest Rule service tests passed. Evidence `output/digest-rules-1209-red.log`, `output/digest-rules-1209-green.log`, and `output/digest-rules-1209-service-tests.log`.
+
+PASS, responsive rules list in the inbuilt browser at 390, 768 and 1440 CSS pixels. The enable control was 72 × 44 px and the actions menu was 44 × 44 px at each width. The table's overflow stayed inside its scroll container on mobile and tablet. There was no page-level horizontal overflow, and the viewport override was reset.
+
+The first offline Docker build lacked cached modules. The retry with locally cached modules was stopped during slow Elasticsearch client compilation under memory pressure. The host rebuild succeeded using Go 1.26.1 and the prior binary flags. Replaced only the API and worker images in the existing six-service project. Verified the deployed binary hashes, original mounts, ports, environment and private networks, four unchanged peer identities, and API HTTP 200. Evidence `output/digest-rules-1209-activation.log`.
+
+| Fixed-build check | Result |
+| --- | --- |
+| Disable a rule with an event still queued | **PASS.** Disabled a fresh 65-second rule in the inbuilt browser after Redis confirmed one event was queued. The row became Inactive. At the flush, source `43b3da79-fc87-4000-a01e-161e0563b147` became Cancelled, its accumulator and schedule cleared, Mailpit gained no message, and Notifications gained no In-App digest. The browser showed the Cancelled source in history. |
+| Re-enable before the old batch flushes and group within one subscriber | **PASS.** The pre-disable event stayed Cancelled. Three new events for Amara produced exactly two Email digests. East contained only the two East events and West contained only the West event. The browser showed exactly three digested source entries. |
+| Configured In-App delivery | **PASS.** An active In-App rule consolidated two fresh events into one Sent In-App notification with the rendered count of two, the two expected source IDs and no email. The browser showed the new Sent entry for Elias. |
+| Retained history and final fixture state | **PASS.** The earlier five Email digest history entries were still visible after the rebuild. Both new test rules were visibly inactive at the end. No fixture events were replayed. |
+
+Live evidence `output/digest-rules-1209-retest.json`. Full Digest Rules sign-off remains open for other delivery channels, live dependency recovery beyond isolated retry tests, the complete role matrix and permanent delete. No production traffic, push or CI.

@@ -111,6 +111,9 @@ func (s *digestService) Update(ctx context.Context, id, appID string, req *diges
 		rule.MaxBatch = *req.MaxBatch
 	}
 	if req.Status != nil {
+		if rule.Status == "active" && *req.Status == "inactive" {
+			rule.QueueGeneration = uuid.NewString()
+		}
 		rule.Status = *req.Status
 	}
 

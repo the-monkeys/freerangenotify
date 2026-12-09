@@ -18,25 +18,34 @@ import (
 type digestBatchRules struct {
 	digest.Repository
 	rule *digest.DigestRule
+	err  error
 }
 
 func (r *digestBatchRules) GetActiveByKey(_ context.Context, appID, key string) (*digest.DigestRule, error) {
 	if appID != r.rule.AppID || key != r.rule.DigestKey {
 		return nil, fmt.Errorf("unexpected rule scope")
 	}
+	if r.err != nil || r.rule.Status != "active" {
+		return nil, r.err
+	}
 	return r.rule, nil
 }
 
 type digestBatchNotifications struct {
 	notification.Repository
-	marked []string
+	marked    []string
+	cancelled []string
 }
 
 func (r *digestBatchNotifications) BulkUpdateStatus(_ context.Context, ids []string, status notification.Status) error {
-	if status != notification.StatusDigested {
+	switch status {
+	case notification.StatusDigested:
+		r.marked = append(r.marked, ids...)
+	case notification.StatusCancelled:
+		r.cancelled = append(r.cancelled, ids...)
+	default:
 		return fmt.Errorf("unexpected status %s", status)
 	}
-	r.marked = append(r.marked, ids...)
 	return nil
 }
 
@@ -125,6 +134,9 @@ func digestBatchIDs(t *testing.T, sent []notification.SendRequest) []string {
 			t.Fatal("Rendered count differs from events")
 		}
 		for _, event := range events {
+			if _, ok := event[digestRuleToken]; ok {
+				t.Fatal("Internal rule token leaked into digest content")
+			}
 			id, ok := event["notification_id"].(string)
 			if !ok {
 				t.Fatal("Missing source event ID")
@@ -134,6 +146,89 @@ func digestBatchIDs(t *testing.T, sent []notification.SendRequest) []string {
 	}
 	sort.Strings(ids)
 	return ids
+}
+
+func TestDigestBatchDisabledCancelsWithoutDelivery(t *testing.T) {
+	dm, sender, repo, key := digestBatchFixture(t, 2)
+	digestBatchAdd(t, dm, "pending-event")
+	dm.digestRepo.(*digestBatchRules).rule.Status = "inactive"
+	digestBatchReady(t, dm, key)
+
+	if sender.calls != 0 || len(repo.marked) != 0 || !reflect.DeepEqual(repo.cancelled, []string{"pending-event"}) {
+		t.Fatalf("disabled digest: %d sends, digested %v, cancelled %v", sender.calls, repo.marked, repo.cancelled)
+	}
+	if err := dm.redisClient.ZScore(context.Background(), digestFlushKey, key).Err(); err != redis.Nil {
+		t.Fatalf("disabled digest retained its schedule: %v", err)
+	}
+}
+
+func TestDigestBatchLookupFailureRetainsQueuedEvents(t *testing.T) {
+	dm, sender, repo, key := digestBatchFixture(t, 2)
+	digestBatchAdd(t, dm, "retry-event")
+	rules := dm.digestRepo.(*digestBatchRules)
+	rules.err = fmt.Errorf("rule lookup temporarily unavailable")
+	digestBatchReady(t, dm, key)
+
+	count, err := dm.redisClient.ZCard(context.Background(), key).Result()
+	if sender.calls != 0 || len(repo.marked)+len(repo.cancelled) != 0 || err != nil || count != 1 {
+		t.Fatalf("failed lookup: %d sends, %d queued (%v), digested %v, cancelled %v", sender.calls, count, err, repo.marked, repo.cancelled)
+	}
+	rules.err = nil
+	digestBatchReady(t, dm, key)
+	if got := digestBatchIDs(t, sender.sent); !reflect.DeepEqual(got, []string{"retry-event"}) {
+		t.Fatalf("digest retry delivered %v", got)
+	}
+}
+
+func TestDigestBatchDisableBetweenChunksCancelsRemainder(t *testing.T) {
+	dm, sender, repo, key := digestBatchFixture(t, 1)
+	digestBatchAdd(t, dm, "first")
+	digestBatchAdd(t, dm, "second")
+	sender.onSend = func() { dm.digestRepo.(*digestBatchRules).rule.Status = "inactive" }
+	digestBatchReady(t, dm, key)
+
+	if sender.calls != 1 || len(repo.marked) != 1 || len(repo.cancelled) != 1 {
+		t.Fatalf("disable between chunks: %d sends, digested %v, cancelled %v", sender.calls, repo.marked, repo.cancelled)
+	}
+	got := append(append([]string{}, repo.marked...), repo.cancelled...)
+	sort.Strings(got)
+	if !reflect.DeepEqual(got, []string{"first", "second"}) {
+		t.Fatalf("digest sources after disabling: %v", got)
+	}
+}
+
+func TestDigestBatchReenabledRuleSendsOnlyNewEvents(t *testing.T) {
+	dm, sender, repo, key := digestBatchFixture(t, 2)
+	ctx := context.Background()
+	legacy := redis.Z{Score: 1, Member: `{"notification_id":"legacy-event"}`}
+	if err := dm.redisClient.ZAdd(ctx, key, &legacy).Err(); err != nil {
+		t.Fatal(err)
+	}
+	digestBatchAdd(t, dm, "before-disable")
+	// The service rotates the generation on disable and retains it on enable.
+	dm.digestRepo.(*digestBatchRules).rule.QueueGeneration = "after-disable"
+	digestBatchAdd(t, dm, "after-enable")
+	digestBatchReady(t, dm, key)
+
+	if got := digestBatchIDs(t, sender.sent); !reflect.DeepEqual(got, []string{"after-enable"}) {
+		t.Fatalf("re-enabled digest delivered %v", got)
+	}
+	sort.Strings(repo.cancelled)
+	if !reflect.DeepEqual(repo.cancelled, []string{"before-disable", "legacy-event"}) {
+		t.Fatalf("re-enabled digest cancelled %v", repo.cancelled)
+	}
+}
+
+func TestDigestBatchStillSendsLegacyEventsForActiveRules(t *testing.T) {
+	dm, sender, _, key := digestBatchFixture(t, 2)
+	legacy := redis.Z{Score: 1, Member: `{"notification_id":"legacy-event"}`}
+	if err := dm.redisClient.ZAdd(context.Background(), key, &legacy).Err(); err != nil {
+		t.Fatal(err)
+	}
+	digestBatchReady(t, dm, key)
+	if got := digestBatchIDs(t, sender.sent); !reflect.DeepEqual(got, []string{"legacy-event"}) {
+		t.Fatalf("active rule delivered %v", got)
+	}
 }
 
 func TestDigestBatchCapPreservesEveryEvent(t *testing.T) {

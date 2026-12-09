@@ -98,3 +98,33 @@ func TestDigestWindowForeignUpdateRemainsNotFound(t *testing.T) {
 		t.Fatalf("Foreign request should be404 without writes, got %v", err)
 	}
 }
+
+func TestDigestRuleDisableInvalidatesQueueAcrossReenable(t *testing.T) {
+	ctx := context.Background()
+	rule := digest.DigestRule{ID: "owned-rule", AppID: "owned-app", Status: "active"}
+	repo := &digestWindowRepository{rule: &rule}
+	svc := NewDigestService(repo, zap.NewNop())
+	active, inactive := "active", "inactive"
+
+	if _, err := svc.Update(ctx, rule.ID, rule.AppID, &digest.UpdateRequest{Status: &inactive}); err != nil {
+		t.Fatal(err)
+	}
+	generation := repo.rule.QueueGeneration
+	if generation == "" {
+		t.Fatal("Disabling must invalidate already queued events")
+	}
+	for _, status := range []*string{&inactive, &active} {
+		if _, err := svc.Update(ctx, rule.ID, rule.AppID, &digest.UpdateRequest{Status: status}); err != nil {
+			t.Fatal(err)
+		}
+		if repo.rule.QueueGeneration != generation {
+			t.Fatalf("Status update to %q lost the disabled generation", *status)
+		}
+	}
+	if _, err := svc.Update(ctx, rule.ID, rule.AppID, &digest.UpdateRequest{Status: &inactive}); err != nil {
+		t.Fatal(err)
+	}
+	if repo.rule.QueueGeneration == "" || repo.rule.QueueGeneration == generation {
+		t.Fatal("A subsequent disable must invalidate the newly queued events")
+	}
+}
