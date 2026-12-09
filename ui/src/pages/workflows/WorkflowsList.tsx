@@ -4,6 +4,7 @@ import { readDashboardScope, withDashboardScope } from '../../lib/dashboardScope
 import { workflowsAPI, applicationsAPI } from '../../services/api';
 import type { Workflow, Application } from '../../types';
 import { useApiQuery } from '../../hooks/use-api-query';
+import { useAuth } from '../../contexts/AuthContext';
 import { useDebounce } from '../../hooks/use-debounce';
 import ResourcePicker from '../../components/ResourcePicker';
 import SkeletonTable from '../../components/SkeletonTable';
@@ -48,6 +49,7 @@ interface WorkflowsListProps {
 
 const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId, embedded }) => {
     const navigate = useNavigate();
+    const { user } = useAuth();
     const [params] = useSearchParams();
     const routeScope = readDashboardScope(params.get('scope'));
 
@@ -60,6 +62,18 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
     );
     const apiKey = propApiKey || ownApiKey;
     const scopeAppId = appId || selectedAppId;
+    const { data: selectedApp, loading: loadingSelectedApp } = useApiQuery(
+        () => applicationsAPI.get(selectedAppId!),
+        [selectedAppId, user?.user_id],
+        {
+            enabled: !embedded && !!selectedAppId && !!user,
+            cacheKey: `workflow-app-picker-${user?.user_id}-${selectedAppId}`,
+        },
+    );
+    const selectedAppLabel = selectedApp?.app_id === selectedAppId ? selectedApp?.app_name : undefined;
+    const pickerPlaceholder = selectedAppId
+        ? (loadingSelectedApp ? 'Loading application…' : 'Application unavailable')
+        : 'Select an application...';
 
     // Filters
     const [statusFilter, setStatusFilter] = useState('all');
@@ -171,11 +185,13 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                     <ResourcePicker<Application>
                         label="Application"
                         value={selectedAppId}
+                        selectedLabel={selectedAppLabel}
                         onChange={handleAppSelect}
                         fetcher={async () => applicationsAPI.list()}
                         labelKey="app_name"
                         valueKey="app_id"
-                        placeholder="Select an application..."
+                        placeholder={pickerPlaceholder}
+                        clearable={false}
                         hint="Workflows are scoped to an application"
                     />
                 </div>
@@ -236,11 +252,13 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                     <ResourcePicker<Application>
                         label="Application"
                         value={selectedAppId}
+                        selectedLabel={selectedAppLabel}
                         onChange={handleAppSelect}
                         fetcher={async () => applicationsAPI.list()}
                         labelKey="app_name"
                         valueKey="app_id"
-                        placeholder="Select an application..."
+                        placeholder={pickerPlaceholder}
+                        clearable={false}
                         hint="Workflows are scoped to an application"
                     />
                 </div>

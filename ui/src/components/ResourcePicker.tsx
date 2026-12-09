@@ -7,6 +7,7 @@ import { ChevronsUpDown, Check, X, Loader2 } from 'lucide-react';
 interface ResourcePickerProps<T> {
     label: string;
     value: string | null;
+    selectedLabel?: string;
     onChange: (id: string | null) => void;
     fetcher: () => Promise<T[]>;
     labelKey: keyof T;
@@ -16,11 +17,13 @@ interface ResourcePickerProps<T> {
     placeholder?: string;
     disabled?: boolean;
     required?: boolean;
+    clearable?: boolean;
 }
 
 function ResourcePicker<T>({
     label,
     value,
+    selectedLabel,
     onChange,
     fetcher,
     labelKey,
@@ -30,6 +33,7 @@ function ResourcePicker<T>({
     placeholder = 'Select...',
     disabled = false,
     required = false,
+    clearable = true,
 }: ResourcePickerProps<T>) {
     const fieldId = useId();
     const [open, setOpen] = useState(false);
@@ -67,7 +71,7 @@ function ResourcePicker<T>({
     });
 
     const selectedItem = items.find(item => String(item[valueKey]) === value);
-    const displayLabel = selectedItem ? String(selectedItem[labelKey]) : null;
+    const displayLabel = selectedItem ? String(selectedItem[labelKey]) : value ? selectedLabel : null;
 
     return (
         <div className="space-y-1.5">
@@ -97,7 +101,7 @@ function ResourcePicker<T>({
                             <ChevronsUpDown className="h-4 w-4 text-muted-foreground shrink-0" />
                         </Button>
                     </PopoverTrigger>
-                    {value && (
+                    {value && clearable && (
                         <Button
                             type="button"
                             variant="ghost"
