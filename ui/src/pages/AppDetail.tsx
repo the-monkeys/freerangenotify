@@ -1016,7 +1016,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                 </div>
                             </CardContent>
                         </Card>
-                        <DigestRulesList key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} embedded />
+                        <DigestRulesList key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} canWrite={canWriteMessaging} embedded />
                     </div>
                 )}
 

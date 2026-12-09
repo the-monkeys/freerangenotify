@@ -2,6 +2,7 @@ import React, { useEffect, useId, useMemo, useState } from 'react';
 import { digestRulesAPI, applicationsAPI, notificationsAPI, templatesAPI } from '../../services/api';
 import type { DigestRule, DigestRuleStatus, CreateDigestRuleRequest, Application, Notification, Template } from '../../types';
 import { useApiQuery } from '../../hooks/use-api-query';
+import { useAuth } from '../../contexts/AuthContext';
 import ResourcePicker from '../../components/ResourcePicker';
 import SkeletonTable from '../../components/SkeletonTable';
 import EmptyState from '../../components/EmptyState';
@@ -41,6 +42,7 @@ interface DigestRulesListProps {
     apiKey?: string;
     appId?: string;
     embedded?: boolean;
+    canWrite?: boolean;
 }
 
 const CHANNELS = ['email', 'sms', 'push', 'webhook', 'in_app', 'sse'] as const;
@@ -110,7 +112,8 @@ const DigestedNotificationsPanel: React.FC<{
     );
 };
 
-const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, appId, embedded }) => {
+const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, appId, embedded, canWrite: scopedCanWrite }) => {
+    const { user } = useAuth();
     const formId = useId();
     const [ownApiKey, setOwnApiKey] = useState<string | null>(
         propApiKey || localStorage.getItem('last_api_key')
@@ -120,6 +123,19 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
     );
     const apiKey = propApiKey || ownApiKey;
     const scopeAppId = appId || selectedAppId;
+    const { data: standaloneApp } = useApiQuery(
+        () => applicationsAPI.get(scopeAppId!),
+        [scopeAppId, user?.user_id],
+        {
+            enabled: scopedCanWrite === undefined && !!scopeAppId && !!user,
+            cacheKey: `digest-rule-app-role-${user?.user_id}-${scopeAppId}`,
+            staleTime: 0,
+        },
+    );
+    const resolvedApp = standaloneApp?.app_id === scopeAppId ? standaloneApp : null;
+    const role = resolvedApp?.role;
+    const canWrite = scopedCanWrite ?? (role === 'owner' || role === 'admin' || role === 'editor'
+        || (!role && !!user && resolvedApp?.admin_user_id === user.user_id));
 
     const [page, setPage] = useState(1);
     const offset = (page - 1) * PAGE_SIZE;
@@ -213,6 +229,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
     }, [showEditor, propApiKey, ownApiKey]);
 
     const handleSave = async () => {
+        if (!canWrite) return;
         if (!apiKey || !formName.trim() || !formKey.trim() || !formTemplateId) {
             toast.error('Name, Digest Key, and Template are required');
             return;
@@ -255,7 +272,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
     };
 
     const handleDelete = async () => {
-        if (!apiKey || !deleteTarget) return;
+        if (!canWrite || !apiKey || !deleteTarget) return;
         try {
             await digestRulesAPI.delete(apiKey, deleteTarget.id);
             toast.success('Digest rule deleted');
@@ -267,7 +284,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
     };
 
     const handleToggleStatus = async (rule: DigestRule) => {
-        if (!apiKey) return;
+        if (!canWrite || !apiKey) return;
         const newStatus: DigestRuleStatus = rule.status === 'active' ? 'inactive' : 'active';
         try {
             await digestRulesAPI.update(apiKey, rule.id, { status: newStatus });
@@ -311,10 +328,10 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
                             <Timer className="h-5 w-5 text-muted-foreground" />
                             <h1 className="text-2xl font-semibold text-foreground">Digest Rules</h1>
                         </div>
-                        <Button onClick={openCreate}>
+                        {canWrite && <Button onClick={openCreate}>
                             <Plus className="h-4 w-4 mr-2" />
                             New Rule
-                        </Button>
+                        </Button>}
                     </div>
 
                     {/* App picker (standalone only) */}
@@ -374,10 +391,10 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
             {embedded && (
                 <div className="flex items-center justify-between">
                     <p className="text-sm text-muted-foreground">{total} rule{total !== 1 ? 's' : ''}</p>
-                    <Button size="sm" className="min-h-11" onClick={openCreate}>
+                    {canWrite && <Button size="sm" className="min-h-11" onClick={openCreate}>
                         <Plus className="h-4 w-4 mr-1.5" />
                         New Rule
-                    </Button>
+                    </Button>}
                 </div>
             )}
 
@@ -387,8 +404,8 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
             ) : rules.length === 0 ? (
                 <EmptyState
                     title="No digest rules"
-                    description="Create a digest rule to aggregate notifications over a time window"
-                    action={{ label: 'New Rule', onClick: openCreate }}
+                    description={canWrite ? 'Create a digest rule to aggregate notifications over a time window' : 'No rules have been created for this application.'}
+                    action={canWrite ? { label: 'New Rule', onClick: openCreate } : undefined}
                 />
             ) : (
                 <>
@@ -423,7 +440,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
                                                 <Badge variant="secondary">{rule.channel}</Badge>
                                             </TableCell>
                                             <TableCell>
-                                                {linked ? status : (
+                                                {linked || !canWrite ? status : (
                                                     <Button
                                                         type="button"
                                                         variant="ghost"
@@ -452,17 +469,17 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
                                                                 <List className="h-3.5 w-3.5 mr-2" />
                                                                 View digested notifications
                                                             </DropdownMenuItem>
-                                                            <DropdownMenuItem className="min-h-11" onClick={() => openEdit(rule)}>
+                                                            {canWrite && <DropdownMenuItem className="min-h-11" onClick={() => openEdit(rule)}>
                                                                 <Pencil className="h-3.5 w-3.5 mr-2" />
                                                                 Edit
-                                                            </DropdownMenuItem>
-                                                            <DropdownMenuItem
+                                                            </DropdownMenuItem>}
+                                                            {canWrite && <DropdownMenuItem
                                                                 className="min-h-11 text-destructive"
                                                                 onClick={() => setDeleteTarget(rule)}
                                                             >
                                                                 <Trash2 className="h-3.5 w-3.5 mr-2" />
                                                                 Delete
-                                                            </DropdownMenuItem>
+                                                            </DropdownMenuItem>}
                                                         </DropdownMenuContent>
                                                     </DropdownMenu>
                                                 )}
@@ -501,7 +518,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
 
             {/* Editor Panel */}
             <SlidePanel
-                open={showEditor}
+                open={canWrite && showEditor}
                 onClose={() => setShowEditor(false)}
                 title={editingRule ? 'Edit Digest Rule' : 'New Digest Rule'}
             >
@@ -576,7 +593,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
 
             {/* Delete Confirmation */}
             <ConfirmDialog
-                open={!!deleteTarget}
+                open={canWrite && !!deleteTarget}
                 onOpenChange={(open) => !open && setDeleteTarget(null)}
                 onConfirm={handleDelete}
                 title="Delete Digest Rule"
