@@ -50,17 +50,15 @@ interface WorkflowsListProps {
 const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId, embedded }) => {
     const navigate = useNavigate();
     const { user } = useAuth();
-    const [params] = useSearchParams();
+    const [params, setParams] = useSearchParams();
+    const hasRouteScope = params.has('scope');
     const routeScope = readDashboardScope(params.get('scope'));
 
     // App context (used when not embedded)
-    const [selectedAppId, setSelectedAppId] = useState<string | null>(
-        routeScope?.split(':')[1] || localStorage.getItem('last_app_id')
-    );
-    const [ownApiKey, setOwnApiKey] = useState<string | null>(
-        params.has('scope') ? routeScope : localStorage.getItem('last_api_key')
-    );
-    const apiKey = propApiKey || ownApiKey;
+    const [lastAppId, setLastAppId] = useState(() => localStorage.getItem('last_app_id'));
+    const [lastApiKey, setLastApiKey] = useState(() => localStorage.getItem('last_api_key'));
+    const selectedAppId = hasRouteScope ? routeScope?.split(':')[1] ?? null : lastAppId;
+    const apiKey = propApiKey || (hasRouteScope ? routeScope : lastApiKey);
     const scopeAppId = appId || selectedAppId;
     const { data: selectedApp, loading: loadingSelectedApp } = useApiQuery(
         () => applicationsAPI.get(selectedAppId!),
@@ -123,10 +121,17 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
         try {
             const app = await applicationsAPI.get(appId);
             if (app) {
-                setSelectedAppId(app.app_id);
-                setOwnApiKey(app.api_key);
+                setLastAppId(app.app_id);
+                setLastApiKey(app.api_key);
                 localStorage.setItem('last_app_id', app.app_id);
                 localStorage.setItem('last_api_key', app.api_key);
+                const scope = readDashboardScope(app.api_key);
+                setParams(previous => {
+                    const next = new URLSearchParams(previous);
+                    if (scope) next.set('scope', scope);
+                    else next.delete('scope');
+                    return next;
+                }, { replace: true });
             }
         } catch {
             toast.error('Failed to load application');
