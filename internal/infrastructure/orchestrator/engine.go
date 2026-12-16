@@ -149,6 +149,21 @@ func (e *Engine) executeStep(ctx context.Context, item *queue.WorkflowQueueItem,
 		e.failExecution(ctx, exec, "workflow environment differs from admitted execution; reconcile before retrying")
 		return
 	}
+	// Reject already-consumed continuations before checking a newer definition.
+	if prev, ok := exec.StepResults[item.StepID]; ok && prev.Status == workflow.StepStatusCompleted && exec.CurrentStepID != item.StepID {
+		return
+	}
+	// Older executions have no admission hash. Keep their original queue contract.
+	if exec.AdmittedStepsHash != "" {
+		hash, err := wf.StepsHash()
+		if err != nil || hash != exec.AdmittedStepsHash {
+			const reason = "Workflow steps changed after this run started. Review the new steps before starting another run."
+			if err := e.failWorkflowStep(ctx, exec, exec.CurrentStepID, reason); err != nil {
+				logger.Error("Failed to record changed workflow steps", zap.Error(err))
+			}
+			return
+		}
+	}
 	if item.DigestAttemptID != "" {
 		promoted, err := e.resumeWorkflowDigestContinuation(ctx, exec, wf, item)
 		if err != nil {
@@ -177,9 +192,6 @@ func (e *Engine) executeStep(ctx context.Context, item *queue.WorkflowQueueItem,
 		return
 	}
 
-	if result, exists := exec.StepResults[step.ID]; exists && result.Status == workflow.StepStatusCompleted && exec.CurrentStepID != step.ID {
-		return // Reject an already-consumed continuation or stale Digest timer.
-	}
 	// Check skip_if condition
 	if step.SkipIf != nil {
 		skip, conditionErr := e.evaluateCondition(ctx, step.SkipIf, exec)

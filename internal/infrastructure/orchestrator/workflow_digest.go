@@ -53,7 +53,7 @@ func (e *Engine) digestTransition(ctx context.Context, expected, replacement *wo
 	}
 	return nil
 }
-func (e *Engine) failWorkflowDigest(ctx context.Context, exec *workflow.WorkflowExecution, stepID, message string) error {
+func (e *Engine) failWorkflowStep(ctx context.Context, exec *workflow.WorkflowExecution, stepID, message string) error {
 	if exec.Status != workflow.ExecStatusRunning {
 		return nil
 	}
@@ -78,13 +78,13 @@ func (e *Engine) failWorkflowDigest(ctx context.Context, exec *workflow.Workflow
 }
 func (e *Engine) executeWorkflowDigestStep(ctx context.Context, exec *workflow.WorkflowExecution, wf *workflow.Workflow, step *workflow.Step, logger *zap.Logger) {
 	if _, err := validateWorkflowDigest(exec, wf, step); err != nil {
-		_ = e.failWorkflowDigest(ctx, exec, step.ID, "Invalid Digest configuration")
+		_ = e.failWorkflowStep(ctx, exec, step.ID, "Invalid Digest configuration")
 		return
 	}
 	_, guarded := e.workflowRepo.(workflow.ExecutionTransitionRepository)
 	_, handoff := e.wfQueue.(queue.WorkflowHandoffQueue)
 	if e.redisClient == nil || !guarded || !handoff {
-		_ = e.failWorkflowDigest(ctx, exec, step.ID, "Workflow Digest storage is unavailable")
+		_ = e.failWorkflowStep(ctx, exec, step.ID, "Workflow Digest storage is unavailable")
 		return
 	}
 	store := &workflowDigestStore{client: e.redisClient}
@@ -110,7 +110,7 @@ func (e *Engine) executeWorkflowDigestStep(ctx context.Context, exec *workflow.W
 	}
 	previous := exec.StepResults[step.ID]
 	if previous.Status == workflow.StepStatusCompleted && exec.DigestContinuation == nil {
-		_ = e.failWorkflowDigest(ctx, exec, step.ID, "Digest history requires reconciliation before retry")
+		_ = e.failWorkflowStep(ctx, exec, step.ID, "Digest history requires reconciliation before retry")
 		return
 	}
 	now := time.Now()
@@ -297,7 +297,7 @@ func (e *Engine) reconcileDigestDefinition(ctx context.Context, group *workflowD
 			if err := e.digestLease(ctx, progress.store, group.ID, progress.lease); err != nil {
 				return true, err
 			}
-			if err := e.failWorkflowDigest(ctx, exec, group.Scope.StepID, "Workflow changed while waiting for Digest"); err != nil {
+			if err := e.failWorkflowStep(ctx, exec, group.Scope.StepID, "Workflow changed while waiting for Digest"); err != nil {
 				return true, err
 			}
 		}
@@ -620,7 +620,7 @@ func (e *Engine) resumeWorkflowDigestContinuation(ctx context.Context, exec *wor
 		return false, err
 	}
 	if fingerprint != group.Scope.DefinitionHash {
-		_ = e.failWorkflowDigest(ctx, exec, cont.DigestStepID, "Workflow changed while waiting for Digest")
+		_ = e.failWorkflowStep(ctx, exec, cont.DigestStepID, "Workflow changed while waiting for Digest")
 		return false, nil
 	}
 	raw, err := e.redisClient.Get(ctx, cont.ReceiptKey).Bytes()

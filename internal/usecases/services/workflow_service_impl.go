@@ -201,19 +201,24 @@ func (s *workflowService) TriggerWithOutcome(ctx context.Context, appID string, 
 		firstStepID = wf.Steps[0].ID
 	}
 
+	stepsHash, err := wf.StepsHash()
+	if err != nil {
+		return nil, false, fmt.Errorf("cannot record workflow steps: %w", err)
+	}
 	exec := &workflow.WorkflowExecution{
-		ID:            uuid.New().String(),
-		WorkflowID:    wf.ID,
-		AppID:         appID,
-		EnvironmentID: channelconnection.EnvironmentID(ctx),
-		UserID:        req.UserID,
-		TransactionID: req.TransactionID,
-		CurrentStepID: firstStepID,
-		Status:        workflow.ExecStatusRunning,
-		Payload:       req.Payload,
-		StepResults:   make(map[string]workflow.StepResult),
-		StartedAt:     time.Now(),
-		UpdatedAt:     time.Now(),
+		AdmittedStepsHash: stepsHash,
+		ID:                uuid.New().String(),
+		WorkflowID:        wf.ID,
+		AppID:             appID,
+		EnvironmentID:     channelconnection.EnvironmentID(ctx),
+		UserID:            req.UserID,
+		TransactionID:     req.TransactionID,
+		CurrentStepID:     firstStepID,
+		Status:            workflow.ExecStatusRunning,
+		Payload:           req.Payload,
+		StepResults:       make(map[string]workflow.StepResult),
+		StartedAt:         time.Now(),
+		UpdatedAt:         time.Now(),
 	}
 
 	if err := s.repo.CreateExecution(ctx, exec); err != nil {

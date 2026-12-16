@@ -1,6 +1,9 @@
 package workflow
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"time"
 )
 
@@ -113,8 +116,20 @@ type Condition struct {
 	Value    any               `json:"value"`
 }
 
+// StepsHash binds an execution to its steps, including order and branch targets.
+// Saving an unchanged graph with new workflow notes must not interrupt a wait.
+func (w *Workflow) StepsHash() (string, error) {
+	data, err := json.Marshal(w.Steps)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:]), nil
+}
+
 // WorkflowExecution tracks a single run of a workflow for one subscriber.
 type WorkflowExecution struct {
+	AdmittedStepsHash  string                `json:"admitted_steps_hash,omitempty"`
 	ID                 string                `json:"id"`
 	WorkflowID         string                `json:"workflow_id"`
 	AppID              string                `json:"app_id"`
