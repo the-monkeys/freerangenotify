@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"context"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"strconv"
 	"time"
 
@@ -67,11 +69,9 @@ func (h *TopicHandler) Create(c *fiber.Ctx) error {
 		})
 	}
 
-	if envID, ok := c.Locals("environment_id").(string); ok {
-		req.EnvironmentID = envID
-	}
+	req.EnvironmentID = resourceEnvironment(c)
 
-	t, err := h.service.Create(c.Context(), appID, &req)
+	t, err := h.service.Create(resourceContext(c), appID, &req)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": err.Error(),
@@ -111,10 +111,10 @@ func (h *TopicHandler) List(c *fiber.Ctx) error {
 	// Include linked topics from other apps in a single query.
 	var linkedIDs []string
 	if h.linkRepo != nil && c.Query("owned_only") != "true" {
-		linkedIDs, _ = h.linkRepo.GetAllLinkedResourceIDs(c.Context(), appID, resourcelink.TypeTopic)
+		linkedIDs, _ = h.linkRepo.GetAllLinkedResourceIDs(resourceContext(c), appID, resourcelink.TypeTopic)
 	}
 
-	topics, total, err := h.service.List(c.Context(), appID, envID, linkedIDs, limit, offset)
+	topics, total, err := h.service.List(resourceContext(c), appID, envID, linkedIDs, limit, offset)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": err.Error(),
@@ -148,7 +148,7 @@ func (h *TopicHandler) Get(c *fiber.Ctx) error {
 	appID := c.Locals("app_id").(string)
 	id := c.Params("id")
 
-	t, err := h.service.Get(c.Context(), id, appID)
+	t, err := h.service.Get(resourceContext(c), id, appID)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
 			"error": err.Error(),
@@ -177,7 +177,7 @@ func (h *TopicHandler) GetByKey(c *fiber.Ctx) error {
 	appID := c.Locals("app_id").(string)
 	key := c.Params("key")
 
-	t, err := h.service.GetByKey(c.Context(), appID, key)
+	t, err := h.service.GetByKey(resourceContext(c), appID, key)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
 			"error": err.Error(),
@@ -207,25 +207,25 @@ func (h *TopicHandler) Delete(c *fiber.Ctx) error {
 
 	// Before deleting, check if other apps have imported this topic.
 	// If so, transfer ownership to the first consumer instead of destroying it.
-	if h.linkRepo != nil && h.topicRepo != nil {
-		consumers, _ := h.linkRepo.ListBySourceAndResource(c.Context(), appID, resourcelink.TypeTopic, id)
+	if resourceEnvironment(c) == "default" && h.linkRepo != nil && h.topicRepo != nil {
+		consumers, _ := h.linkRepo.ListBySourceAndResource(resourceContext(c), appID, resourcelink.TypeTopic, id)
 		if len(consumers) > 0 {
-			t, fetchErr := h.topicRepo.GetByID(c.Context(), id)
-			if fetchErr == nil && t != nil && t.AppID == appID {
+			t, fetchErr := h.topicRepo.GetByID(resourceContext(c), id)
+			if fetchErr == nil && t != nil && t.AppID == appID && channelconnection.MatchesEnvironment(resourceContext(c), t.EnvironmentID) {
 				newOwner := consumers[0].TargetAppID
 				t.AppID = newOwner
 				t.UpdatedAt = time.Now()
-				if upErr := h.topicRepo.Update(c.Context(), t); upErr != nil {
+				if upErr := h.topicRepo.Update(resourceContext(c), t); upErr != nil {
 					h.logger.Error("Failed to transfer topic ownership",
 						zap.String("topic_id", id), zap.String("new_owner", newOwner), zap.Error(upErr))
 					return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 						"error": "failed to transfer resource ownership",
 					})
 				}
-				_ = h.linkRepo.Delete(c.Context(), consumers[0].LinkID)
+				_ = h.linkRepo.Delete(resourceContext(c), consumers[0].LinkID)
 				for _, link := range consumers[1:] {
 					link.SourceAppID = newOwner
-					_ = h.linkRepo.UpdateLink(c.Context(), link)
+					_ = h.linkRepo.UpdateLink(resourceContext(c), link)
 				}
 				h.logger.Info("Transferred topic ownership to consumer app",
 					zap.String("topic_id", id), zap.String("from", appID), zap.String("to", newOwner))
@@ -234,13 +234,13 @@ func (h *TopicHandler) Delete(c *fiber.Ctx) error {
 		}
 	}
 
-	err := h.service.Delete(c.Context(), id, appID)
+	err := h.service.Delete(resourceContext(c), id, appID)
 	if err != nil {
 		// If the topic belongs to another app, check if it's linked and unlink instead.
-		if h.linkRepo != nil {
-			exists, _ := h.linkRepo.Exists(c.Context(), appID, resourcelink.TypeTopic, id)
+		if resourceEnvironment(c) == "default" && h.linkRepo != nil {
+			exists, _ := h.linkRepo.Exists(resourceContext(c), appID, resourcelink.TypeTopic, id)
 			if exists {
-				if unlinkErr := h.linkRepo.DeleteByTargetAndResource(c.Context(), appID, resourcelink.TypeTopic, id); unlinkErr != nil {
+				if unlinkErr := h.linkRepo.DeleteByTargetAndResource(resourceContext(c), appID, resourcelink.TypeTopic, id); unlinkErr != nil {
 					h.logger.Error("Failed to unlink imported topic",
 						zap.String("topic_id", id), zap.String("app_id", appID), zap.Error(unlinkErr))
 					return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -298,7 +298,7 @@ func (h *TopicHandler) Update(c *fiber.Ctx) error {
 		})
 	}
 
-	t, err := h.service.Update(c.Context(), id, appID, &req)
+	t, err := h.service.Update(resourceContext(c), id, appID, &req)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": err.Error(),
@@ -344,7 +344,18 @@ func (h *TopicHandler) AddSubscribers(c *fiber.Ctx) error {
 		})
 	}
 
-	if err := h.service.AddSubscribers(c.Context(), topicID, appID, req.UserIDs); err != nil {
+	// Resolve all subscriber IDs before changing membership or triggering a workflow.
+	if h.userRepo == nil {
+		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "Subscriber lookup is unavailable."})
+	}
+	valid, err := topicMembersInScope(resourceContext(c), h.userRepo, appID, req.UserIDs)
+	if err != nil {
+		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "Unable to verify subscribers."})
+	}
+	if !valid {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Subscriber not found in this environment."})
+	}
+	if err := h.service.AddSubscribers(resourceContext(c), topicID, appID, req.UserIDs); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": err.Error(),
 		})
@@ -382,7 +393,7 @@ func (h *TopicHandler) RemoveSubscribers(c *fiber.Ctx) error {
 		})
 	}
 
-	if err := h.service.RemoveSubscribers(c.Context(), topicID, appID, req.UserIDs); err != nil {
+	if err := h.service.RemoveSubscribers(resourceContext(c), topicID, appID, req.UserIDs); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": err.Error(),
 		})
@@ -414,7 +425,7 @@ func (h *TopicHandler) GetSubscribers(c *fiber.Ctx) error {
 	limit, _ := strconv.Atoi(c.Query("limit", "50"))
 	offset, _ := strconv.Atoi(c.Query("offset", "0"))
 
-	subs, total, err := h.service.GetSubscribers(c.Context(), topicID, appID, limit, offset)
+	subs, total, err := h.service.GetSubscribers(resourceContext(c), topicID, appID, limit, offset)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": err.Error(),
@@ -432,7 +443,7 @@ func (h *TopicHandler) GetSubscribers(c *fiber.Ctx) error {
 				"user_id":    sub.UserID,
 				"created_at": sub.CreatedAt,
 			}
-			if u, err := h.userRepo.GetByID(c.Context(), sub.UserID); err == nil && u != nil {
+			if u, err := h.userRepo.GetByID(resourceContext(c), sub.UserID); err == nil && u != nil && u.AppID == appID && channelconnection.MatchesEnvironment(resourceContext(c), u.EnvironmentID) {
 				item["email"] = u.Email
 				if u.FullName != "" {
 					item["full_name"] = u.FullName
@@ -453,4 +464,31 @@ func (h *TopicHandler) GetSubscribers(c *fiber.Ctx) error {
 		}(),
 		"total": total,
 	})
+}
+
+func topicMembersInScope(ctx context.Context, repo user.Repository, appID string, ids []string) (bool, error) {
+	var rows map[string]*user.User
+	var err error
+	reader, batch := repo.(interface {
+		GetByIDs(context.Context, []string) (map[string]*user.User, error)
+	})
+	if batch {
+		rows, err = reader.GetByIDs(ctx, ids)
+		if err != nil {
+			return false, err
+		}
+	}
+	for _, id := range ids {
+		u := rows[id]
+		if !batch {
+			u, err = repo.GetByID(ctx, id)
+			if err != nil {
+				return false, err
+			}
+		}
+		if u == nil || u.UserID != id || u.AppID != appID || !channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
+			return false, nil
+		}
+	}
+	return true, nil
 }

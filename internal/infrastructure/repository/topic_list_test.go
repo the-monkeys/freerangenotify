@@ -21,11 +21,11 @@ func TestTopicListMatchesLinkedDocumentIDsWithinEnvironment(t *testing.T) {
 			require.JSONEq(t, `{
 				"query":{"bool":{"must":[
 					{"bool":{"should":[{"term":{"app_id":"target-app"}},{"ids":{"values":["linked-topic"]}}],"minimum_should_match":1}},
-					{"term":{"environment_id":"development"}}
+					{"bool":{"minimum_should_match":1,"should":[{"term":{"environment_id":"development"}},{"term":{"environment_id.keyword":"development"}}]}}
 				]}},
 				"from":0,"size":20,"sort":[{"created_at":{"order":"desc"}}]
 			}`, string(query))
-			return fileListResponse(r, 200, `{"hits":{"total":{"value":1,"relation":"eq"},"hits":[{"_id":"linked-topic","_source":{"id":"linked-topic","app_id":"source-app","name":"Shared topic"}}]}}`), nil
+			return fileListResponse(r, 200, `{"hits":{"total":{"value":1,"relation":"eq"},"hits":[{"_id":"linked-topic","_source":{"id":"linked-topic","app_id":"source-app","name":"Shared topic","environment_id":"development"}}]}}`), nil
 		}),
 	})
 	require.NoError(t, err)

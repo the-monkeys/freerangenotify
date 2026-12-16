@@ -572,24 +572,25 @@ func (s *NotificationService) sendToTopic(ctx context.Context, req notification.
 		zap.Int("subscriber_count", len(userIDs)))
 
 	bulkReq := notification.BulkSendRequest{
-		AppID:       req.AppID,
-		UserIDs:     userIDs,
-		Channel:     req.Channel,
-		Priority:    req.Priority,
-		Title:       req.Title,
-		Body:        req.Body,
-		Data:        req.Data,
-		TemplateID:  req.TemplateID,
-		Category:    req.Category,
-		ScheduledAt: req.ScheduledAt,
-		Metadata:    req.Metadata,
-		MediaURL:    req.MediaURL,
-		Attachments: req.Attachments,
-		Actions:     req.Actions,
-		Fields:      req.Fields,
-		Mentions:    req.Mentions,
-		Poll:        req.Poll,
-		Style:       req.Style,
+		EnvironmentID: req.EnvironmentID,
+		AppID:         req.AppID,
+		UserIDs:       userIDs,
+		Channel:       req.Channel,
+		Priority:      req.Priority,
+		Title:         req.Title,
+		Body:          req.Body,
+		Data:          req.Data,
+		TemplateID:    req.TemplateID,
+		Category:      req.Category,
+		ScheduledAt:   req.ScheduledAt,
+		Metadata:      req.Metadata,
+		MediaURL:      req.MediaURL,
+		Attachments:   req.Attachments,
+		Actions:       req.Actions,
+		Fields:        req.Fields,
+		Mentions:      req.Mentions,
+		Poll:          req.Poll,
+		Style:         req.Style,
 	}
 
 	results, err := s.SendBulk(ctx, bulkReq)
@@ -900,6 +901,7 @@ func (s *NotificationService) sendBulk(ctx context.Context, req notification.Bul
 
 // Broadcast sends a notification to all users of an application (or triggers workflows when WorkflowTriggerID is set).
 func (s *NotificationService) Broadcast(ctx context.Context, req notification.BroadcastRequest) (*notification.BroadcastResult, error) {
+	ctx = channelconnection.WithEnvironment(ctx, req.EnvironmentID)
 	// Validate request
 	if err := req.Validate(); err != nil {
 		return nil, err

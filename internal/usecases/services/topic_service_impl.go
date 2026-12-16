@@ -3,10 +3,10 @@ package services
 import (
 	"context"
 	"fmt"
-	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/topic"
 	"github.com/the-monkeys/freerangenotify/internal/domain/workflow"
 	pkgerrors "github.com/the-monkeys/freerangenotify/pkg/errors"
@@ -34,7 +34,7 @@ func (s *topicService) SetWorkflowService(ws workflow.Service) {
 }
 
 func (s *topicService) Create(ctx context.Context, appID string, req *topic.CreateRequest) (*topic.Topic, error) {
-	// Check for duplicate key within the app
+	// Keys are unique inside the authenticated application environment.
 	existing, err := s.repo.GetByKey(ctx, appID, req.Key)
 	if err == nil && existing != nil {
 		return nil, pkgerrors.New(pkgerrors.ErrCodeConflict,
@@ -44,7 +44,7 @@ func (s *topicService) Create(ctx context.Context, appID string, req *topic.Crea
 	t := &topic.Topic{
 		ID:                   uuid.New().String(),
 		AppID:                appID,
-		EnvironmentID:        req.EnvironmentID,
+		EnvironmentID:        channelconnection.EnvironmentID(ctx),
 		Name:                 req.Name,
 		Key:                  req.Key,
 		Description:          req.Description,
@@ -70,7 +70,7 @@ func (s *topicService) Get(ctx context.Context, id, appID string) (*topic.Topic,
 	if err != nil {
 		return nil, pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
-	if t.AppID != appID {
+	if t == nil || t.AppID != appID || !channelconnection.MatchesEnvironment(ctx, t.EnvironmentID) {
 		return nil, pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
 	return t, nil
@@ -78,7 +78,7 @@ func (s *topicService) Get(ctx context.Context, id, appID string) (*topic.Topic,
 
 func (s *topicService) GetByKey(ctx context.Context, appID, key string) (*topic.Topic, error) {
 	t, err := s.repo.GetByKey(ctx, appID, key)
-	if err != nil {
+	if err != nil || t == nil || t.AppID != appID || !channelconnection.MatchesEnvironment(ctx, t.EnvironmentID) {
 		return nil, pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
 	return t, nil
@@ -104,7 +104,7 @@ func (s *topicService) Delete(ctx context.Context, id, appID string) error {
 	if err != nil {
 		return pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
-	if t.AppID != appID {
+	if t == nil || t.AppID != appID || !channelconnection.MatchesEnvironment(ctx, t.EnvironmentID) {
 		return pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
 
@@ -124,7 +124,7 @@ func (s *topicService) Update(ctx context.Context, id, appID string, req *topic.
 	if err != nil {
 		return nil, pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
-	if t.AppID != appID {
+	if t == nil || t.AppID != appID || !channelconnection.MatchesEnvironment(ctx, t.EnvironmentID) {
 		return nil, pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
 
@@ -156,7 +156,7 @@ func (s *topicService) AddSubscribers(ctx context.Context, topicID, appID string
 	if err != nil {
 		return pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
-	if t.AppID != appID {
+	if t == nil || t.AppID != appID || !channelconnection.MatchesEnvironment(ctx, t.EnvironmentID) {
 		return pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
 
@@ -196,7 +196,7 @@ func (s *topicService) RemoveSubscribers(ctx context.Context, topicID, appID str
 	if err != nil {
 		return pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
-	if t.AppID != appID {
+	if t == nil || t.AppID != appID || !channelconnection.MatchesEnvironment(ctx, t.EnvironmentID) {
 		return pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
 
@@ -217,7 +217,7 @@ func (s *topicService) GetSubscribers(ctx context.Context, topicID, appID string
 	if err != nil {
 		return nil, 0, pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
-	if t.AppID != appID {
+	if t == nil || t.AppID != appID || !channelconnection.MatchesEnvironment(ctx, t.EnvironmentID) {
 		return nil, 0, pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
 
@@ -230,7 +230,7 @@ func (s *topicService) GetSubscriberUserIDs(ctx context.Context, topicID, appID 
 	if err != nil {
 		return nil, pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
-	if t.AppID != appID {
+	if t == nil || t.AppID != appID || !channelconnection.MatchesEnvironment(ctx, t.EnvironmentID) {
 		return nil, pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
 	}
 

@@ -201,16 +201,17 @@ func (p *SchedulePoller) resolveUserIDs(ctx context.Context, sch *schedule.Workf
 		if p.topicSvc == nil {
 			return nil, fmt.Errorf("topics feature is not enabled")
 		}
-		return p.topicSvc.GetSubscriberUserIDs(ctx, sch.TopicID, sch.AppID)
+		return p.topicSvc.GetSubscriberUserIDs(channelconnection.WithEnvironment(ctx, sch.EnvironmentID), sch.TopicID, sch.AppID)
 	case schedule.TargetAll:
 		var userIDs []string
 		limit := 100
 		offset := 0
 		for {
 			users, err := p.userRepo.List(ctx, user.UserFilter{
-				AppID:  sch.AppID,
-				Limit:  limit,
-				Offset: offset,
+				AppID:         sch.AppID,
+				EnvironmentID: sch.EnvironmentID,
+				Limit:         limit,
+				Offset:        offset,
 			})
 			if err != nil {
 				return nil, err

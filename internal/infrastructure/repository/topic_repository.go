@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
+	"github.com/the-monkeys/freerangenotify/internal/infrastructure/esfilter"
+
 	"github.com/elastic/go-elasticsearch/v8"
 	"github.com/the-monkeys/freerangenotify/internal/domain/topic"
 	"go.uber.org/zap"
@@ -51,6 +54,7 @@ func (r *TopicRepository) GetByKey(ctx context.Context, appID, key string) (*top
 				"must": []map[string]interface{}{
 					{"term": map[string]interface{}{"app_id": appID}},
 					{"term": map[string]interface{}{"key": key}},
+					esfilter.Environment(channelconnection.EnvironmentID(ctx)),
 				},
 			},
 		},
@@ -93,11 +97,7 @@ func (r *TopicRepository) List(ctx context.Context, appID, environmentID string,
 			"term": map[string]interface{}{"app_id": appID},
 		})
 	}
-	if environmentID != "" && environmentID != "default" {
-		filters = append(filters, map[string]interface{}{
-			"term": map[string]interface{}{"environment_id": environmentID},
-		})
-	}
+	filters = append(filters, esfilter.Environment(environmentID))
 
 	query := map[string]interface{}{
 		"query": map[string]interface{}{
@@ -275,7 +275,9 @@ func (r *TopicRepository) GetUserTopics(ctx context.Context, appID, userID strin
 		if err := mapToStruct(hit, &t); err != nil {
 			continue
 		}
-		topics = append(topics, &t)
+		if t.AppID == appID && channelconnection.MatchesEnvironment(ctx, t.EnvironmentID) {
+			topics = append(topics, &t)
+		}
 	}
 	return topics, nil
 }
