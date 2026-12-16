@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/elastic/go-elasticsearch/v8"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/digest"
+	"github.com/the-monkeys/freerangenotify/internal/infrastructure/esfilter"
 	"go.uber.org/zap"
 )
 
@@ -47,6 +49,7 @@ func (r *DigestRepository) GetActiveByKey(ctx context.Context, appID, digestKey 
 				"must": []map[string]interface{}{
 					{"term": map[string]interface{}{"app_id": appID}},
 					{"term": map[string]interface{}{"digest_key": digestKey}},
+					esfilter.Environment(channelconnection.EnvironmentID(ctx)),
 					{"term": map[string]interface{}{"status": "active"}},
 				},
 			},
@@ -86,11 +89,7 @@ func (r *DigestRepository) List(ctx context.Context, appID, environmentID string
 			"term": map[string]interface{}{"app_id": appID},
 		})
 	}
-	if environmentID != "" && environmentID != "default" {
-		filters = append(filters, map[string]interface{}{
-			"term": map[string]interface{}{"environment_id": environmentID},
-		})
-	}
+	filters = append(filters, esfilter.Environment(environmentID))
 
 	query := map[string]interface{}{
 		"query": map[string]interface{}{

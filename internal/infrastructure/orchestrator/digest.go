@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/go-redis/redis/v8"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/digest"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"go.uber.org/zap"
@@ -15,9 +17,10 @@ import (
 
 // Redis key patterns for digest
 const (
-	digestKeyPrefix = "frn:digest:"
-	digestFlushKey  = "frn:digest:flush"
-	digestRuleToken = "_digest_rule_queue_token"
+	digestKeyPrefix       = "frn:digest:"
+	scopedDigestKeyPrefix = "frn:digest-env:"
+	digestFlushKey        = "frn:digest:flush"
+	digestRuleToken       = "_digest_rule_queue_token"
 )
 
 // DigestManager manages notification digesting using Redis sorted sets.
@@ -66,8 +69,9 @@ func (dm *DigestManager) MatchesDigestRule(ctx context.Context, notif *notificat
 		return nil, ""
 	}
 
+	ctx = channelconnection.WithEnvironment(ctx, notif.EnvironmentID)
 	rule, err := dm.digestRepo.GetActiveByKey(ctx, notif.AppID, keyStr)
-	if err != nil || rule == nil {
+	if err != nil || rule == nil || rule.AppID != notif.AppID || !channelconnection.MatchesEnvironment(ctx, rule.EnvironmentID) {
 		return nil, ""
 	}
 
@@ -83,7 +87,12 @@ func (dm *DigestManager) Accumulate(ctx context.Context, notif *notification.Not
 		groupVal = fmt.Sprintf("%v", v)
 	}
 
-	redisKey := fmt.Sprintf("%s%s:%s:%s:%s", digestKeyPrefix, notif.AppID, digestKeyValue, notif.UserID, groupVal)
+	// Preserve the default key format, including already queued events.
+	prefix := digestKeyPrefix
+	if env := notif.EnvironmentID; env != "" && env != "default" {
+		prefix = scopedDigestKeyPrefix + env + ":"
+	}
+	redisKey := fmt.Sprintf("%s%s:%s:%s:%s", prefix, notif.AppID, digestKeyValue, notif.UserID, groupVal)
 
 	// Serialize notification payload for accumulation
 	payload := map[string]interface{}{
@@ -235,11 +244,15 @@ func (dm *DigestManager) flushOneDigest(ctx context.Context, redisKey string) er
 		return fmt.Errorf("invalid digest accumulator key")
 	}
 
+	ctx = channelconnection.WithEnvironment(ctx, parts.environmentID)
 	for len(events) > 0 {
 		// Recheck after each chunk so a disabled rule cannot send the remainder.
 		rule, err := dm.digestRepo.GetActiveByKey(ctx, parts.appID, parts.digestKey)
 		if err != nil {
 			return fmt.Errorf("failed to look up digest rule: %w", err)
+		}
+		if rule != nil && (rule.AppID != parts.appID || !channelconnection.MatchesEnvironment(ctx, rule.EnvironmentID)) {
+			return fmt.Errorf("digest rule does not match the queued environment")
 		}
 		deliver := events[0].matches(rule)
 		limit := len(events)
@@ -258,7 +271,7 @@ func (dm *DigestManager) flushOneDigest(ctx context.Context, redisKey string) er
 				content = append(content, event.content)
 			}
 			req := notification.SendRequest{
-				AppID: parts.appID, UserID: parts.userID, Channel: notification.Channel(rule.Channel),
+				AppID: parts.appID, EnvironmentID: parts.environmentID, UserID: parts.userID, Channel: notification.Channel(rule.Channel),
 				TemplateID: rule.TemplateID, Priority: notification.PriorityNormal,
 				Title: fmt.Sprintf("You have %d new notifications", len(batch)),
 				Body:  fmt.Sprintf("%d notifications have been batched for you.", len(batch)),
@@ -315,28 +328,37 @@ func (dm *DigestManager) Shutdown() {
 
 // digestKeyParts holds parsed components of a digest Redis key.
 type digestKeyParts struct {
-	appID     string
-	digestKey string
-	userID    string
-	groupVal  string
+	environmentID string
+	appID         string
+	digestKey     string
+	userID        string
+	groupVal      string
 }
 
 // parseDigestKey extracts app_id, digest_key, user_id, and group_val from a digest Redis key.
 // Key format: frn:digest:{app_id}:{digest_key}:{user_id}:{group_val}
 func parseDigestKey(key string) *digestKeyParts {
-	prefix := digestKeyPrefix
-	if len(key) <= len(prefix) {
-		return nil
+	remainder, legacy := strings.CutPrefix(key, digestKeyPrefix)
+	var env string
+	if !legacy {
+		scoped, ok := strings.CutPrefix(key, scopedDigestKeyPrefix)
+		if !ok {
+			return nil
+		}
+		env, remainder, ok = strings.Cut(scoped, ":")
+		if !ok || env == "" || env == "default" {
+			return nil
+		}
 	}
-	remainder := key[len(prefix):]
 	parts := splitN(remainder, ":", 4)
 	if len(parts) < 3 {
 		return nil
 	}
 	result := &digestKeyParts{
-		appID:     parts[0],
-		digestKey: parts[1],
-		userID:    parts[2],
+		environmentID: env,
+		appID:         parts[0],
+		digestKey:     parts[1],
+		userID:        parts[2],
 	}
 	if len(parts) == 4 {
 		result.groupVal = parts[3]

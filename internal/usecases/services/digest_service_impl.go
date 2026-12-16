@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/digest"
 	"github.com/the-monkeys/freerangenotify/pkg/errors"
 	"go.uber.org/zap"
@@ -61,7 +62,7 @@ func (s *digestService) Get(ctx context.Context, id, appID string) (*digest.Dige
 	if err != nil {
 		return nil, errors.NotFound("digest_rule", id)
 	}
-	if rule.AppID != appID {
+	if rule == nil || rule.AppID != appID || !channelconnection.MatchesEnvironment(ctx, rule.EnvironmentID) {
 		return nil, errors.NotFound("digest_rule", id)
 	}
 	return rule, nil
@@ -82,7 +83,7 @@ func (s *digestService) Update(ctx context.Context, id, appID string, req *diges
 	if err != nil {
 		return nil, errors.NotFound("digest_rule", id)
 	}
-	if rule.AppID != appID {
+	if rule == nil || rule.AppID != appID || !channelconnection.MatchesEnvironment(ctx, rule.EnvironmentID) {
 		return nil, errors.NotFound("digest_rule", id)
 	}
 
@@ -139,7 +140,7 @@ func (s *digestService) Delete(ctx context.Context, id, appID string) error {
 	if err != nil {
 		return errors.NotFound("digest_rule", id)
 	}
-	if rule.AppID != appID {
+	if rule == nil || rule.AppID != appID || !channelconnection.MatchesEnvironment(ctx, rule.EnvironmentID) {
 		return errors.NotFound("digest_rule", id)
 	}
 
