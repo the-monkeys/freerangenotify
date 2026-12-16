@@ -4,7 +4,7 @@ import { readDashboardScope, withDashboardScope } from '../../lib/dashboardScope
 import { workflowsAPI, applicationsAPI } from '../../services/api';
 import type { Workflow, Application } from '../../types';
 import { useApiQuery } from '../../hooks/use-api-query';
-import { useAuth } from '../../contexts/AuthContext';
+import { useWorkflowAccess } from './useWorkflowAccess';
 import { useDebounce } from '../../hooks/use-debounce';
 import ResourcePicker from '../../components/ResourcePicker';
 import SkeletonTable from '../../components/SkeletonTable';
@@ -45,11 +45,11 @@ interface WorkflowsListProps {
     apiKey?: string;
     appId?: string;
     embedded?: boolean;
+    canWrite?: boolean;
 }
 
-const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId, embedded }) => {
+const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId, embedded, canWrite: embeddedCanWrite }) => {
     const navigate = useNavigate();
-    const { user } = useAuth();
     const [params, setParams] = useSearchParams();
     const hasRouteScope = params.has('scope');
     const routeScope = readDashboardScope(params.get('scope'));
@@ -60,14 +60,9 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
     const selectedAppId = hasRouteScope ? routeScope?.split(':')[1] ?? null : lastAppId;
     const apiKey = propApiKey || (hasRouteScope ? routeScope : lastApiKey);
     const scopeAppId = appId || selectedAppId;
-    const { data: selectedApp, loading: loadingSelectedApp } = useApiQuery(
-        () => applicationsAPI.get(selectedAppId!),
-        [selectedAppId, user?.user_id],
-        {
-            enabled: !embedded && !!selectedAppId && !!user,
-            cacheKey: `workflow-app-picker-${user?.user_id}-${selectedAppId}`,
-        },
-    );
+    const { app: selectedApp, loading: loadingSelectedApp, canWrite: standaloneCanWrite } =
+        useWorkflowAccess(embedded ? null : selectedAppId);
+    const canWrite = embedded ? embeddedCanWrite === true : standaloneCanWrite;
     const selectedAppLabel = selectedApp?.app_id === selectedAppId ? selectedApp?.app_name : undefined;
     const pickerPlaceholder = selectedAppId
         ? (loadingSelectedApp ? 'Loading application…' : 'Application unavailable')
@@ -139,7 +134,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
     };
 
     const handleDelete = async () => {
-        if (!deleteTarget || !apiKey) return;
+        if (!canWrite || !deleteTarget || !apiKey) return;
         setDeleting(true);
         try {
             await workflowsAPI.delete(apiKey, deleteTarget.id);
@@ -154,7 +149,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
     };
 
     const handleToggleStatus = async (w: Workflow) => {
-        if (!apiKey) return;
+        if (!canWrite || !apiKey) return;
         const newStatus = w.status === 'active' ? 'inactive' : 'active';
         try {
             await workflowsAPI.update(apiKey, w.id, { status: newStatus });
@@ -166,7 +161,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
     };
 
     const handleDuplicate = async (w: Workflow) => {
-        if (!apiKey) return;
+        if (!canWrite || !apiKey) return;
         try {
             await workflowsAPI.create(apiKey, {
                 name: `${w.name} (copy)`,
@@ -226,10 +221,10 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                         <Button type="button" variant="outline" className="min-h-11" onClick={() => navigate(withDashboardScope('/workflows/executions', apiKey))}>
                             Execution History
                         </Button>
-                        <Button type="button" className="min-h-11" onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
+                        {canWrite && <Button type="button" className="min-h-11" onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
                             <Plus className="h-4 w-4 mr-2" />
                             New Workflow
-                        </Button>
+                        </Button>}
                     </div>
                 </div>
             )}
@@ -243,10 +238,10 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                         <Button type="button" variant="outline" className="min-h-11" onClick={() => navigate(withDashboardScope('/workflows/executions', apiKey))}>
                             Execution History
                         </Button>
-                        <Button type="button" className="min-h-11" size="sm" onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
+                        {canWrite && <Button type="button" className="min-h-11" size="sm" onClick={() => navigate(withDashboardScope('/workflows/new', apiKey))}>
                             <Plus className="h-4 w-4 mr-1.5" />
                             New Workflow
-                        </Button>
+                        </Button>}
                     </div>
                 </div>
             )}
@@ -303,9 +298,9 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                     {!loading && workflows.length === 0 && (
                         <EmptyState
                             title="No workflows yet"
-                            description="Create your first multi-step notification flow"
+                            description={canWrite ? "Create your first multi-step notification flow" : "No workflows match this view."}
                             icon={<WorkflowIcon className="h-12 w-12" />}
-                            action={{ label: 'Create Workflow', onClick: () => navigate(withDashboardScope('/workflows/new', apiKey)) }}
+                            action={canWrite ? { label: 'Create Workflow', onClick: () => navigate(withDashboardScope('/workflows/new', apiKey)) } : undefined}
                         />
                     )}
 
@@ -330,8 +325,8 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                                         return (
                                             <TableRow
                                                 key={w.id}
-                                                className={linked ? undefined : "cursor-pointer hover:bg-muted/50"}
-                                                onClick={linked ? undefined : () => navigate(withDashboardScope(`/workflows/${w.id}`, apiKey))}
+                                                className={linked || !canWrite ? undefined : "cursor-pointer hover:bg-muted/50"}
+                                                onClick={linked || !canWrite ? undefined : () => navigate(withDashboardScope(`/workflows/${w.id}`, apiKey))}
                                             >
                                                 <TableCell className="font-medium">
                                                     {w.name}
@@ -344,8 +339,8 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                                                 </TableCell>
                                                 <TableCell onClick={(e) => e.stopPropagation()}>
                                                     <div className="flex items-center gap-2">
-                                                        {!linked && (
-                                                            <Switch checked={w.status === 'active'} onCheckedChange={() => handleToggleStatus(w)} />
+                                                        {canWrite && !linked && (
+                                                            <Switch aria-label={`Toggle ${w.name}`} checked={w.status === 'active'} onCheckedChange={() => handleToggleStatus(w)} />
                                                         )}
                                                         <Badge variant="outline">{w.status}</Badge>
                                                     </div>
@@ -356,10 +351,10 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                                                     {w.updated_at ? timeAgo(w.updated_at) : '—'}
                                                 </TableCell>
                                                 <TableCell onClick={(e) => e.stopPropagation()}>
-                                                    {!linked && (
+                                                    {canWrite && !linked && (
                                                         <DropdownMenu>
                                                             <DropdownMenuTrigger asChild>
-                                                                <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                                                                <Button type="button" aria-label={`Actions for ${w.name}`} variant="ghost" size="sm" className="h-11 w-11 p-0">
                                                                     <MoreHorizontal className="h-4 w-4" />
                                                                 </Button>
                                                             </DropdownMenuTrigger>
@@ -392,7 +387,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
 
             {/* Delete confirm */}
             <ConfirmDialog
-                open={!!deleteTarget}
+                open={canWrite && !!deleteTarget}
                 onOpenChange={() => setDeleteTarget(null)}
                 title="Delete Workflow"
                 description={`Are you sure you want to delete "${deleteTarget?.name}"? This action cannot be undone.`}

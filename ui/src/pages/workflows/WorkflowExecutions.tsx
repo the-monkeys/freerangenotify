@@ -1,3 +1,4 @@
+import { useWorkflowAccess } from './useWorkflowAccess';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { readDashboardScope, withDashboardScope } from '../../lib/dashboardScope';
@@ -50,6 +51,7 @@ const WorkflowExecutions: React.FC = () => {
     const [selectedAppId, setSelectedAppId] = useState<string | null>(
         routeScope?.split(':')[1] || localStorage.getItem('last_app_id')
     );
+    const { canWrite } = useWorkflowAccess(selectedAppId);
     const workflowIdFromUrl = searchParams.get('workflow_id');
     const [workflowFilter, setWorkflowFilter] = useState<string>(workflowIdFromUrl || 'all');
 
@@ -101,7 +103,7 @@ const WorkflowExecutions: React.FC = () => {
     };
 
     const handleCancel = async (execId: string) => {
-        if (!apiKey) return;
+        if (!canWrite || !apiKey) return;
         setCancellingId(execId);
         try {
             await workflowsAPI.cancelExecution(apiKey, execId);
@@ -263,7 +265,7 @@ const WorkflowExecutions: React.FC = () => {
                                                     {timeAgo(exec.started_at)}
                                                 </TableCell>
                                                 <TableCell className="text-right">
-                                                    {exec.status === 'running' && (
+                                                    {canWrite && exec.status === 'running' && (
                                                         <Button
                                                             type="button" className="h-11 w-11 p-0" aria-label={`Cancel execution ${exec.id}`}
                                                             variant="ghost"

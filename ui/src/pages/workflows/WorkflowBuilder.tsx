@@ -1,3 +1,4 @@
+import { useWorkflowAccess } from './useWorkflowAccess';
 import React, { useState, useEffect, useId } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { readDashboardScope, withDashboardScope } from '../../lib/dashboardScope';
@@ -34,6 +35,7 @@ const WorkflowBuilder: React.FC = () => {
     const [selectedAppId, setSelectedAppId] = useState<string | null>(
         routeScope?.split(':')[1] || localStorage.getItem('last_app_id')
     );
+    const {canWrite, loading: checkingAccess} = useWorkflowAccess(selectedAppId);
 
     // Form state
     const [name, setName] = useState('');
@@ -63,7 +65,7 @@ const WorkflowBuilder: React.FC = () => {
 
     // Load existing workflow in edit mode
     useEffect(() => {
-        if (isEditMode && apiKey && id) {
+        if (canWrite && isEditMode && apiKey && id) {
             setLoadingWorkflow(true);
             workflowsAPI.get(apiKey, id)
                 .then((w: Workflow) => {
@@ -76,7 +78,7 @@ const WorkflowBuilder: React.FC = () => {
                 .catch(() => toast.error('Failed to load workflow'))
                 .finally(() => setLoadingWorkflow(false));
         }
-    }, [isEditMode, apiKey, id]);
+    }, [isEditMode, apiKey, id, canWrite]);
 
     const handleAppSelect = async (appId: string | null) => {
         if (!appId) return;
@@ -115,6 +117,7 @@ const WorkflowBuilder: React.FC = () => {
 
     // Save
     const handleSave = async (targetStatus?: WorkflowStatus) => {
+        if (!canWrite) return;
         if (!apiKey) {
             toast.error('Select an application first');
             return;
@@ -157,7 +160,7 @@ const WorkflowBuilder: React.FC = () => {
 
     // Test trigger
     const handleTrigger = async () => {
-        if (!apiKey || !testUserId) return;
+        if (!canWrite || !apiKey || !testUserId) return;
         setTriggering(true);
         try {
             let payload: Record<string, any> = {};
@@ -179,7 +182,7 @@ const WorkflowBuilder: React.FC = () => {
 
     // Test trigger by topic
     const handleTriggerByTopic = async () => {
-        if (!apiKey || !testTopicId) return;
+        if (!canWrite || !apiKey || !testTopicId) return;
         setTriggeringByTopic(true);
         try {
             let payload: Record<string, any> = {};
@@ -221,7 +224,16 @@ const WorkflowBuilder: React.FC = () => {
         );
     }
 
-    if (loadingWorkflow) {
+    if (!checkingAccess && !canWrite) {
+        return (
+            <div className="p-6 space-y-4">
+                <p role="status">You need editing access to create or change workflows.</p>
+                <Button onClick={() => navigate(withDashboardScope('/workflows', apiKey))}>Back to Workflows</Button>
+            </div>
+        );
+    }
+
+    if (checkingAccess || loadingWorkflow) {
         return (
             <div className="flex items-center justify-center h-64">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />

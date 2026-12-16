@@ -17,7 +17,7 @@ function labelled(doc, text) {
 
 for (const text of ['Name', 'Trigger ID', 'Description']) {
   test(`Workflow ${text} has a programmatically associated visible label`, () => {
-    const Page = loadUI('pages/workflows/WorkflowBuilder.tsx', { 'react-router-dom': router, '../../services/api': {} }, { localStorage: storage }).default;
+    const Page = loadUI('pages/workflows/WorkflowBuilder.tsx', {'./useWorkflowAccess':{useWorkflowAccess:()=>({canWrite:true,loading:false})}, 'react-router-dom': router, '../../services/api': {} }, { localStorage: storage }).default;
     labelled(documentFor(React.createElement(Page)), text);
   });
 }
@@ -38,7 +38,7 @@ for (const [type, config, labels] of stepCases) {
 }
 
 test('Workflow list search and status have explicit accessible names', () => {
-  const Page = loadUI('pages/workflows/WorkflowsList.tsx', {
+  const Page = loadUI('pages/workflows/WorkflowsList.tsx', {'./useWorkflowAccess':{useWorkflowAccess:()=>({canWrite:true,loading:false})},
     'react-router-dom': router, '../../services/api': {},
     '../../hooks/use-api-query': { useApiQuery: () => ({ data: { workflows: [], total: 0 }, loading: false, refetch() {} }) },
   }, { localStorage: storage }).default;
