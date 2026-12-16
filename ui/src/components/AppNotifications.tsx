@@ -41,6 +41,7 @@ import CostEstimate from './notifications/CostEstimate';
 import FailureContext from './notifications/FailureContext';
 import { DeliveryChannelOptions } from './notifications/DeliveryChannelOptions';
 import { WebhookProviderGuidance } from './notifications/WebhookProviderGuidance';
+import { NotificationHistoryTitle, notificationLabel } from './notifications/NotificationHistoryTitle';
 import { NotificationSnoozeActions } from './notifications/NotificationSnoozeActions';
 
 interface AppNotificationsProps {
@@ -3177,9 +3178,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                             </TableHead>}
                                             <TableHead className="hidden md:table-cell">ID</TableHead>
                                             <TableHead className="hidden lg:table-cell">User</TableHead>
-                                            <TableHead>Title</TableHead>
-                                            <TableHead>Channel</TableHead>
-                                            <TableHead>Status</TableHead>
+                                            <TableHead>Message</TableHead>
+                                            <TableHead className="hidden sm:table-cell">Channel</TableHead>
+                                            <TableHead><span className="sm:hidden">Delivery</span><span className="hidden sm:inline">Status</span></TableHead>
                                             <TableHead className="hidden md:table-cell">Scheduled At</TableHead>
                                             <TableHead className="hidden md:table-cell">Sent At</TableHead>
                                             {canWrite && <TableHead className="w-10" />}
@@ -3194,7 +3195,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                             >
                                                 {canWrite && <TableCell onClick={e => e.stopPropagation()}>
                                                     <Checkbox
-                                                        aria-label={`Select notification ${n.content?.title || 'Untitled'} (${n.notification_id})`}
+                                                        aria-label={`Select notification ${notificationLabel(n, templates)} (${n.notification_id})`}
                                                         checked={selectedIds.has(n.notification_id)}
                                                         onCheckedChange={() => toggleSelect(n.notification_id)}
                                                     />
@@ -3206,13 +3207,16 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                         <span className="text-muted-foreground italic">Anonymous (Webhook)</span>
                                                     }
                                                 </TableCell>
-                                                <TableCell className="text-foreground">{n.content?.title || '-'}</TableCell>
-                                                <TableCell>
+                                                <TableCell className="text-foreground">
+                                                    <NotificationHistoryTitle item={n} templates={templates} onOpen={setDetailNotif} />
+                                                </TableCell>
+                                                <TableCell className="hidden sm:table-cell">
                                                     <Badge variant="outline" className="text-xs">
                                                         {n.channel}
                                                     </Badge>
                                                 </TableCell>
                                                 <TableCell>
+                                                    <span className="mb-1 block text-xs sm:hidden">{n.channel}</span>
                                                     <Badge
                                                         variant="outline"
                                                         className={`text-xs uppercase ${getStatusBadgeClass(n.status)}`}
@@ -3287,7 +3291,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                             </div>
                             <div>
                                 <Label className="text-xs text-muted-foreground">Title</Label>
-                                <p className="text-sm font-medium">{detailNotif.content?.title || '-'}</p>
+                                <p className="text-sm font-medium">{detailNotif.content?.title?.trim() || 'No title'}</p>
                             </div>
                             <div>
                                 <Label className="text-xs text-muted-foreground">Body</Label>
