@@ -4,16 +4,31 @@ import {loadUI,React} from './ui-render-helper.mjs';
 
 const clone=value=>JSON.parse(JSON.stringify(value));
 const step={id:'retained-step',name:'Send email',type:'channel',order:1,config:{channel:'email',template_id:'owned-template'},on_success:'next-step',on_failure:'retry-step',metadata:{origin:'imported'}};
-function harness({existing=true}={}) {
- const state=[],effects=[],calls=[];let cursor=0,first=true;
- const hooks={...React,useId:()=> 'workflow-id-test',useState:initial=>{const i=cursor++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;return[state[i],value=>{state[i]=typeof value==='function'?value(state[i]):value}];},useEffect:fn=>{if(first)effects.push(fn)}};
- const workflow={id:'saved-workflow',name:'Owned workflow',trigger_id:'owned-trigger',description:'Retained description',status:'draft',version:1,steps:[step]};
- const Page=loadUI('pages/workflows/WorkflowBuilder.tsx',{'./useWorkflowAccess':{useWorkflowAccess:()=>({canWrite:true,loading:false})},react:hooks,'react-router-dom':{useParams:()=>existing?{id:workflow.id}:{},useNavigate:()=>()=>{},useSearchParams:()=>[new URLSearchParams('scope=dashboard%3Aowned-app')]},'../../services/api':{workflowsAPI:{get:async()=>clone(workflow),update:async(key,id,payload)=>{calls.push(clone(payload));return {...workflow,...clone(payload),steps:payload.steps.map((s,i)=>({...s,id:s.id||`server-step-${i}`}))};},create:async(key,payload)=>{calls.push(clone(payload));return{...workflow,...clone(payload)};}}}},{localStorage:{getItem:()=>null}}).default;
- const render=()=>{cursor=0;const tree=Page();first=false;return tree;};
+function harness({existing=true,active=false}={}) {
+ const win = new EventTarget();
+ const allowed = (type='application:before-navigate') => {
+   const event = new Event(type, {cancelable:true});
+   // Node's Event has a read-only returnValue. BeforeUnloadEvent permits assignment.
+   if (type==='beforeunload') Object.defineProperty(event,'returnValue',{value:'',writable:true});
+   return win.dispatchEvent(event);
+ };
+ const navigation = [];
+ const listeners = [];
+ const state=[],effects=[],calls=[];let cursor=0;
+ const hooks={...React,useId:()=> 'workflow-id-test',useState:initial=>{const i=cursor++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;return[state[i],value=>{state[i]=typeof value==='function'?value(state[i]):value}];},useRef:initial=>{const i=cursor++;return state[i]??={current:initial};},
+ useEffect:(fn,deps)=>{
+   const i=cursor++;
+   const previous=listeners[i];
+   if(previous && deps?.every((value,index)=>value===previous.deps[index])) return;
+   effects.push(()=>{previous?.cleanup?.();listeners[i]={deps,cleanup:fn()};});
+ }};
+ const workflow={id:'saved-workflow',name:'Owned workflow',trigger_id:'owned-trigger',description:'Retained description',status:active?'active':'draft',version:1,steps:[step]};
+ const Page=loadUI('pages/workflows/WorkflowBuilder.tsx',{'./useWorkflowAccess':{useWorkflowAccess:()=>({canWrite:true,loading:false})},react:hooks,'react-router-dom':{useParams:()=>existing?{id:workflow.id}:{},useNavigate:()=>()=>navigation.push(allowed()),useSearchParams:()=>[new URLSearchParams('scope=dashboard%3Aowned-app')]},'../../services/api':{workflowsAPI:{get:async()=>clone(workflow),update:async(key,id,payload)=>{calls.push(clone(payload));return {...workflow,...clone(payload),steps:payload.steps.map((s,i)=>({...s,id:s.id||`server-step-${i}`}))};},create:async(key,payload)=>{calls.push(clone(payload));return{...workflow,...clone(payload)};}}}},{window:win,localStorage:{getItem:()=>null}}).default;
+ const render=()=>{cursor=0;const tree=Page();for(const fn of effects.splice(0))fn();return tree;};
  const nodes=tree=>{const result=[];function walk(n){if(!n||typeof n!=='object')return;if(Array.isArray(n)){n.forEach(walk);return;}result.push(n);walk(n.props?.children);}walk(tree);return result;};
  const button=(tree,name)=>nodes(tree).find(n=>n.props?.onClick&&JSON.stringify(n.props.children)?.includes(name));
  const component=(tree,name)=>nodes(tree).find(n=>n.type?.name===name);
- return {render,nodes,button,component,calls,load:async()=>{render();for(const fn of effects)fn();await new Promise(r=>setImmediate(r));return render();}};
+ return {render,nodes,button,component,calls,allowed,navigation,load:async()=>{render();await new Promise(r=>setImmediate(r));return render();}};
 }
 test('activating a reloaded workflow preserves persisted step IDs and references',async()=>{
  const h=harness(),tree=await h.load();await h.button(tree,'Activate').props.onClick();
@@ -30,5 +45,56 @@ test('new server-assigned step IDs are retained across subsequent saves',async()
  assert.equal(h.calls[0].steps[1].id,undefined);assert.equal(h.calls[1].steps[1].id,'server-step-1');assert.equal(h.calls[1].steps[0].id,step.id);
 });
 test('creating a workflow keeps new step IDs absent until assigned by the server',async()=>{
- const h=harness({existing:false});let tree=await h.load();for(const n of h.nodes(tree)){if(n.props?.placeholder==='e.g., Welcome Onboarding Flow')n.props.onChange({target:{value:'New workflow'}});if(n.props?.placeholder==='e.g., user_signup')n.props.onChange({target:{value:'new-trigger'}});}tree=h.render();h.button(tree,'Add First Step').props.onClick();tree=h.render();h.component(tree,'WorkflowStepEditor').props.onSave({name:'New delay',type:'delay',order:0,config:{duration:'2s'}});tree=h.render();await h.button(tree,'Save Draft').props.onClick();assert.equal(h.calls[0].steps[0].id,undefined);assert.equal(h.calls[0].steps[0].order,1);
+ const h=harness({existing:false});let tree=await h.load();for(const n of h.nodes(tree)){if(n.props?.placeholder==='e.g., Welcome Onboarding Flow')n.props.onChange({target:{value:'New workflow'}});if(n.props?.placeholder==='e.g., user_signup')n.props.onChange({target:{value:'new-trigger'}});}tree=h.render();h.button(tree,'Add First Step').props.onClick();tree=h.render();h.component(tree,'WorkflowStepEditor').props.onSave({name:'New delay',type:'delay',order:0,config:{duration:'2s'}});tree=h.render();await h.button(tree,'Save Draft').props.onClick();assert.deepEqual(h.navigation,[true]);assert.equal(h.calls[0].steps[0].id,undefined);assert.equal(h.calls[0].steps[0].order,1);
+});
+
+test('dirty descriptions guard navigation and unload until reverted or saved',async()=>{
+ const h=harness();
+ let tree=await h.load();
+ const edit=value=>{
+   h.nodes(tree).find(n=>n.props?.placeholder==='Describe what this workflow does...').props.onChange({target:{value}});
+   tree=h.render();
+ };
+ assert.ok(h.allowed());
+ edit('Counter B closes at six');
+ assert.equal(h.allowed(),false);
+ assert.equal(h.allowed('beforeunload'),false);
+ edit('Retained description');
+ assert.ok(h.allowed());
+ edit('Counter B closes at seven');
+ await h.button(tree,'Save Draft').props.onClick();
+ h.render();
+ assert.ok(h.allowed());
+ assert.ok(h.allowed('beforeunload'));
+});
+
+test('an edited trigger cannot run a different workflow for a subscriber or topic',async()=>{
+ const h=harness({active:true});
+ let tree=await h.load();
+ h.nodes(tree).find(n=>n.props?.placeholder==='e.g., user_signup').props.onChange({target:{value:'another-trigger'}});
+ tree=h.render();
+ assert.equal(h.allowed(),false);
+ for(const action of ['Test Trigger','Test Trigger by Topic']){
+   assert.equal(h.button(tree,action).props.disabled,true);
+ }
+ assert.equal(h.calls.length,0);
+});
+
+test('Back can keep the current edit or discard it without a second prompt',async()=>{
+ const h=harness();
+ let tree=await h.load();
+ const field=tree=>h.nodes(tree).find(n=>n.props?.placeholder==='Describe what this workflow does...');
+ field(tree).props.onChange({target:{value:'Parcel count'}});
+ tree=h.render();
+ h.button(tree,'Back').props.onClick();
+ tree=h.render();
+ assert.equal(h.component(tree,'Dialog').props.open,true);
+ h.button(tree,'Keep editing').props.onClick();
+ tree=h.render();
+ assert.equal(field(tree).props.value,'Parcel count');
+ assert.deepEqual(h.navigation,[]);
+ h.button(tree,'Back').props.onClick();
+ h.button(h.render(),'Discard changes').props.onClick();
+ assert.deepEqual(h.navigation,[true]);
+ assert.deepEqual(h.calls,[]);
 });

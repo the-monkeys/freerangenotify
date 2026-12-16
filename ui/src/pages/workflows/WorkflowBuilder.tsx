@@ -11,6 +11,7 @@ import WorkflowStepEditor from '../../components/workflows/WorkflowStepEditor';
 import ResourcePicker from '../../components/ResourcePicker';
 import JsonEditor from '../../components/JsonEditor';
 import { SlidePanel } from '../../components/ui/slide-panel';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
@@ -20,6 +21,10 @@ import { ArrowLeft, Plus, ChevronDown, Loader2, Play, Save } from 'lucide-react'
 import { toast } from 'sonner';
 
 type BuilderStep = Omit<WorkflowStep, 'id'> & { id?: string };
+
+function draftSnapshot(name: string, description: string, triggerId: string, steps: BuilderStep[]) {
+    return JSON.stringify([name, description, triggerId, steps]);
+}
 
 const WorkflowBuilder: React.FC = () => {
     const formId = useId();
@@ -53,6 +58,36 @@ const WorkflowBuilder: React.FC = () => {
     const [saving, setSaving] = useState(false);
     const [loadingWorkflow, setLoadingWorkflow] = useState(false);
 
+    const [baseline, setBaseline] = useState(() => draftSnapshot('', '', '', []));
+    const [discardOpen, setDiscardOpen] = useState(false);
+    const confirmedNavigation = React.useRef(false);
+    const leaveEditor = (href: string, replace = false) => {
+        // The router checks blockers synchronously, before a new baseline can render.
+        confirmedNavigation.current = true;
+        try {
+            navigate(withDashboardScope(href, apiKey), { replace });
+        } finally {
+            confirmedNavigation.current = false;
+        }
+    };
+    const dirty = draftSnapshot(name, description, triggerId, steps) !== baseline;
+    const testsBlocked = dirty || saving;
+
+    useEffect(() => {
+        if (!dirty) return;
+        const guard = (event: Event) => {
+            if (confirmedNavigation.current) return;
+            event.preventDefault();
+            if (event.type === 'beforeunload') (event as BeforeUnloadEvent).returnValue = '';
+        };
+        window.addEventListener('application:before-navigate', guard);
+        window.addEventListener('beforeunload', guard);
+        return () => {
+            window.removeEventListener('application:before-navigate', guard);
+            window.removeEventListener('beforeunload', guard);
+        };
+    }, [dirty]);
+
     // Test trigger state
     const [showTestTrigger, setShowTestTrigger] = useState(false);
     const [testUserId, setTestUserId] = useState<string | null>(null);
@@ -70,6 +105,7 @@ const WorkflowBuilder: React.FC = () => {
             setLoadingWorkflow(true);
             workflowsAPI.get(apiKey, id)
                 .then((w: Workflow) => {
+                    setBaseline(draftSnapshot(w.name, w.description || '', w.trigger_id, w.steps));
                     setName(w.name);
                     setDescription(w.description || '');
                     setTriggerId(w.trigger_id);
@@ -155,13 +191,18 @@ const WorkflowBuilder: React.FC = () => {
 
             if (isEditMode && id) {
                 const saved = await workflowsAPI.update(apiKey, id, payload);
+                setBaseline(draftSnapshot(saved.name, saved.description || '', saved.trigger_id, saved.steps));
+                setName(saved.name);
+                setDescription(saved.description || '');
+                setTriggerId(saved.trigger_id);
                 setSteps(saved.steps.map(step => ({ ...step })));
                 if (targetStatus) setStatus(targetStatus);
                 toast.success(`Workflow ${targetStatus === 'active' ? 'activated' : 'saved'}`);
             } else {
                 const created = await workflowsAPI.create(apiKey, payload);
                 toast.success('Workflow created');
-                navigate(withDashboardScope(`/workflows/${created.id}`, apiKey), { replace: true });
+                setBaseline(draftSnapshot(name, description, triggerId, steps));
+                leaveEditor(`/workflows/${created.id}`, true);
             }
         } catch {
             toast.error('Failed to save workflow');
@@ -172,7 +213,7 @@ const WorkflowBuilder: React.FC = () => {
 
     // Test trigger
     const handleTrigger = async () => {
-        if (!canWrite || !apiKey || !testUserId) return;
+        if (testsBlocked || !canWrite || !apiKey || !testUserId) return;
         setTriggering(true);
         try {
             let payload: Record<string, any> = {};
@@ -194,7 +235,7 @@ const WorkflowBuilder: React.FC = () => {
 
     // Test trigger by topic
     const handleTriggerByTopic = async () => {
-        if (!canWrite || !apiKey || !testTopicId) return;
+        if (testsBlocked || !canWrite || !apiKey || !testTopicId) return;
         setTriggeringByTopic(true);
         try {
             let payload: Record<string, any> = {};
@@ -254,11 +295,11 @@ const WorkflowBuilder: React.FC = () => {
     }
 
     return (
-        <div className="p-6 max-w-4xl mx-auto space-y-6">
+        <fieldset disabled={saving} className="min-w-0 p-6 max-w-4xl mx-auto space-y-6">
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                    <Button type="button" className="min-h-11" variant="ghost" size="sm" onClick={() => navigate(withDashboardScope('/workflows', apiKey))}>
+                    <Button type="button" className="min-h-11" variant="ghost" size="sm" onClick={() => dirty ? setDiscardOpen(true) : leaveEditor('/workflows')}>
                         <ArrowLeft className="h-4 w-4 mr-1" />
                         Back
                     </Button>
@@ -299,6 +340,19 @@ const WorkflowBuilder: React.FC = () => {
                     )}
                 </div>
             </div>
+
+            <Dialog open={discardOpen} onOpenChange={setDiscardOpen}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Discard workflow changes?</DialogTitle>
+                        <DialogDescription>Your changes have not been saved. Leaving will discard them.</DialogDescription>
+                    </DialogHeader>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                        <Button type="button" variant="outline" className="min-h-11" onClick={() => setDiscardOpen(false)}>Keep editing</Button>
+                        <Button type="button" variant="destructive" className="min-h-11" onClick={() => leaveEditor('/workflows')}>Discard changes</Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
 
             {/* Basic Info */}
             <Card>
@@ -411,6 +465,12 @@ const WorkflowBuilder: React.FC = () => {
                 )}
             </div>
 
+            {isEditMode && status === 'active' && dirty && (
+                <p role="status" className="text-sm text-muted-foreground">
+                    Save or undo your changes before testing this workflow.
+                </p>
+            )}
+
             {/* Test Trigger (collapsible) */}
             {isEditMode && status === 'active' && (
                 <Card>
@@ -418,6 +478,7 @@ const WorkflowBuilder: React.FC = () => {
                         <CardTitle>
                             <button
                                 type="button"
+                                disabled={testsBlocked}
                                 aria-expanded={showTestTrigger}
                                 onClick={() => setShowTestTrigger(value => !value)}
                                 className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md text-left text-base focus-visible:outline-2 focus-visible:outline-ring"
@@ -454,7 +515,7 @@ const WorkflowBuilder: React.FC = () => {
                             <Button
                                 type="button" className="min-h-11"
                                 onClick={handleTrigger}
-                                disabled={!testUserId || triggering}
+                                disabled={testsBlocked || !testUserId || triggering}
                             >
                                 {triggering && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                                 Trigger Workflow
@@ -471,6 +532,7 @@ const WorkflowBuilder: React.FC = () => {
                         <CardTitle>
                             <button
                                 type="button"
+                                disabled={testsBlocked}
                                 aria-expanded={showTestByTopic}
                                 onClick={() => setShowTestByTopic(value => !value)}
                                 className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md text-left text-base focus-visible:outline-2 focus-visible:outline-ring"
@@ -507,7 +569,7 @@ const WorkflowBuilder: React.FC = () => {
                             <Button
                                 type="button" className="min-h-11"
                                 onClick={handleTriggerByTopic}
-                                disabled={!testTopicId || triggeringByTopic}
+                                disabled={testsBlocked || !testTopicId || triggeringByTopic}
                             >
                                 {triggeringByTopic && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                                 Trigger for Topic Subscribers
@@ -547,7 +609,7 @@ const WorkflowBuilder: React.FC = () => {
                     />
                 )}
             </SlidePanel>
-        </div>
+        </fieldset>
     );
 };
 
