@@ -41,6 +41,7 @@ const OPERATORS: { value: string; label: string }[] = [
 interface WorkflowStepEditorProps {
     step: Partial<WorkflowStep> | null;
     apiKey: string;
+    previous?: (Pick<WorkflowStep, 'type' | 'name' | 'order'> & { id?: string })[];
     following?: { id?: string; name: string; order: number }[];
     onSave: (step: Omit<WorkflowStep, 'id'>, changes?: BranchTargets) => void;
     onCancel: () => void;
@@ -48,6 +49,7 @@ interface WorkflowStepEditorProps {
 
 const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
     step,
+    previous = [],
     following = [],
     apiKey,
     onSave,
@@ -60,6 +62,12 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
     const [skipIf, setSkipIf] = useState<StepCondition | undefined>(step?.skip_if);
 
     const [routes, setRoutes] = useState<BranchTargets>({});
+
+    const unread = config.condition?.operator === 'not_read';
+    const sends = previous.filter(item => item.type === 'channel');
+    const stored = unread && config.condition?.field;
+    const selectedOrder = routes.readFrom ?? (stored ? sends.find(item => item.id === stored)?.order : undefined);
+    const selected = sends.find(item => item.order === selectedOrder);
 
     // Reset config when type changes (but not on initial mount)
     const [initialized, setInitialized] = useState(false);
@@ -82,6 +90,7 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
             case 'digest':
                 return isValidWorkflowDigest(config);
             case 'condition':
+                if (unread) return !!selected || !!stored;
                 return !!config.condition?.field && !!config.condition?.operator;
             default:
                 return true;
@@ -261,38 +270,22 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
             {type === 'condition' && (
                 <div className="space-y-4">
                     <div className="space-y-2">
-                        <Label htmlFor={`${formId}-field`}>Field <span className="text-destructive">*</span></Label>
-                        <Input
-                            id={`${formId}-field`} className="min-h-11" aria-required="true"
-                            value={config.condition?.field || ''}
-                            onChange={(e) => setConfig({
-                                ...config,
-                                condition: {
-                                    ...config.condition,
-                                    field: e.target.value,
-                                    operator: config.condition?.operator || 'eq',
-                                    value: config.condition?.value ?? '',
-                                },
-                            })}
-                            placeholder="e.g., payload.opened"
-                        />
-                        <p className="text-xs text-muted-foreground">
-                            JSON path in the payload to evaluate
-                        </p>
-                    </div>
-                    <div className="space-y-2">
                         <Label htmlFor={`${formId}-operator`}>Operator <span className="text-destructive">*</span></Label>
                         <Select
                             value={config.condition?.operator || 'eq'}
-                            onValueChange={(v) => setConfig({
-                                ...config,
-                                condition: {
-                                    ...config.condition,
-                                    field: config.condition?.field || '',
-                                    operator: v as StepCondition['operator'],
-                                    value: config.condition?.value ?? '',
-                                },
-                            })}
+                            onValueChange={v => {
+                                const reset = unread !== (v === 'not_read');
+                                if (reset) setRoutes(prev => ({ ...prev, readFrom: undefined }));
+                                setConfig({
+                                    ...config,
+                                    condition: {
+                                        ...config.condition,
+                                        field: reset ? '' : config.condition?.field || '',
+                                        operator: v as StepCondition['operator'],
+                                        value: reset ? '' : config.condition?.value ?? '',
+                                    },
+                                });
+                            }}
                         >
                             <SelectTrigger id={`${formId}-operator`} className="w-full min-h-11" aria-required="true">
                                 <SelectValue />
@@ -304,26 +297,74 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
                             </SelectContent>
                         </Select>
                     </div>
-                    <div className="space-y-2">
-                        <Label htmlFor={`${formId}-value`}>Value</Label>
-                        <Input
-                            id={`${formId}-value`} className="min-h-11"
-                            value={config.condition?.value?.toString() || ''}
-                            onChange={(e) => setConfig({
-                                ...config,
-                                condition: {
-                                    ...config.condition,
-                                    field: config.condition?.field || '',
-                                    operator: config.condition?.operator || 'eq',
-                                    value: e.target.value,
-                                },
-                            })}
-                            placeholder="e.g., true, 5, opened"
-                        />
-                        <p className="text-xs text-muted-foreground">
-                            The value to compare against. Not required for &apos;exists&apos; or &apos;not_read&apos; operators.
-                        </p>
-                    </div>
+                    {unread ? (
+                        <div className="space-y-2">
+                            <Label htmlFor={`${formId}-receipt`}>Earlier notification *</Label>
+                            <Select value={selected ? String(selected.order) : ''} disabled={!sends.length}
+                                onValueChange={v => setRoutes(prev => ({ ...prev, readFrom: Number(v) }))}>
+                                <SelectTrigger id={`${formId}-receipt`} className="w-full min-h-11 min-w-0" aria-required="true">
+                                    <SelectValue placeholder={stored ? 'Keep existing reference' : 'Choose a notification'}>
+                                        {selected && `Step ${selected.order} · ${selected.name}`}
+                                    </SelectValue>
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {sends.map(item => (
+                                        <SelectItem className="min-h-11" key={item.order} value={String(item.order)}>
+                                            Step {item.order} · {item.name}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <p className="text-sm text-muted-foreground">
+                                {stored && !selected ? 'The existing reference could not be matched. It will be kept unless you choose another notification.'
+                                    : sends.length ? 'If the recipient has not read this notification, the workflow follows the true branch.'
+                                    : 'Add a channel step before using this condition.'}
+                            </p>
+                        </div>
+                    ) : (
+                        <>
+                            <div className="space-y-2">
+                                <Label htmlFor={`${formId}-field`}>Field <span className="text-destructive">*</span></Label>
+                                <Input
+                                    id={`${formId}-field`} className="min-h-11" aria-required="true"
+                                    value={config.condition?.field || ''}
+                                    onChange={(e) => setConfig({
+                                        ...config,
+                                        condition: {
+                                            ...config.condition,
+                                            field: e.target.value,
+                                            operator: config.condition?.operator || 'eq',
+                                            value: config.condition?.value ?? '',
+                                        },
+                                    })}
+                                    placeholder="e.g., payload.opened"
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                    JSON path in the payload to evaluate
+                                </p>
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor={`${formId}-value`}>Value</Label>
+                                <Input
+                                    id={`${formId}-value`} className="min-h-11"
+                                    value={config.condition?.value?.toString() || ''}
+                                    onChange={(e) => setConfig({
+                                        ...config,
+                                        condition: {
+                                            ...config.condition,
+                                            field: config.condition?.field || '',
+                                            operator: config.condition?.operator || 'eq',
+                                            value: e.target.value,
+                                        },
+                                    })}
+                                    placeholder="e.g., true, 5, opened"
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                    The value to compare against. Not required for &apos;exists&apos;.
+                                </p>
+                            </div>
+                        </>
+                    )}
                     {(['on_success', 'on_failure'] as const).map(key => {
                         const saved = step?.[key];
                         const current = saved ? following.find(item => item.id === saved)?.order : 0;

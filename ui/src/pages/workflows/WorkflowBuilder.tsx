@@ -1,4 +1,4 @@
-import { applyBranchTargets, referencesStep, type BranchTargets } from '../../lib/workflow-branches';
+import { applyBranchTargets, referencesReceipt, referencesStep, type BranchTargets } from '../../lib/workflow-branches';
 import { useWorkflowAccess } from './useWorkflowAccess';
 import React, { useState, useEffect, useId } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
@@ -97,12 +97,19 @@ const WorkflowBuilder: React.FC = () => {
     };
 
     // Step management
-    const addStep = (step: BuilderStep) => {
-        setSteps(prev => [...prev, { ...step, order: prev.length + 1 }]);
+    const addStep = (step: BuilderStep, changes?: BranchTargets) => {
+        const updated = [...steps, { ...step, order: steps.length + 1 }];
+        setSteps(changes ? applyBranchTargets(updated, steps.length, changes) : updated);
         setShowStepEditor(false);
     };
 
     const updateStep = (index: number, step: BuilderStep, changes?: BranchTargets) => {
+        const id = steps[index].id;
+        if (id && steps[index].type === 'channel' && step.type !== 'channel' &&
+            steps.some(other => referencesReceipt(other, id))) {
+            toast.error('Change the unread condition before replacing this notification.');
+            return;
+        }
         const updated = steps.map((s, i) => i === index ? { ...s, ...step, order: i + 1 } : s);
         setSteps(changes ? applyBranchTargets(updated, index, changes) : updated);
         setEditingStepIndex(null);
@@ -523,12 +530,13 @@ const WorkflowBuilder: React.FC = () => {
                         key={editingStepIndex !== null ? `edit-${editingStepIndex}` : 'new'}
                         step={editingStepIndex !== null ? steps[editingStepIndex] : null}
                         apiKey={apiKey!}
+                        previous={steps.slice(0, editingStepIndex ?? steps.length)}
                         following={editingStepIndex === null ? [] : steps.slice(editingStepIndex + 1)}
                         onSave={(step, changes) => {
                             if (editingStepIndex !== null) {
                                 updateStep(editingStepIndex, step, changes);
                             } else {
-                                addStep(step);
+                                addStep(step, changes);
                             }
                         }}
                         onCancel={() => {

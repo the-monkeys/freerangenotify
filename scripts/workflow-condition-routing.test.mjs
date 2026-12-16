@@ -35,3 +35,29 @@ test('step references including not_read survive workflow duplication',()=>{
   assert.notEqual(copied[1].id,'wait');
   assert.equal(condition.on_success,'wait');
 });
+
+const receipt = { ...condition, order: 3, config: {condition: {operator:'not_read',field:'notice',value:''}} };
+const notice = { id:'notice',type:'channel',name:'Dispatch notice',order:1,config:{channel:'email'} };
+
+test('unread condition names its earlier notification instead of asking for a payload path', () => {
+  const Editor = loadUI('components/workflows/WorkflowStepEditor.tsx',{'../../services/api':{}}).default;
+  const render = (previous) => renderToStaticMarkup(React.createElement(Editor,{step:receipt,previous}));
+  const html = render([notice,delay]);
+  assert.match(html,/Earlier notification/);
+  assert.match(html,/Dispatch notice/);
+  assert.doesNotMatch(html,/payload.opened|Sort parcels|>Value</);
+  assert.match(render([]),/existing reference/i);
+});
+
+test('unread conditions bind only earlier sends and preserve stored or unresolved IDs', () => {
+  const {applyBranchTargets} = loadUI('lib/workflow-branches.ts');
+  const steps = [{...notice,id:undefined},delay,receipt,{...notice,order:4}];
+  const result = applyBranchTargets(steps,2,{readFrom:1},()=> 'assigned');
+  assert.equal(result[0].id,'assigned');
+  assert.equal(result[2].config.condition.field,'assigned');
+  assert.equal(steps[0].id,undefined);
+  assert.equal(receipt.config.condition.field,'notice');
+  assert.equal(applyBranchTargets(result,2,{readFrom:1},()=>assert.fail())[0].id,'assigned');
+  assert.equal(applyBranchTargets(steps,2,{})[2].config.condition.field,'notice');
+  for (const readFrom of [2,3,4,7]) assert.throws(()=>applyBranchTargets(steps,2,{readFrom}),/earlier/);
+});
