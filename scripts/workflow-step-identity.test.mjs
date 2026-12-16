@@ -23,7 +23,7 @@ function harness({existing=true,active=false}={}) {
    effects.push(()=>{previous?.cleanup?.();listeners[i]={deps,cleanup:fn()};});
  }};
  const workflow={id:'saved-workflow',name:'Owned workflow',trigger_id:'owned-trigger',description:'Retained description',status:active?'active':'draft',version:1,steps:[step]};
- const Page=loadUI('pages/workflows/WorkflowBuilder.tsx',{'./useWorkflowAccess':{useWorkflowAccess:()=>({canWrite:true,loading:false})},react:hooks,'react-router-dom':{useParams:()=>existing?{id:workflow.id}:{},useNavigate:()=>()=>navigation.push(allowed()),useSearchParams:()=>[new URLSearchParams('scope=dashboard%3Aowned-app')]},'../../services/api':{workflowsAPI:{get:async()=>clone(workflow),update:async(key,id,payload)=>{calls.push(clone(payload));return {...workflow,...clone(payload),steps:payload.steps.map((s,i)=>({...s,id:s.id||`server-step-${i}`}))};},create:async(key,payload)=>{calls.push(clone(payload));return{...workflow,...clone(payload)};}}}},{window:win,localStorage:{getItem:()=>null}}).default;
+ const Page=loadUI('pages/workflows/WorkflowBuilder.tsx',{'./useWorkflowAccess':{useWorkflowAccess:()=>({canWrite:true,loading:false})},react:hooks,'react-router-dom':{useParams:()=>existing?{id:workflow.id}:{},useNavigate:()=>()=>navigation.push(allowed()),useSearchParams:()=>[new URLSearchParams('scope=dashboard%3Aowned-app')]},'../../services/api':{workflowsAPI:{trigger:async(key,payload)=>calls.push(clone(payload)),triggerByTopic:async(key,payload)=>{calls.push(clone(payload));return {triggered:1}},get:async()=>clone(workflow),update:async(key,id,payload)=>{calls.push(clone(payload));return {...workflow,...clone(payload),steps:payload.steps.map((s,i)=>({...s,id:s.id||`server-step-${i}`}))};},create:async(key,payload)=>{calls.push(clone(payload));return{...workflow,...clone(payload)};}}}},{window:win,localStorage:{getItem:()=>null}}).default;
  const render=()=>{cursor=0;const tree=Page();for(const fn of effects.splice(0))fn();return tree;};
  const nodes=tree=>{const result=[];function walk(n){if(!n||typeof n!=='object')return;if(Array.isArray(n)){n.forEach(walk);return;}result.push(n);walk(n.props?.children);}walk(tree);return result;};
  const button=(tree,name)=>nodes(tree).find(n=>n.props?.onClick&&JSON.stringify(n.props.children)?.includes(name));
@@ -113,3 +113,34 @@ test('existing trigger IDs can be copied but are only writable at creation',asyn
    }
  }
 });
+
+for (const [panel, placeholder, submit, field] of [
+  ['Test Trigger', 'Search users...', 'Trigger Workflow', 'user_id'],
+  ['Test Trigger by Topic', 'Search topics...', 'Trigger for Topic Subscribers', 'topic_id'],
+]) {
+  test(panel + ' blocks invalid payloads and preserves blank and nested objects', async () => {
+    const h = harness({active: true});
+    h.button(await h.load(), panel).props.onClick();
+    h.nodes(h.render()).find(n => n.props?.placeholder === placeholder).props.onChange('chosen');
+    const change = value => h.nodes(h.render()).find(n => n.props?.label === 'Payload').props.onChange(value);
+    for (const invalid of ['{"book":', 'null', '[]', '"hi"', '42', 'true']) {
+      change(invalid);
+      const tree = h.render();
+      const button = h.button(tree, submit);
+      assert.equal(button.props.disabled, true, invalid);
+      assert.match(h.nodes(tree).find(n => n.props?.label === 'Payload').props.validationError, /JSON object/);
+      await button.props.onClick();
+      assert.equal(h.calls.length, 0);
+    }
+    for (const valid of ['  ', '{"edition":2,"tags":["reading"],"book":{"ready":true}}']) {
+      change(valid);
+      const tree = h.render();
+      const button = h.button(tree, submit);
+      assert.equal(button.props.disabled, false);
+      assert.ok(!h.nodes(tree).find(n => n.props?.label === 'Payload').props.validationError);
+      await button.props.onClick();
+      assert.deepEqual(h.calls.at(-1), {trigger_id:'owned-trigger', [field]:'chosen', payload:JSON.parse(valid.trim() || '{}')});
+    }
+    assert.equal(h.calls.length, 2);
+  });
+}

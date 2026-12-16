@@ -23,6 +23,19 @@ import { toast } from 'sonner';
 
 type BuilderStep = Omit<WorkflowStep, 'id'> & { id?: string };
 
+const payloadHelp = 'Enter a JSON object such as {"product": "Book"} or leave this field blank.';
+
+function parseTriggerPayload(value: string): Record<string, unknown> | undefined {
+    if (!value.trim()) return {};
+    try {
+        const data = JSON.parse(value);
+        if (data !== null && typeof data === 'object' && !Array.isArray(data)) return data;
+    } catch {
+        // Keep incomplete input editable while blocking the trigger.
+    }
+    return undefined;
+}
+
 function draftSnapshot(name: string, description: string, triggerId: string, steps: BuilderStep[]) {
     return JSON.stringify([name, description, triggerId, steps]);
 }
@@ -99,6 +112,9 @@ const WorkflowBuilder: React.FC = () => {
     const [testTopicId, setTestTopicId] = useState<string | null>(null);
     const [testTopicPayload, setTestTopicPayload] = useState('{}');
     const [triggeringByTopic, setTriggeringByTopic] = useState(false);
+
+    const userPayload = parseTriggerPayload(testPayload);
+    const topicPayload = parseTriggerPayload(testTopicPayload);
 
     // Load existing workflow in edit mode
     useEffect(() => {
@@ -213,17 +229,13 @@ const WorkflowBuilder: React.FC = () => {
 
     // Test trigger
     const handleTrigger = async () => {
-        if (testsBlocked || !canWrite || !apiKey || !testUserId) return;
+        if (testsBlocked || !canWrite || !apiKey || !testUserId || !userPayload || triggering) return;
         setTriggering(true);
         try {
-            let payload: Record<string, any> = {};
-            if (testPayload.trim()) {
-                payload = JSON.parse(testPayload);
-            }
             await workflowsAPI.trigger(apiKey, {
                 trigger_id: triggerId,
                 user_id: testUserId,
-                payload,
+                payload: userPayload,
             });
             toast.success('Workflow triggered successfully');
         } catch (err: any) {
@@ -235,17 +247,13 @@ const WorkflowBuilder: React.FC = () => {
 
     // Test trigger by topic
     const handleTriggerByTopic = async () => {
-        if (testsBlocked || !canWrite || !apiKey || !testTopicId) return;
+        if (testsBlocked || !canWrite || !apiKey || !testTopicId || !topicPayload || triggeringByTopic) return;
         setTriggeringByTopic(true);
         try {
-            let payload: Record<string, any> = {};
-            if (testTopicPayload.trim()) {
-                payload = JSON.parse(testTopicPayload);
-            }
             const result = await workflowsAPI.triggerByTopic(apiKey, {
                 trigger_id: triggerId,
                 topic_id: testTopicId,
-                payload,
+                payload: topicPayload,
             });
             toast.success(`Workflow triggered for ${result.triggered} subscriber(s)`);
         } catch (err: any) {
@@ -513,6 +521,7 @@ const WorkflowBuilder: React.FC = () => {
                             <JsonEditor
                                 label="Payload"
                                 value={testPayload}
+                                validationError={userPayload ? null : payloadHelp}
                                 onChange={setTestPayload}
                                 hint={'Variables for your template, e.g. {"user_name": "Alice"}'}
                                 rows={4}
@@ -520,7 +529,7 @@ const WorkflowBuilder: React.FC = () => {
                             <Button
                                 type="button" className="min-h-11"
                                 onClick={handleTrigger}
-                                disabled={testsBlocked || !testUserId || triggering}
+                                disabled={testsBlocked || !testUserId || !userPayload || triggering}
                             >
                                 {triggering && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                                 Trigger Workflow
@@ -567,6 +576,7 @@ const WorkflowBuilder: React.FC = () => {
                             <JsonEditor
                                 label="Payload"
                                 value={testTopicPayload}
+                                validationError={topicPayload ? null : payloadHelp}
                                 onChange={setTestTopicPayload}
                                 hint={'Variables for your templates, e.g. {"product": "v2"}'}
                                 rows={4}
@@ -574,7 +584,7 @@ const WorkflowBuilder: React.FC = () => {
                             <Button
                                 type="button" className="min-h-11"
                                 onClick={handleTriggerByTopic}
-                                disabled={testsBlocked || !testTopicId || triggeringByTopic}
+                                disabled={testsBlocked || !testTopicId || !topicPayload || triggeringByTopic}
                             >
                                 {triggeringByTopic && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                                 Trigger for Topic Subscribers

@@ -10,6 +10,8 @@ interface JsonEditorProps {
     rows?: number;
     required?: boolean;
     disabled?: boolean;
+    /** When supplied, the parent validates both syntax and the expected data shape. */
+    validationError?: string | null;
 }
 
 const JsonEditor: React.FC<JsonEditorProps> = ({
@@ -21,11 +23,14 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
     rows = 6,
     required = false,
     disabled = false,
+    validationError,
 }) => {
     const fieldId = useId();
-    const [error, setError] = useState<string | null>(null);
+    const [syntaxError, setError] = useState<string | null>(null);
+    const error = validationError === undefined ? syntaxError : validationError;
 
     const handleBlur = useCallback(() => {
+        if (validationError) return;
         if (!value.trim()) {
             setError(null);
             return;
@@ -38,7 +43,7 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
         } catch (e: any) {
             setError(`Invalid JSON: ${e.message}`);
         }
-    }, [value, onChange]);
+    }, [value, onChange, validationError]);
 
     return (
         <div className="space-y-1.5">
