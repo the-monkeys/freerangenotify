@@ -1,8 +1,9 @@
 import { useWorkflowAccess } from '../workflows/useWorkflowAccess';
 import React, { useState, useCallback, useId } from 'react';
-import { topicsAPI, usersAPI, applicationsAPI, workflowsAPI } from '../../services/api';
-import type { Topic, TopicSubscription, CreateTopicRequest, UpdateTopicRequest, User, Application, Workflow } from '../../types';
+import { topicsAPI, applicationsAPI, workflowsAPI } from '../../services/api';
+import type { Topic, TopicSubscription, CreateTopicRequest, UpdateTopicRequest, Application, Workflow } from '../../types';
 import { useApiQuery } from '../../hooks/use-api-query';
+import UserSearchSelect from '../../components/UserSearchSelect';
 import ResourcePicker from '../../components/ResourcePicker';
 import SkeletonTable from '../../components/SkeletonTable';
 import EmptyState from '../../components/EmptyState';
@@ -482,17 +483,14 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
                     {/* Add subscriber */}
                     {canWrite && (<div className="flex items-end gap-2">
                         <div className="min-w-0 flex-1">
-                            <ResourcePicker<User>
+                            <Label htmlFor={`${formId}-subscriber`}>Add User</Label>
+                            <UserSearchSelect
                                 key={subscriberTopic?.id}
-                                label="Add User"
-                                value={addUserId}
+                                id={`${formId}-subscriber`}
+                                apiKey={apiKey!}
+                                value={addUserId || ''}
                                 onChange={setAddUserId}
-                                fetcher={async () => {
-                                    const res = await usersAPI.list(apiKey!, 1, 100);
-                                    return res.users || [];
-                                }}
-                                labelKey="email"
-                                valueKey="user_id"
+                                disabled={addingSub || loadingSubs || memberError}
                                 placeholder="Search users..."
                             />
                         </div>

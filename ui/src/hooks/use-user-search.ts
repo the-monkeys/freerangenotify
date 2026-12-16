@@ -31,6 +31,8 @@ export function useUserSearch(
     } = options ?? {};
 
     const debouncedSearch = useDebounce(searchTerm, debounceMs);
+    const pending = searchTerm !== debouncedSearch;
+    const scope = JSON.stringify([apiKey, page, pageSize, debouncedSearch]);
 
     const {
         data,
@@ -38,19 +40,21 @@ export function useUserSearch(
         error,
         refetch,
     } = useApiQuery(
-        () => usersAPI.list(apiKey, page, pageSize, debouncedSearch),
+        async () => ({ scope, result: await usersAPI.list(apiKey, page, pageSize, debouncedSearch) }),
         [apiKey, page, pageSize, debouncedSearch],
         {
-            enabled: enabled && !!apiKey,
-            cacheKey: `users-search-${apiKey}-${page}-${pageSize}-${debouncedSearch}`,
+            enabled: enabled && !!apiKey && !pending,
+            cacheKey: `users-search-${scope}`,
             staleTime: 30000,
         }
     );
 
+    // Never leave a previous page or search term selectable during a transition.
+    const current = !pending && data?.scope === scope ? data.result : null;
     return {
-        users: data?.users ?? [],
-        totalCount: data?.total_count ?? 0,
-        loading,
+        users: current?.users ?? [],
+        totalCount: current?.total_count ?? 0,
+        loading: loading || (enabled && pending),
         error,
         refetch,
     };

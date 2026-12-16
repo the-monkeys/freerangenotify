@@ -7,7 +7,11 @@ import type { User } from '../types';
 import { useUserSearch, formatUserLabel } from '../hooks/use-user-search';
 import { usersAPI } from '../services/api';
 
+const PAGE_SIZE = 15;
+
 interface UserSearchSelectProps {
+    required?: boolean;
+    hintId?: string;
     id?: string;
     apiKey: string;
     value: string;
@@ -18,6 +22,8 @@ interface UserSearchSelectProps {
 
 const UserSearchSelect: React.FC<UserSearchSelectProps> = ({
     id,
+    required,
+    hintId,
     apiKey,
     value,
     onChange,
@@ -28,9 +34,11 @@ const UserSearchSelect: React.FC<UserSearchSelectProps> = ({
     const [search, setSearch] = useState('');
     const [selectedUser, setSelectedUser] = useState<User | null>(null);
 
-    const { users, loading, error } = useUserSearch(apiKey, search, {
+    const [page, setPage] = useState(1);
+    const { users, totalCount, loading, error } = useUserSearch(apiKey, search, {
         enabled: open && !!apiKey,
-        pageSize: 50,
+        page,
+        pageSize: PAGE_SIZE,
     });
 
     useEffect(() => {
@@ -58,51 +66,51 @@ const UserSearchSelect: React.FC<UserSearchSelectProps> = ({
         };
     }, [apiKey, value, users, selectedUser?.user_id]);
 
-    const displayLabel = selectedUser ? formatUserLabel(selectedUser) : null;
+    const changeSearch = (text: string) => {
+        setSearch(text);
+        setPage(1);
+    };
+    const displayLabel = selectedUser && selectedUser.user_id === value ? formatUserLabel(selectedUser) : null;
 
     return (
         <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger asChild>
-                <Button
-                    id={id}
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={open}
-                    className="w-full justify-between font-normal"
-                    disabled={disabled}
-                    type="button"
-                >
-                    <span className={displayLabel ? 'text-foreground truncate' : 'text-muted-foreground truncate'}>
-                        {displayLabel || placeholder}
-                    </span>
-                    <div className="flex items-center gap-1 shrink-0">
-                        {value && !disabled && (
-                            <span
-                                role="button"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    onChange('');
-                                }}
-                                className="p-0.5 rounded hover:bg-muted"
-                            >
-                                <X className="h-3.5 w-3.5 text-muted-foreground" />
-                            </span>
-                        )}
-                        <ChevronsUpDown className="h-4 w-4 text-muted-foreground shrink-0" />
-                    </div>
-                </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
-                <div className="p-2 border-b border-border">
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+                <PopoverTrigger asChild>
+                    <Button
+                        id={id}
+                        variant="outline"
+                        role="combobox"
+                        aria-required={required || undefined}
+                        aria-describedby={hintId}
+                        aria-expanded={open}
+                        className="min-h-11 min-w-0 flex-1 justify-between font-normal"
+                        disabled={disabled}
+                        type="button"
+                    >
+                        <span className={displayLabel ? 'text-foreground truncate' : 'text-muted-foreground truncate'}>
+                            {displayLabel || placeholder}
+                        </span>
+                        <ChevronsUpDown className="h-4 w-4 shrink-0" />
+                    </Button>
+                </PopoverTrigger>
+                {value && !disabled && (
+                    <Button type="button" variant="ghost" aria-label="Clear subscriber" className="h-11 w-11 shrink-0"
+                        onClick={() => { onChange(''); changeSearch(''); }}>
+                        <X className="h-4 w-4" />
+                    </Button>
+                )}
+            </div>
+            <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[min(18rem,90vw)] max-h-[var(--radix-popover-content-available-height)] gap-0 overflow-y-auto p-0" align="start" collisionPadding={8}>
+                <div className="shrink-0 p-2 border-b border-border">
                     <SearchInputWithClear
                         placeholder="Search by email, name, ID, phone..."
                         value={search}
-                        onChange={setSearch}
-                        inputClassName="h-8 text-sm"
+                        onChange={changeSearch}
+                        inputClassName="min-h-11 text-sm"
                         autoFocus
                     />
                 </div>
-                <div className="max-h-60 overflow-y-auto p-1">
+                <div className="min-h-0 max-h-60 overflow-y-auto p-1">
                     {loading && (
                         <div className="flex items-center justify-center py-4">
                             <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -124,19 +132,28 @@ const UserSearchSelect: React.FC<UserSearchSelectProps> = ({
                                     setSelectedUser(user);
                                     onChange(user.user_id);
                                     setOpen(false);
-                                    setSearch('');
+                                    changeSearch('');
                                 }}
-                                className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-sm rounded-sm hover:bg-muted transition-colors"
+                                className="flex items-center gap-2 w-full min-h-11 text-left px-2 py-1.5 text-sm rounded-sm hover:bg-muted transition-colors"
                             >
                                 <Check className={`h-4 w-4 shrink-0 ${isSelected ? 'opacity-100' : 'opacity-0'}`} />
                                 <div className="flex-1 min-w-0">
-                                    <div className="truncate font-medium">{user.email || 'No email'}</div>
-                                    <div className="text-xs text-muted-foreground truncate">{user.user_id}</div>
+                                    <div className="truncate font-medium">{user.email || user.full_name || user.user_id}</div>
+                                    <div className="text-xs text-muted-foreground truncate">{user.full_name || user.external_id || user.user_id}</div>
                                 </div>
                             </button>
                         );
                     })}
                 </div>
+                {!loading && !error && totalCount > PAGE_SIZE && (
+                    <div className="flex shrink-0 items-center justify-between gap-2 border-t p-1">
+                        <Button type="button" variant="outline" className="min-h-11" aria-label="Previous subscribers"
+                            disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
+                        <span role="status" className="text-xs">{page} of {Math.ceil(totalCount / PAGE_SIZE)}</span>
+                        <Button type="button" variant="outline" className="min-h-11" aria-label="Next subscribers"
+                            disabled={page * PAGE_SIZE >= totalCount} onClick={() => setPage(page + 1)}>Next</Button>
+                    </div>
+                )}
             </PopoverContent>
         </Popover>
     );

@@ -14,6 +14,10 @@ export const { MemoryRouter } = require('react-router-dom');
 // Render real local components; callers may replace only unavailable context boundaries.
 export function loadUI(relativeFile, overrides = {}, globals = {}) {
   const cache = new Map();
+  // A nested component may import the same mocked module from a different depth.
+  const relativeOverrides = new Map(Object.entries(overrides)
+    .filter(([name]) => name.startsWith('.'))
+    .map(([name, value]) => [resolve(dirname(resolve(root, relativeFile)), name), value]));
   function load(file) {
     if (cache.has(file)) return cache.get(file).exports;
     const module = { exports: {} };
@@ -22,6 +26,7 @@ export function loadUI(relativeFile, overrides = {}, globals = {}) {
       if (Object.hasOwn(overrides, name)) return overrides[name];
       if (!name.startsWith('.') && !name.startsWith('@/')) return require(name);
       let target = name.startsWith('@/') ? resolve(root, name.slice(2)) : resolve(dirname(file), name);
+      if (relativeOverrides.has(target)) return relativeOverrides.get(target);
       if (!extname(target)) {
         try { readFileSync(target + '.tsx'); target += '.tsx'; }
         catch (error) { if (error.code !== 'ENOENT') throw error; target += '.ts'; }

@@ -3,11 +3,12 @@ import { useWorkflowAccess } from './useWorkflowAccess';
 import React, { useState, useEffect, useId } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { readDashboardScope, withDashboardScope } from '../../lib/dashboardScope';
-import { workflowsAPI, usersAPI, applicationsAPI, topicsAPI } from '../../services/api';
-import type { Workflow, WorkflowStep, WorkflowStatus, User, Application, Topic } from '../../types';
+import { workflowsAPI, applicationsAPI, topicsAPI } from '../../services/api';
+import type { Workflow, WorkflowStep, WorkflowStatus, Application, Topic } from '../../types';
 import { extractErrorMessage } from '../../lib/utils';
 import WorkflowStepCard from '../../components/workflows/WorkflowStepCard';
 import WorkflowStepEditor from '../../components/workflows/WorkflowStepEditor';
+import UserSearchSelect from '../../components/UserSearchSelect';
 import ResourcePicker from '../../components/ResourcePicker';
 import JsonEditor from '../../components/JsonEditor';
 import { SlidePanel } from '../../components/ui/slide-panel';
@@ -494,20 +495,21 @@ const WorkflowBuilder: React.FC = () => {
                     </CardHeader>
                     {showTestTrigger && (
                         <CardContent className="space-y-4 pt-0">
-                            <ResourcePicker<User>
-                                label="User"
-                                value={testUserId}
-                                onChange={setTestUserId}
-                                fetcher={async () => {
-                                    const res = await usersAPI.list(apiKey!, 1, 100);
-                                    return res.users || [];
-                                }}
-                                labelKey="email"
-                                valueKey="user_id"
-                                hint="Select the user who will receive this test notification"
-                                placeholder="Search users..."
-                                required
-                            />
+                            <div className="space-y-1.5">
+                                <Label htmlFor={`${formId}-subscriber`}>User *</Label>
+                                <UserSearchSelect
+                                    id={`${formId}-subscriber`}
+                                    hintId={`${formId}-subscriber-help`}
+                                    apiKey={apiKey}
+                                    value={testUserId || ''}
+                                    onChange={setTestUserId}
+                                    placeholder="Search users..."
+                                    required
+                                />
+                                <p id={`${formId}-subscriber-help`} className="text-xs text-muted-foreground">
+                                    Select the user who will receive this test notification.
+                                </p>
+                            </div>
                             <JsonEditor
                                 label="Payload"
                                 value={testPayload}
