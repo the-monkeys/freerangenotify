@@ -17,3 +17,11 @@ func EnvironmentID(ctx context.Context) string {
 	}
 	return id
 }
+
+// MatchesEnvironment treats records created before environments existed as default-only.
+func MatchesEnvironment(ctx context.Context, stored string) bool {
+	if stored == "" {
+		stored = "default"
+	}
+	return EnvironmentID(ctx) == stored
+}

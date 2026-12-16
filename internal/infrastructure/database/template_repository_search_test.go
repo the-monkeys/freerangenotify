@@ -21,6 +21,7 @@ func (f templateListTransport) RoundTrip(r *http.Request) (*http.Response, error
 }
 
 func TestTemplateListSearchElasticsearchRequest(t *testing.T) {
+	const defaultEnv = `{"bool":{"minimum_should_match":1,"should":[{"term":{"environment_id":"default"}},{"term":{"environment_id":""}},{"bool":{"must_not":[{"exists":{"field":"environment_id"}}]}},{"term":{"environment_id.keyword":""}}]}}`
 	for _, test := range []struct {
 		name    string
 		filter  string
@@ -33,7 +34,7 @@ func TestTemplateListSearchElasticsearchRequest(t *testing.T) {
 			filter: `{"app_id":"owned","environment_id":"production","search":"InVoIcE","channel":"email","limit":20,"offset":40}`,
 			must: `[
 				{"term":{"app_id":"owned"}},
-				{"term":{"environment_id":"production"}},
+				{"bool":{"minimum_should_match":1,"should":[{"term":{"environment_id":"production"}},{"term":{"environment_id.keyword":"production"}}]}},
 				{"term":{"channel":"email"}},
 				{"wildcard":{"name":{"value":"*InVoIcE*","case_insensitive":true}}},
 				{"term":{"status":"active"}}
@@ -57,7 +58,7 @@ func TestTemplateListSearchElasticsearchRequest(t *testing.T) {
 			filter: `{"app_id":"owned","linked_ids":["shared"],"environment_id":"production","search":"invoice","name":"Invoice Final","status":"inactive","locale":"en","from_date":"2026-01-01T00:00:00Z","to_date":"2026-11-30T00:00:00Z","limit":7,"offset":2}`,
 			must: `[
 				{"bool":{"should":[{"term":{"app_id":"owned"}},{"terms":{"id":["shared"]}}],"minimum_should_match":1}},
-				{"term":{"environment_id":"production"}},
+				{"bool":{"minimum_should_match":1,"should":[{"term":{"environment_id":"production"}},{"term":{"environment_id.keyword":"production"}}]}},
 				{"match":{"name":"Invoice Final"}},
 				{"wildcard":{"name":{"value":"*invoice*","case_insensitive":true}}},
 				{"term":{"status":"inactive"}},
@@ -69,7 +70,7 @@ func TestTemplateListSearchElasticsearchRequest(t *testing.T) {
 		{
 			name:   "explicit archived status remains selectable",
 			filter: `{"app_id":"owned","search":"invoice","status":"archived"}`,
-			must:   `[{"term":{"app_id":"owned"}},{"wildcard":{"name":{"value":"*invoice*","case_insensitive":true}}},{"term":{"status":"archived"}}]`,
+			must:   `[{"term":{"app_id":"owned"}},` + defaultEnv + `,{"wildcard":{"name":{"value":"*invoice*","case_insensitive":true}}},{"term":{"status":"archived"}}]`,
 			paging: `"from":0,"size":50`, tracked: true,
 		},
 		{
@@ -81,19 +82,19 @@ func TestTemplateListSearchElasticsearchRequest(t *testing.T) {
 		{
 			name:   "channel only requests exact filtered totals",
 			filter: `{"app_id":"owned","channel":"email","limit":20}`,
-			must:   `[{"term":{"app_id":"owned"}},{"term":{"channel":"email"}},{"term":{"status":"active"}}]`,
+			must:   `[{"term":{"app_id":"owned"}},` + defaultEnv + `,{"term":{"channel":"email"}},{"term":{"status":"active"}}]`,
 			paging: `"from":0,"size":20`, tracked: true,
 		},
 		{
 			name:   "existing name request stays unchanged",
 			filter: `{"app_id":"owned","name":"Invoice*?\\Final","limit":9,"offset":3}`,
-			must:   `[{"term":{"app_id":"owned"}},{"match":{"name":"Invoice*?\\Final"}},{"term":{"status":"active"}}]`,
+			must:   `[{"term":{"app_id":"owned"}},` + defaultEnv + `,{"match":{"name":"Invoice*?\\Final"}},{"term":{"status":"active"}}]`,
 			paging: `"from":3,"size":9`,
 		},
 		{
 			name:   "unfiltered request stays unchanged",
 			filter: `{"app_id":"owned","environment_id":"default"}`,
-			must:   `[{"term":{"app_id":"owned"}},{"term":{"status":"active"}}]`,
+			must:   `[{"term":{"app_id":"owned"}},` + defaultEnv + `,{"term":{"status":"active"}}]`,
 			paging: `"from":0,"size":50`,
 		},
 		{

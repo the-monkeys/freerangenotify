@@ -285,10 +285,11 @@ func (s *QuickSendService) resolveRecipient(ctx context.Context, appID, to strin
 
 // resolveTemplate resolves a template reference by name or UUID.
 func (s *QuickSendService) resolveTemplate(ctx context.Context, appID, environmentID, ref string) (*templateDomain.Template, error) {
+	ctx = channelconnection.WithEnvironment(ctx, environmentID)
 	// Try UUID first
 	if _, err := uuid.Parse(ref); err == nil {
 		tmpl, err := s.templateRepo.GetByID(ctx, ref)
-		if err == nil && tmpl != nil && tmpl.AppID == appID {
+		if err == nil && tmpl != nil && tmpl.AppID == appID && channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
 			return tmpl, nil
 		}
 		if templateLookupUnavailable(err) {
@@ -302,7 +303,7 @@ func (s *QuickSendService) resolveTemplate(ctx context.Context, appID, environme
 			return nil, templateutil.ErrLinkCheckUnavailable
 		}
 		if err == nil && tmpl != nil {
-			if tmpl.AppID != appID {
+			if tmpl.AppID != appID || !channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
 				return nil, notification.ErrTemplateNotFound
 			}
 			return tmpl, nil
@@ -328,13 +329,14 @@ func (s *QuickSendService) createTransientTemplate(ctx context.Context, appID st
 	name := fmt.Sprintf("_inline_%s", uuid.New().String()[:8])
 
 	createReq := &templateDomain.CreateRequest{
-		AppID:     appID,
-		Name:      name,
-		Channel:   ch,
-		Subject:   req.Subject,
-		Body:      req.Body,
-		Locale:    "en",
-		CreatedBy: "system:quick-send",
+		EnvironmentID: req.EnvironmentID,
+		AppID:         appID,
+		Name:          name,
+		Channel:       ch,
+		Subject:       req.Subject,
+		Body:          req.Body,
+		Locale:        "en",
+		CreatedBy:     "system:quick-send",
 	}
 
 	return s.templateService.Create(ctx, createReq)

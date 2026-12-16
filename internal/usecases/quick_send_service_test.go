@@ -528,13 +528,15 @@ func TestQuickSendService_Send(t *testing.T) {
 	})
 
 	t.Run("environment_id propagated", func(t *testing.T) {
+		staging := *emailTmpl
+		staging.EnvironmentID = "env-staging"
 		var captured notification.SendRequest
 		svc := newQuickSendServiceForTest(
 			&mockNotifService{sendFn: func(_ context.Context, req notification.SendRequest) (*notification.Notification, error) {
 				captured = req
 				return &notification.Notification{NotificationID: "n-13", Status: notification.StatusQueued}, nil
 			}},
-			users, templates,
+			users, map[string]*templateDomain.Template{staging.ID: &staging, staging.Name: &staging},
 		)
 
 		_, err := svc.Send(context.Background(), "app-1", &dto.QuickSendRequest{

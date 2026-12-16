@@ -45,6 +45,18 @@ func (r templateSearchLinks) GetAllLinkedResourceIDs(_ context.Context, appID st
 }
 
 func newTemplateSearchTestApp(t *testing.T, repo *templateSearchRepository) *fiber.App {
+	return scopedTemplateSearchApp(t, repo, "production")
+}
+func TestTemplateDefaultStillListsLinkedIDs(t *testing.T) {
+	repo := &templateSearchRepository{}
+	app := scopedTemplateSearchApp(t, repo, "default")
+	res, err := app.Test(httptest.NewRequest(http.MethodGet, "/v1/templates/", nil))
+	require.NoError(t, err)
+	defer res.Body.Close()
+	require.Equal(t, http.StatusOK, res.StatusCode)
+	require.Equal(t, []string{"shared-id"}, repo.received.LinkedIDs)
+}
+func scopedTemplateSearchApp(t *testing.T, repo *templateSearchRepository, env string) *fiber.App {
 	t.Helper()
 	logger := zap.NewNop()
 	handler := NewTemplateHandler(usecases.NewTemplateService(repo, logger), nil, logger)
@@ -52,7 +64,7 @@ func newTemplateSearchTestApp(t *testing.T, repo *templateSearchRepository) *fib
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
 		c.Locals("app_id", "owned")
-		c.Locals("environment_id", "production")
+		c.Locals("environment_id", env)
 		return c.Next()
 	})
 	app.Get("/v1/templates/", handler.ListTemplates)
@@ -76,7 +88,7 @@ func TestTemplateListSearchHTTPFilterAndResponse(t *testing.T) {
 	filter := repo.received
 	require.Equal(t, "owned", filter.AppID, "request must not override authenticated ownership")
 	require.Equal(t, "production", filter.EnvironmentID)
-	require.Equal(t, []string{"shared-id"}, filter.LinkedIDs)
+	require.Empty(t, filter.LinkedIDs, "app-level links are only available in default")
 	require.Equal(t, "email", filter.Channel)
 	require.Equal(t, "Invoice Final", filter.Name)
 	require.Equal(t, "inactive", filter.Status)

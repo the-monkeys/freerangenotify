@@ -8,6 +8,7 @@ import (
 	"github.com/elastic/go-elasticsearch/v8"
 	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/workflow"
+	"github.com/the-monkeys/freerangenotify/internal/infrastructure/esfilter"
 	"go.uber.org/zap"
 )
 
@@ -58,13 +59,7 @@ func (r *WorkflowRepository) GetWorkflowByTrigger(ctx context.Context, appID, tr
 		"size": 1,
 	}
 
-	env := channelconnection.EnvironmentID(ctx)
-	var scope map[string]interface{}
-	if env == "default" {
-		scope = map[string]interface{}{"bool": map[string]interface{}{"minimum_should_match": 1, "should": []interface{}{map[string]interface{}{"term": map[string]interface{}{"environment_id": "default"}}, map[string]interface{}{"term": map[string]interface{}{"environment_id": ""}}, map[string]interface{}{"bool": map[string]interface{}{"must_not": []interface{}{map[string]interface{}{"exists": map[string]interface{}{"field": "environment_id"}}}}}}}}
-	} else {
-		scope = map[string]interface{}{"term": map[string]interface{}{"environment_id": env}}
-	}
+	scope := esfilter.Environment(channelconnection.EnvironmentID(ctx))
 	b := query["query"].(map[string]interface{})["bool"].(map[string]interface{})
 	b["must"] = append(b["must"].([]map[string]interface{}), scope)
 	result, err := r.workflows.Search(ctx, query)
@@ -108,20 +103,7 @@ func (r *WorkflowRepository) ListWorkflows(ctx context.Context, appID, environme
 			"term": map[string]interface{}{"app_id": appID},
 		})
 	}
-	if environmentID != "" && environmentID != "default" {
-		// Existing indexes may store environment_id as text with a keyword subfield.
-		// Use a complete ID match on either mapping.
-		filters = append(filters, map[string]interface{}{
-			"bool": map[string]interface{}{
-				"should": []map[string]interface{}{
-					{"term": map[string]interface{}{"environment_id": environmentID}},
-					{"term": map[string]interface{}{"environment_id.keyword": environmentID}},
-				},
-				"minimum_should_match": 1,
-			},
-		})
-	}
-
+	filters = append(filters, esfilter.Environment(environmentID))
 	query := map[string]interface{}{
 		"query": map[string]interface{}{
 			"bool": map[string]interface{}{
@@ -231,19 +213,7 @@ func (r *WorkflowRepository) ListExecutionsByApp(ctx context.Context, appID, wor
 	if status != "" {
 		filters = append(filters, map[string]interface{}{"term": map[string]interface{}{"status": string(status)}})
 	}
-	env := channelconnection.EnvironmentID(ctx)
-	if env == "default" {
-		filters = append(filters, map[string]interface{}{"bool": map[string]interface{}{
-			"minimum_should_match": 1,
-			"should": []interface{}{
-				map[string]interface{}{"term": map[string]interface{}{"environment_id": "default"}},
-				map[string]interface{}{"term": map[string]interface{}{"environment_id": ""}},
-				map[string]interface{}{"bool": map[string]interface{}{"must_not": []interface{}{map[string]interface{}{"exists": map[string]interface{}{"field": "environment_id"}}}}},
-			},
-		}})
-	} else {
-		filters = append(filters, map[string]interface{}{"term": map[string]interface{}{"environment_id": env}})
-	}
+	filters = append(filters, esfilter.Environment(channelconnection.EnvironmentID(ctx)))
 	query := map[string]interface{}{
 		"query":            map[string]interface{}{"bool": map[string]interface{}{"filter": filters}},
 		"sort":             []map[string]interface{}{{"started_at": map[string]interface{}{"order": "desc"}}},

@@ -69,7 +69,7 @@ func (h *WorkflowHandler) Create(c *fiber.Ctx) error {
 		req.EnvironmentID = envID
 	}
 
-	wf, err := h.service.Create(c.Context(), appID, &req)
+	wf, err := h.service.Create(resourceContext(c), appID, &req)
 	if err != nil {
 		return h.serviceError(c, err)
 	}
@@ -105,11 +105,11 @@ func (h *WorkflowHandler) List(c *fiber.Ctx) error {
 
 	// Include linked workflows from other apps in a single query.
 	var linkedIDs []string
-	if h.linkRepo != nil {
+	if resourceEnvironment(c) == "default" && h.linkRepo != nil {
 		linkedIDs, _ = h.linkRepo.GetAllLinkedResourceIDs(c.Context(), appID, resourcelink.TypeWorkflow)
 	}
 
-	workflows, total, err := h.service.List(c.Context(), appID, envID, linkedIDs, limit, offset)
+	workflows, total, err := h.service.List(resourceContext(c), appID, envID, linkedIDs, limit, offset)
 	if err != nil {
 		return h.serviceError(c, err)
 	}
@@ -137,7 +137,7 @@ func (h *WorkflowHandler) Get(c *fiber.Ctx) error {
 	appID := c.Locals("app_id").(string)
 	id := c.Params("id")
 
-	wf, err := h.service.Get(c.Context(), id, appID)
+	wf, err := h.service.Get(resourceContext(c), id, appID)
 	if err != nil {
 		return h.serviceError(c, err)
 	}
@@ -181,7 +181,7 @@ func (h *WorkflowHandler) Update(c *fiber.Ctx) error {
 		})
 	}
 
-	wf, err := h.service.Update(c.Context(), id, appID, &req)
+	wf, err := h.service.Update(resourceContext(c), id, appID, &req)
 	if err != nil {
 		return h.serviceError(c, err)
 	}
@@ -210,11 +210,11 @@ func (h *WorkflowHandler) Delete(c *fiber.Ctx) error {
 
 	// Before deleting, check if other apps have imported this workflow.
 	// If so, transfer ownership to the first consumer instead of destroying it.
-	if h.linkRepo != nil && h.wfRepo != nil {
+	if resourceEnvironment(c) == "default" && h.linkRepo != nil && h.wfRepo != nil {
 		consumers, _ := h.linkRepo.ListBySourceAndResource(c.Context(), appID, resourcelink.TypeWorkflow, id)
 		if len(consumers) > 0 {
 			wf, fetchErr := h.wfRepo.GetWorkflow(c.Context(), id)
-			if fetchErr == nil && wf != nil && wf.AppID == appID {
+			if fetchErr == nil && wf != nil && wf.AppID == appID && (wf.EnvironmentID == "" || wf.EnvironmentID == "default") {
 				newOwner := consumers[0].TargetAppID
 				wf.AppID = newOwner
 				wf.UpdatedAt = time.Now()
@@ -240,10 +240,10 @@ func (h *WorkflowHandler) Delete(c *fiber.Ctx) error {
 		}
 	}
 
-	err := h.service.Delete(c.Context(), id, appID)
+	err := h.service.Delete(resourceContext(c), id, appID)
 	if err != nil {
 		// If the workflow belongs to another app, check if it's linked and unlink instead.
-		if h.linkRepo != nil {
+		if resourceEnvironment(c) == "default" && h.linkRepo != nil {
 			exists, _ := h.linkRepo.Exists(c.Context(), appID, resourcelink.TypeWorkflow, id)
 			if exists {
 				if unlinkErr := h.linkRepo.DeleteByTargetAndResource(c.Context(), appID, resourcelink.TypeWorkflow, id); unlinkErr != nil {
@@ -413,7 +413,7 @@ func (h *WorkflowHandler) GetExecution(c *fiber.Ctx) error {
 	appID := c.Locals("app_id").(string)
 	id := c.Params("id")
 
-	exec, err := h.service.GetExecution(c.Context(), id, appID)
+	exec, err := h.service.GetExecution(resourceContext(c), id, appID)
 	if err != nil {
 		return h.serviceError(c, err)
 	}
@@ -440,7 +440,7 @@ func (h *WorkflowHandler) CancelExecution(c *fiber.Ctx) error {
 	appID := c.Locals("app_id").(string)
 	id := c.Params("id")
 
-	if err := h.service.CancelExecution(c.Context(), id, appID); err != nil {
+	if err := h.service.CancelExecution(resourceContext(c), id, appID); err != nil {
 		return h.serviceError(c, err)
 	}
 

@@ -69,7 +69,7 @@ func (s *NotificationService) SetTemplateLinks(links resourcelink.Repository) {
 func (s *NotificationService) resolveSendTemplate(ctx context.Context, appID, environmentID, id string) (*template.Template, error) {
 	grant, linked := ctx.Value(quickTemplateGrantKey{}).(quickTemplateGrant)
 	if !linked {
-		return s.resolveTemplate(ctx, appID, id)
+		return s.resolveTemplate(channelconnection.WithEnvironment(ctx, environmentID), appID, id)
 	}
 	if grant.target != appID || grant.environment != environmentID || grant.templateID != id {
 		return nil, notification.ErrTemplateNotFound
@@ -627,7 +627,7 @@ func (s *NotificationService) sendBulk(ctx context.Context, req notification.Bul
 	// Validate selected templates for every channel before persistence. Email
 	// rendering happens in the worker, but admission must enforce ownership here.
 	if req.TemplateID != "" {
-		if _, err := s.resolveTemplate(ctx, req.AppID, req.TemplateID); err != nil {
+		if _, err := s.resolveTemplate(channelconnection.WithEnvironment(ctx, req.EnvironmentID), req.AppID, req.TemplateID); err != nil {
 			return nil, err
 		}
 	}
@@ -1353,7 +1353,7 @@ func (s *NotificationService) resolveTemplate(ctx context.Context, appID, ref st
 	if _, err := uuid.Parse(ref); err == nil {
 		tmpl, err := s.templateRepo.GetByID(ctx, ref)
 		if err == nil {
-			if tmpl != nil && tmpl.AppID == appID {
+			if tmpl != nil && tmpl.AppID == appID && channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
 				return tmpl, nil
 			}
 			return nil, notification.ErrTemplateNotFound
@@ -1363,7 +1363,7 @@ func (s *NotificationService) resolveTemplate(ctx context.Context, appID, ref st
 	// Try by name with default locale "en"
 	tmpl, err := s.templateRepo.GetByAppAndName(ctx, appID, ref, "en")
 	if err == nil {
-		if tmpl != nil && tmpl.AppID == appID {
+		if tmpl != nil && tmpl.AppID == appID && channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
 			return tmpl, nil
 		}
 		return nil, notification.ErrTemplateNotFound
@@ -1371,7 +1371,7 @@ func (s *NotificationService) resolveTemplate(ctx context.Context, appID, ref st
 
 	// Try by name with empty locale (any locale)
 	tmpl, err = s.templateRepo.GetByAppAndName(ctx, appID, ref, "")
-	if err == nil && tmpl != nil && tmpl.AppID == appID {
+	if err == nil && tmpl != nil && tmpl.AppID == appID && channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
 		return tmpl, nil
 	}
 

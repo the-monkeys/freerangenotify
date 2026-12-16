@@ -9,6 +9,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	templateDomain "github.com/the-monkeys/freerangenotify/internal/domain/template"
 	"go.uber.org/zap"
 )
@@ -51,6 +52,7 @@ func (s *TemplateService) Create(ctx context.Context, req *templateDomain.Create
 		return nil, fmt.Errorf("template validation failed: %w", err)
 	}
 
+	ctx = channelconnection.WithEnvironment(ctx, req.EnvironmentID)
 	// Check if template with same name already exists
 	existing, err := s.repo.GetByAppAndName(ctx, req.AppID, req.Name, req.Locale)
 	if err == nil && existing != nil {
@@ -91,9 +93,20 @@ func (s *TemplateService) Create(ctx context.Context, req *templateDomain.Create
 	return tmpl, nil
 }
 
+func (s *TemplateService) scopedTemplate(ctx context.Context, id string) (*templateDomain.Template, error) {
+	tmpl, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if tmpl == nil || !channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
+		return nil, fmt.Errorf("template not found")
+	}
+	return tmpl, nil
+}
+
 // GetByID retrieves a template by ID and verifies app ownership
 func (s *TemplateService) GetByID(ctx context.Context, id, appID string) (*templateDomain.Template, error) {
-	tmpl, err := s.repo.GetByID(ctx, id)
+	tmpl, err := s.scopedTemplate(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get template: %w", err)
 	}
@@ -109,7 +122,7 @@ func (s *TemplateService) GetByID(ctx context.Context, id, appID string) (*templ
 // Used for linked (imported) templates where the caller has already been
 // authorized via a resource link check.
 func (s *TemplateService) GetByIDReadOnly(ctx context.Context, id string) (*templateDomain.Template, error) {
-	tmpl, err := s.repo.GetByID(ctx, id)
+	tmpl, err := s.scopedTemplate(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get template: %w", err)
 	}
@@ -120,7 +133,7 @@ func (s *TemplateService) GetByIDReadOnly(ctx context.Context, id string) (*temp
 // Used for linked (imported) templates where the caller has already been
 // authorized via a resource link check.
 func (s *TemplateService) RenderReadOnly(ctx context.Context, templateID string, data map[string]interface{}, editable bool) (string, []templateDomain.AttributeVar, error) {
-	tmpl, err := s.repo.GetByID(ctx, templateID)
+	tmpl, err := s.scopedTemplate(ctx, templateID)
 	if err != nil {
 		return "", nil, fmt.Errorf("template not found: %w", err)
 	}
@@ -154,6 +167,9 @@ func (s *TemplateService) GetByName(ctx context.Context, appID, name, locale str
 		return nil, fmt.Errorf("failed to get template: %w", err)
 	}
 
+	if tmpl == nil || tmpl.AppID != appID || !channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
+		return nil, fmt.Errorf("template not found")
+	}
 	return tmpl, nil
 }
 
@@ -162,7 +178,7 @@ func (s *TemplateService) GetByName(ctx context.Context, appID, name, locale str
 // to snapshot the current state into a new version document.
 func (s *TemplateService) Update(ctx context.Context, id, appID string, req *templateDomain.UpdateRequest) (*templateDomain.Template, error) {
 	// Get existing template
-	tmpl, err := s.repo.GetByID(ctx, id)
+	tmpl, err := s.scopedTemplate(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("template not found: %w", err)
 	}
@@ -234,7 +250,7 @@ func (s *TemplateService) Update(ctx context.Context, id, appID string, req *tem
 // UpdateLinked updates a linked (imported) template without ownership verification.
 // The caller must have already confirmed that a resource link exists.
 func (s *TemplateService) UpdateLinked(ctx context.Context, id string, req *templateDomain.UpdateRequest) (*templateDomain.Template, error) {
-	tmpl, err := s.repo.GetByID(ctx, id)
+	tmpl, err := s.scopedTemplate(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("template not found: %w", err)
 	}
@@ -297,7 +313,7 @@ func (s *TemplateService) UpdateLinked(ctx context.Context, id string, req *temp
 // Delete permanently removes a template from the datastore.
 func (s *TemplateService) Delete(ctx context.Context, id, appID string) error {
 	// Verify ownership before delete
-	tmpl, err := s.repo.GetByID(ctx, id)
+	tmpl, err := s.scopedTemplate(ctx, id)
 	if err != nil {
 		return fmt.Errorf("template not found: %w", err)
 	}
@@ -330,7 +346,7 @@ func (s *TemplateService) List(ctx context.Context, filter templateDomain.Filter
 // (inside HTML tags like src=, href=) are returned separately for sidebar editing.
 func (s *TemplateService) Render(ctx context.Context, templateID, appID string, data map[string]interface{}, editable bool) (string, []templateDomain.AttributeVar, error) {
 	// Get template
-	tmpl, err := s.repo.GetByID(ctx, templateID)
+	tmpl, err := s.scopedTemplate(ctx, templateID)
 	if err != nil {
 		return "", nil, fmt.Errorf("template not found: %w", err)
 	}
@@ -367,7 +383,7 @@ func (s *TemplateService) Render(ctx context.Context, templateID, appID string, 
 // CreateVersion creates a new version of a template
 func (s *TemplateService) CreateVersion(ctx context.Context, templateID, appID, updatedBy string) (*templateDomain.Template, error) {
 	// Get the current template
-	current, err := s.repo.GetByID(ctx, templateID)
+	current, err := s.scopedTemplate(ctx, templateID)
 	if err != nil {
 		return nil, fmt.Errorf("template not found: %w", err)
 	}
@@ -380,6 +396,7 @@ func (s *TemplateService) CreateVersion(ctx context.Context, templateID, appID, 
 	// Create new version with same content
 	tmpl := &templateDomain.Template{
 		AppID:         current.AppID,
+		EnvironmentID: current.EnvironmentID,
 		Name:          current.Name,
 		Description:   current.Description,
 		Channel:       current.Channel,
@@ -416,6 +433,11 @@ func (s *TemplateService) GetVersions(ctx context.Context, appID, name, locale s
 		return nil, fmt.Errorf("failed to get template versions: %w", err)
 	}
 
+	for _, v := range versions {
+		if v == nil || v.AppID != appID || !channelconnection.MatchesEnvironment(ctx, v.EnvironmentID) {
+			return nil, fmt.Errorf("template not found")
+		}
+	}
 	return versions, nil
 }
 
@@ -430,13 +452,16 @@ func (s *TemplateService) GetByVersion(ctx context.Context, appID, name, locale 
 		return nil, fmt.Errorf("failed to get template version %d: %w", version, err)
 	}
 
+	if tmpl == nil || tmpl.AppID != appID || !channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
+		return nil, fmt.Errorf("template not found")
+	}
 	return tmpl, nil
 }
 
 // Rollback creates a new version whose content is copied from the specified target version.
 // It never deletes history — the rollback result is a new version.
 func (s *TemplateService) Rollback(ctx context.Context, templateID, appID string, targetVersion int, updatedBy string) (*templateDomain.Template, error) {
-	current, err := s.repo.GetByID(ctx, templateID)
+	current, err := s.scopedTemplate(ctx, templateID)
 	if err != nil {
 		return nil, fmt.Errorf("template not found: %w", err)
 	}
@@ -444,13 +469,14 @@ func (s *TemplateService) Rollback(ctx context.Context, templateID, appID string
 		return nil, fmt.Errorf("template not found")
 	}
 
-	target, err := s.repo.GetByVersion(ctx, current.AppID, current.Name, current.Locale, targetVersion)
+	target, err := s.GetByVersion(ctx, current.AppID, current.Name, current.Locale, targetVersion)
 	if err != nil {
 		return nil, fmt.Errorf("version %d not found: %w", targetVersion, err)
 	}
 
 	rollback := &templateDomain.Template{
 		AppID:         current.AppID,
+		EnvironmentID: current.EnvironmentID,
 		Name:          current.Name,
 		Description:   target.Description,
 		Channel:       target.Channel,
@@ -485,11 +511,11 @@ func (s *TemplateService) Rollback(ctx context.Context, templateID, appID string
 
 // Diff compares two versions of a template and returns field-level changes.
 func (s *TemplateService) Diff(ctx context.Context, appID, name, locale string, fromVersion, toVersion int) (*templateDomain.TemplateDiff, error) {
-	from, err := s.repo.GetByVersion(ctx, appID, name, locale, fromVersion)
+	from, err := s.GetByVersion(ctx, appID, name, locale, fromVersion)
 	if err != nil {
 		return nil, fmt.Errorf("version %d not found: %w", fromVersion, err)
 	}
-	to, err := s.repo.GetByVersion(ctx, appID, name, locale, toVersion)
+	to, err := s.GetByVersion(ctx, appID, name, locale, toVersion)
 	if err != nil {
 		return nil, fmt.Errorf("version %d not found: %w", toVersion, err)
 	}

@@ -70,7 +70,7 @@ func TestWorkflowExecutionHistoryQueryKeepsSelectedEnvironment(t *testing.T) {
 		require.Equal(t, []interface{}{
 			map[string]interface{}{"term": map[string]interface{}{"app_id": "owned-app"}},
 			map[string]interface{}{"term": map[string]interface{}{"status": "failed"}},
-			map[string]interface{}{"term": map[string]interface{}{"environment_id": "development"}},
+			map[string]any{"bool": map[string]any{"minimum_should_match": float64(1), "should": []any{map[string]any{"term": map[string]any{"environment_id": "development"}}, map[string]any{"term": map[string]any{"environment_id.keyword": "development"}}}}},
 		}, filters)
 		require.EqualValues(t, 1, q["size"])
 		require.EqualValues(t, 2, q["from"])

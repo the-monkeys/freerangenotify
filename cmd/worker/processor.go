@@ -426,19 +426,20 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 	// Fetch template details if template_id is set to enrich content only (avoid duplicating metadata)
 	if linked || (notif.TemplateID != "" && notif.Metadata["channel_content_prepared"] != true) {
 
+		templateCtx := channelconnection.WithEnvironment(ctx, notif.EnvironmentID)
 		// Try by UUID first; if that fails and it's not a valid UUID, resolve by name
 		if _, parseErr := uuid.Parse(notif.TemplateID); parseErr == nil {
 			tmpl, templateErr = p.templateRepo.GetByID(ctx, notif.TemplateID)
 		} else {
 			// template_id is a name, not a UUID — resolve via app+name
-			tmpl, templateErr = p.templateRepo.GetByAppAndName(ctx, notif.AppID, notif.TemplateID, "en")
+			tmpl, templateErr = p.templateRepo.GetByAppAndName(templateCtx, notif.AppID, notif.TemplateID, "en")
 			if templateErr != nil {
 				// Fallback: try with empty locale
-				tmpl, templateErr = p.templateRepo.GetByAppAndName(ctx, notif.AppID, notif.TemplateID, "")
+				tmpl, templateErr = p.templateRepo.GetByAppAndName(templateCtx, notif.AppID, notif.TemplateID, "")
 			}
 		}
 
-		ownerMismatch := tmpl != nil && tmpl.AppID != notif.AppID
+		ownerMismatch := tmpl != nil && (tmpl.AppID != notif.AppID || !channelconnection.MatchesEnvironment(templateCtx, tmpl.EnvironmentID))
 		if linked {
 			source, valid := linkedSource.(string)
 			digestKey, _ := notif.Metadata["digest_key"].(string)

@@ -9,7 +9,9 @@ import (
 
 	"github.com/elastic/go-elasticsearch/v8/esapi"
 	"github.com/google/uuid"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/template"
+	"github.com/the-monkeys/freerangenotify/internal/infrastructure/esfilter"
 	"go.uber.org/zap"
 )
 
@@ -34,6 +36,7 @@ func (r *TemplateRepository) CreateIndex(ctx context.Context) error {
 			"properties": {
 				"id": {"type": "keyword"},
 				"app_id": {"type": "keyword"},
+                "environment_id": {"type": "keyword"},
 				"name": {"type": "keyword"},
 				"description": {"type": "text"},
 				"channel": {"type": "keyword"},
@@ -149,6 +152,7 @@ func (r *TemplateRepository) GetByAppAndName(ctx context.Context, appID, name, l
 		"query": map[string]interface{}{
 			"bool": map[string]interface{}{
 				"must": []map[string]interface{}{
+					esfilter.Environment(channelconnection.EnvironmentID(ctx)),
 					{
 						"term": map[string]interface{}{
 							"app_id": appID,
@@ -278,14 +282,9 @@ func (r *TemplateRepository) List(ctx context.Context, filter template.Filter) (
 		})
 	}
 
-	if filter.EnvironmentID != "" && filter.EnvironmentID != "default" {
-		must = append(must, map[string]interface{}{
-			"term": map[string]interface{}{
-				"environment_id": filter.EnvironmentID,
-			},
-		})
+	if filter.AppID != "" || filter.EnvironmentID != "" {
+		must = append(must, esfilter.Environment(filter.EnvironmentID))
 	}
-
 	if filter.Channel != "" {
 		must = append(must, map[string]interface{}{
 			"term": map[string]interface{}{
@@ -457,6 +456,7 @@ func (r *TemplateRepository) GetVersions(ctx context.Context, appID, name, local
 		},
 	}
 
+	must = append(must, esfilter.Environment(channelconnection.EnvironmentID(ctx)))
 	// Only filter by locale if explicitly provided
 	if locale != "" {
 		must = append(must, map[string]interface{}{
@@ -577,6 +577,7 @@ func (r *TemplateRepository) GetByVersion(ctx context.Context, appID, name, loca
 		},
 	}
 
+	must = append(must, esfilter.Environment(channelconnection.EnvironmentID(ctx)))
 	// Only filter by locale if explicitly provided
 	if locale != "" {
 		must = append(must, map[string]interface{}{
@@ -699,6 +700,9 @@ func (r *TemplateRepository) CountByFilter(ctx context.Context, filter template.
 		})
 	}
 
+	if filter.AppID != "" || filter.EnvironmentID != "" {
+		must = append(must, esfilter.Environment(filter.EnvironmentID))
+	}
 	query := map[string]interface{}{
 		"query": map[string]interface{}{
 			"bool": map[string]interface{}{"must": must},

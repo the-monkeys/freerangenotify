@@ -94,7 +94,7 @@ func (s *workflowService) Get(ctx context.Context, id, appID string) (*workflow.
 	if err != nil {
 		return nil, errors.NotFound("workflow", id)
 	}
-	if wf.AppID != appID {
+	if wf == nil || wf.AppID != appID || !channelconnection.MatchesEnvironment(ctx, wf.EnvironmentID) {
 		return nil, errors.NotFound("workflow", id)
 	}
 	return wf, nil
@@ -105,7 +105,7 @@ func (s *workflowService) Update(ctx context.Context, id, appID string, req *wor
 	if err != nil {
 		return nil, errors.NotFound("workflow", id)
 	}
-	if wf.AppID != appID {
+	if wf == nil || wf.AppID != appID || !channelconnection.MatchesEnvironment(ctx, wf.EnvironmentID) {
 		return nil, errors.NotFound("workflow", id)
 	}
 
@@ -150,7 +150,7 @@ func (s *workflowService) Delete(ctx context.Context, id, appID string) error {
 	if err != nil {
 		return errors.NotFound("workflow", id)
 	}
-	if wf.AppID != appID {
+	if wf == nil || wf.AppID != appID || !channelconnection.MatchesEnvironment(ctx, wf.EnvironmentID) {
 		return errors.NotFound("workflow", id)
 	}
 
@@ -291,7 +291,7 @@ func (s *workflowService) TriggerForUserIDs(ctx context.Context, appID, triggerI
 func (s *workflowService) CancelExecution(ctx context.Context, executionID, appID string) error {
 	for attempt := 0; attempt < 3; attempt++ {
 		exec, err := s.repo.GetExecution(ctx, executionID)
-		if err != nil || exec == nil || exec.AppID != appID {
+		if err != nil || exec == nil || exec.AppID != appID || !channelconnection.MatchesEnvironment(ctx, exec.EnvironmentID) {
 			return errors.NotFound("execution", executionID)
 		}
 		if exec.Status != workflow.ExecStatusRunning && exec.Status != workflow.ExecStatusPaused {
@@ -323,7 +323,7 @@ func (s *workflowService) GetExecution(ctx context.Context, executionID, appID s
 	if err != nil {
 		return nil, errors.NotFound("execution", executionID)
 	}
-	if exec.AppID != appID {
+	if exec == nil || exec.AppID != appID || !channelconnection.MatchesEnvironment(ctx, exec.EnvironmentID) {
 		return nil, errors.NotFound("execution", executionID)
 	}
 	return exec, nil
@@ -351,7 +351,7 @@ func (s *workflowService) ListExecutions(ctx context.Context, workflowID, appID 
 		if err != nil {
 			return nil, 0, errors.NotFound("workflow", workflowID)
 		}
-		if wf.AppID != appID {
+		if wf == nil || wf.AppID != appID || !channelconnection.MatchesEnvironment(ctx, wf.EnvironmentID) {
 			return nil, 0, errors.NotFound("workflow", workflowID)
 		}
 	}

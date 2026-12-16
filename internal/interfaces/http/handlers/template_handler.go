@@ -93,7 +93,7 @@ func (h *TemplateHandler) CreateTemplate(c *fiber.Ctx) error {
 		createReq.EnvironmentID = envID
 	}
 
-	tmpl, err := h.service.Create(c.Context(), createReq)
+	tmpl, err := h.service.Create(resourceContext(c), createReq)
 	if err != nil {
 		h.logger.Error("Failed to create template", zap.Error(err))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -128,12 +128,12 @@ func (h *TemplateHandler) GetTemplate(c *fiber.Ctx) error {
 		})
 	}
 
-	tmpl, err := h.service.GetByID(c.Context(), id, appID)
+	tmpl, err := h.service.GetByID(resourceContext(c), id, appID)
 	if err != nil {
 		// Fallback: check if this template is linked (imported) to the requesting app
-		if h.linkRepo != nil {
+		if resourceEnvironment(c) == "default" && h.linkRepo != nil {
 			if linked, _ := h.linkRepo.Exists(c.Context(), appID, resourcelink.TypeTemplate, id); linked {
-				tmpl, err = h.service.GetByIDReadOnly(c.Context(), id)
+				tmpl, err = h.service.GetByIDReadOnly(resourceContext(c), id)
 			}
 		}
 		if err != nil {
@@ -203,7 +203,7 @@ func (h *TemplateHandler) ListTemplates(c *fiber.Ctx) error {
 	}
 
 	// Include linked templates from other apps
-	if h.linkRepo != nil {
+	if resourceEnvironment(c) == "default" && h.linkRepo != nil {
 		linkedIDs, _ := h.linkRepo.GetAllLinkedResourceIDs(c.Context(), appID, resourcelink.TypeTemplate)
 		if len(linkedIDs) > 0 {
 			filter.LinkedIDs = linkedIDs
@@ -227,7 +227,7 @@ func (h *TemplateHandler) ListTemplates(c *fiber.Ctx) error {
 		filter.Limit = 50
 	}
 
-	templates, total, err := h.service.List(c.Context(), filter)
+	templates, total, err := h.service.List(resourceContext(c), filter)
 	if err != nil {
 		h.logger.Error("Failed to list templates", zap.Error(err))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -316,12 +316,12 @@ func (h *TemplateHandler) UpdateTemplate(c *fiber.Ctx) error {
 		updateReq.Status = &req.Status
 	}
 
-	tmpl, err := h.service.Update(c.Context(), id, appID, updateReq)
+	tmpl, err := h.service.Update(resourceContext(c), id, appID, updateReq)
 	if err != nil && err.Error() == "template not found" {
 		// Fallback: check if this template is linked (imported) to the requesting app
-		if h.linkRepo != nil {
+		if resourceEnvironment(c) == "default" && h.linkRepo != nil {
 			if linked, _ := h.linkRepo.Exists(c.Context(), appID, resourcelink.TypeTemplate, id); linked {
-				tmpl, err = h.service.UpdateLinked(c.Context(), id, updateReq)
+				tmpl, err = h.service.UpdateLinked(resourceContext(c), id, updateReq)
 			}
 		}
 	}
@@ -366,11 +366,11 @@ func (h *TemplateHandler) DeleteTemplate(c *fiber.Ctx) error {
 
 	// Before deleting, check if other apps have imported this template.
 	// If so, transfer ownership to the first consumer instead of destroying it.
-	if h.linkRepo != nil && h.templateRepo != nil {
+	if resourceEnvironment(c) == "default" && h.linkRepo != nil && h.templateRepo != nil {
 		consumers, _ := h.linkRepo.ListBySourceAndResource(c.Context(), appID, resourcelink.TypeTemplate, id)
 		if len(consumers) > 0 {
 			tmpl, fetchErr := h.templateRepo.GetByID(c.Context(), id)
-			if fetchErr == nil && tmpl != nil {
+			if fetchErr == nil && tmpl != nil && tmpl.AppID == appID && (tmpl.EnvironmentID == "" || tmpl.EnvironmentID == "default") {
 				newOwner := consumers[0].TargetAppID
 				tmpl.AppID = newOwner
 				tmpl.UpdatedAt = time.Now()
@@ -393,11 +393,11 @@ func (h *TemplateHandler) DeleteTemplate(c *fiber.Ctx) error {
 		}
 	}
 
-	err := h.service.Delete(c.Context(), id, appID)
+	err := h.service.Delete(resourceContext(c), id, appID)
 	if err != nil {
 		// If delete fails because the template belongs to another app,
 		// check if it's a linked (imported) resource and unlink instead.
-		if h.linkRepo != nil && strings.Contains(err.Error(), "not found") {
+		if resourceEnvironment(c) == "default" && h.linkRepo != nil && strings.Contains(err.Error(), "not found") {
 			exists, _ := h.linkRepo.Exists(c.Context(), appID, resourcelink.TypeTemplate, id)
 			if exists {
 				if unlinkErr := h.linkRepo.DeleteByTargetAndResource(c.Context(), appID, resourcelink.TypeTemplate, id); unlinkErr != nil {
@@ -469,12 +469,12 @@ func (h *TemplateHandler) RenderTemplate(c *fiber.Ctx) error {
 		})
 	}
 
-	rendered, attrVars, err := h.service.Render(c.Context(), id, appID, req.Data, req.Editable)
+	rendered, attrVars, err := h.service.Render(resourceContext(c), id, appID, req.Data, req.Editable)
 	if err != nil && err.Error() == "template not found" {
 		// Fallback: check if this template is linked (imported) to the requesting app
-		if h.linkRepo != nil {
+		if resourceEnvironment(c) == "default" && h.linkRepo != nil {
 			if linked, _ := h.linkRepo.Exists(c.Context(), appID, resourcelink.TypeTemplate, id); linked {
-				rendered, attrVars, err = h.service.RenderReadOnly(c.Context(), id, req.Data, req.Editable)
+				rendered, attrVars, err = h.service.RenderReadOnly(resourceContext(c), id, req.Data, req.Editable)
 			}
 		}
 	}
@@ -547,7 +547,7 @@ func (h *TemplateHandler) CreateTemplateVersion(c *fiber.Ctx) error {
 		locale = "en"
 	}
 
-	original, err := h.service.GetByName(c.Context(), appID, name, locale)
+	original, err := h.service.GetByName(resourceContext(c), appID, name, locale)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
 			"error":   "Template not found",
@@ -555,7 +555,7 @@ func (h *TemplateHandler) CreateTemplateVersion(c *fiber.Ctx) error {
 		})
 	}
 
-	tmpl, err := h.service.CreateVersion(c.Context(), original.ID, appID, req.CreatedBy)
+	tmpl, err := h.service.CreateVersion(resourceContext(c), original.ID, appID, req.CreatedBy)
 	if err != nil {
 		h.logger.Error("Failed to create template version",
 			zap.String("app_id", appID),
@@ -599,7 +599,7 @@ func (h *TemplateHandler) GetTemplateVersions(c *fiber.Ctx) error {
 	// Get locale from query params — if omitted, return versions for all locales
 	locale := c.Query("locale")
 
-	versions, err := h.service.GetVersions(c.Context(), appID, name, locale)
+	versions, err := h.service.GetVersions(resourceContext(c), appID, name, locale)
 	if err != nil {
 		h.logger.Error("Failed to get template versions",
 			zap.String("app_id", appID),
@@ -658,7 +658,7 @@ func (h *TemplateHandler) GetTemplateVersion(c *fiber.Ctx) error {
 
 	locale := c.Query("locale")
 
-	tmpl, err := h.service.GetByVersion(c.Context(), appID, name, locale, version)
+	tmpl, err := h.service.GetByVersion(resourceContext(c), appID, name, locale, version)
 	if err != nil {
 		h.logger.Error("Failed to get template version",
 			zap.String("app_id", appID),
@@ -810,19 +810,20 @@ func (h *TemplateHandler) CloneFromLibrary(c *fiber.Ctx) error {
 	}
 
 	createReq := &template.CreateRequest{
-		AppID:       appID,
-		Name:        source.Name,
-		Description: source.Description,
-		Channel:     source.Channel,
-		Subject:     source.Subject,
-		Body:        source.Body,
-		Variables:   source.Variables,
-		Metadata:    source.Metadata,
-		Locale:      source.Locale,
-		CreatedBy:   "library:clone",
+		AppID:         appID,
+		EnvironmentID: resourceEnvironment(c),
+		Name:          source.Name,
+		Description:   source.Description,
+		Channel:       source.Channel,
+		Subject:       source.Subject,
+		Body:          source.Body,
+		Variables:     source.Variables,
+		Metadata:      source.Metadata,
+		Locale:        source.Locale,
+		CreatedBy:     "library:clone",
 	}
 
-	tmpl, err := h.service.Create(c.Context(), createReq)
+	tmpl, err := h.service.Create(resourceContext(c), createReq)
 	if err != nil {
 		h.logger.Error("Failed to clone library template",
 			zap.String("name", name),
@@ -896,7 +897,7 @@ func (h *TemplateHandler) RollbackTemplate(c *fiber.Ctx) error {
 		})
 	}
 
-	tmpl, err := h.service.Rollback(c.Context(), id, appID, version, req.UpdatedBy)
+	tmpl, err := h.service.Rollback(resourceContext(c), id, appID, version, req.UpdatedBy)
 	if err != nil {
 		h.logger.Error("Failed to rollback template",
 			zap.String("id", id),
@@ -969,7 +970,7 @@ func (h *TemplateHandler) DiffTemplate(c *fiber.Ctx) error {
 	}
 
 	// Fetch the template to get name/locale for the diff
-	tmpl, err := h.service.GetByID(c.Context(), id, appID)
+	tmpl, err := h.service.GetByID(resourceContext(c), id, appID)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
 			"error":   "Template not found",
@@ -977,7 +978,7 @@ func (h *TemplateHandler) DiffTemplate(c *fiber.Ctx) error {
 		})
 	}
 
-	diff, err := h.service.Diff(c.Context(), appID, tmpl.Name, tmpl.Locale, fromVersion, toVersion)
+	diff, err := h.service.Diff(resourceContext(c), appID, tmpl.Name, tmpl.Locale, fromVersion, toVersion)
 	if err != nil {
 		h.logger.Error("Failed to diff template",
 			zap.String("id", id),
@@ -1049,7 +1050,7 @@ func (h *TemplateHandler) SendTest(c *fiber.Ctx) error {
 		})
 	}
 
-	tmpl, err := h.service.GetByID(c.Context(), id, appID)
+	tmpl, err := h.service.GetByID(resourceContext(c), id, appID)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
 			"error":   "Template not found",
@@ -1071,7 +1072,7 @@ func (h *TemplateHandler) SendTest(c *fiber.Ctx) error {
 		})
 	}
 
-	rendered, _, err := h.service.Render(c.Context(), id, appID, sampleData, false)
+	rendered, _, err := h.service.Render(resourceContext(c), id, appID, sampleData, false)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error":   "Failed to render template",
@@ -1139,7 +1140,7 @@ func (h *TemplateHandler) GetControls(c *fiber.Ctx) error {
 		})
 	}
 
-	tmpl, err := h.service.GetByID(c.Context(), id, appID)
+	tmpl, err := h.service.GetByID(resourceContext(c), id, appID)
 	if err != nil {
 		h.logger.Error("Failed to get template for controls", zap.String("id", id), zap.Error(err))
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
@@ -1209,7 +1210,7 @@ func (h *TemplateHandler) UpdateControls(c *fiber.Ctx) error {
 		}
 	}
 
-	tmpl, err := h.service.GetByID(c.Context(), id, appID)
+	tmpl, err := h.service.GetByID(resourceContext(c), id, appID)
 	if err != nil {
 		h.logger.Error("Failed to get template for control update", zap.String("id", id), zap.Error(err))
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
@@ -1229,7 +1230,7 @@ func (h *TemplateHandler) UpdateControls(c *fiber.Ctx) error {
 	updateReq := &template.UpdateRequest{
 		ControlValues: values,
 	}
-	updated, err := h.service.Update(c.Context(), id, appID, updateReq)
+	updated, err := h.service.Update(resourceContext(c), id, appID, updateReq)
 	if err != nil {
 		h.logger.Error("Failed to update template controls", zap.String("id", id), zap.Error(err))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -1319,19 +1320,20 @@ func (h *TemplateHandler) SeedTemplates(c *fiber.Ctx) error {
 
 	for _, st := range req.Templates {
 		createReq := &template.CreateRequest{
-			AppID:       appID,
-			Name:        st.Name,
-			Description: st.Description,
-			Channel:     st.Channel,
-			Subject:     st.Subject,
-			Body:        st.Body,
-			Variables:   st.Variables,
-			Metadata:    st.Metadata,
-			Locale:      st.Locale,
-			CreatedBy:   "seed",
+			AppID:         appID,
+			EnvironmentID: resourceEnvironment(c),
+			Name:          st.Name,
+			Description:   st.Description,
+			Channel:       st.Channel,
+			Subject:       st.Subject,
+			Body:          st.Body,
+			Variables:     st.Variables,
+			Metadata:      st.Metadata,
+			Locale:        st.Locale,
+			CreatedBy:     "seed",
 		}
 
-		tmpl, err := h.service.Create(c.Context(), createReq)
+		tmpl, err := h.service.Create(resourceContext(c), createReq)
 		if err != nil {
 			// If template already exists, skip it
 			if strings.Contains(err.Error(), "already exists") {
