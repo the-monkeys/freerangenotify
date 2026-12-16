@@ -205,6 +205,7 @@ func NewNotificationService(
 
 // Send sends a notification to a user
 func (s *NotificationService) Send(ctx context.Context, req notification.SendRequest) (*notification.Notification, error) {
+	ctx = channelconnection.WithEnvironment(ctx, req.EnvironmentID)
 	// Debug: Log incoming send request
 	s.logger.Debug("Notification send request received",
 		zap.String("app_id", req.AppID),
@@ -336,7 +337,7 @@ func (s *NotificationService) Send(ctx context.Context, req notification.SendReq
 			s.logger.Error("Failed to get user", zap.String("user_id", req.UserID), zap.Error(lookupFailure))
 			return nil, lookupFailure
 		}
-		if u == nil || u.AppID != req.AppID {
+		if u == nil || u.AppID != req.AppID || !channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
 			return nil, errors.NotFound("user", req.UserID)
 		}
 
@@ -608,6 +609,7 @@ func (s *NotificationService) SendBulk(ctx context.Context, req notification.Bul
 	return s.sendBulk(ctx, req, nil)
 }
 func (s *NotificationService) sendBulk(ctx context.Context, req notification.BulkSendRequest, profiles map[string]*user.User, reports ...*notification.BroadcastResult) ([]*notification.Notification, error) {
+	ctx = channelconnection.WithEnvironment(ctx, req.EnvironmentID)
 	var report *notification.BroadcastResult
 	if len(reports) > 0 {
 		report = reports[0]
@@ -669,7 +671,7 @@ func (s *NotificationService) sendBulk(ctx context.Context, req notification.Bul
 			continue
 		}
 
-		if u.AppID != req.AppID || (req.EnvironmentID != "" && req.EnvironmentID != "default" && u.EnvironmentID != req.EnvironmentID) {
+		if u.AppID != req.AppID || !channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
 			continue
 		}
 		// Normalize contact for channel and skip if missing
@@ -1047,7 +1049,7 @@ func (s *NotificationService) Get(ctx context.Context, notificationID, appID str
 	}
 
 	// Verify the notification belongs to the app
-	if notif.AppID != appID {
+	if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 		return nil, fmt.Errorf("notification not found")
 	}
 
@@ -1086,7 +1088,7 @@ func (s *NotificationService) UpdateStatus(ctx context.Context, notificationID s
 	}
 
 	// Verify ownership
-	if notif.AppID != appID {
+	if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 		return fmt.Errorf("notification not found")
 	}
 
@@ -1118,7 +1120,7 @@ func (s *NotificationService) Cancel(ctx context.Context, notificationID, appID 
 	}
 
 	// Verify ownership
-	if notif.AppID != appID {
+	if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 		return fmt.Errorf("notification not found")
 	}
 
@@ -1155,7 +1157,7 @@ func (s *NotificationService) CancelBatch(ctx context.Context, notificationIDs [
 			continue // Skip not found
 		}
 
-		if notif.AppID != appID {
+		if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 			continue // Skip not owned
 		}
 
@@ -1186,7 +1188,7 @@ func (s *NotificationService) Retry(ctx context.Context, notificationID, appID s
 	}
 
 	// Verify ownership
-	if notif.AppID != appID {
+	if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 		return fmt.Errorf("notification not found")
 	}
 
@@ -1303,7 +1305,7 @@ func (s *NotificationService) resolveUserID(ctx context.Context, appID, identifi
 		if failure := recipientLookupFailure(err); failure != nil {
 			return "", failure
 		}
-		if err == nil && u != nil && u.AppID == appID {
+		if err == nil && u != nil && u.AppID == appID && channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
 			return u.UserID, nil
 		}
 		return "", errors.NotFound("user", identifier)
@@ -1315,7 +1317,7 @@ func (s *NotificationService) resolveUserID(ctx context.Context, appID, identifi
 		if failure := recipientLookupFailure(err); failure != nil {
 			return "", failure
 		}
-		if err == nil && u != nil && u.AppID == appID {
+		if err == nil && u != nil && u.AppID == appID && channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
 			return u.UserID, nil
 		}
 	}
@@ -1325,7 +1327,7 @@ func (s *NotificationService) resolveUserID(ctx context.Context, appID, identifi
 	if failure := recipientLookupFailure(err); failure != nil {
 		return "", failure
 	}
-	if err == nil && u != nil && u.AppID == appID {
+	if err == nil && u != nil && u.AppID == appID && channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
 		return u.UserID, nil
 	}
 
@@ -1334,7 +1336,7 @@ func (s *NotificationService) resolveUserID(ctx context.Context, appID, identifi
 	if failure := recipientLookupFailure(err); failure != nil {
 		return "", failure
 	}
-	if err == nil && u != nil && u.AppID == appID {
+	if err == nil && u != nil && u.AppID == appID && channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
 		return u.UserID, nil
 	}
 
@@ -1468,9 +1470,10 @@ func (s *NotificationService) isChannelEnabled(ctx context.Context, u *user.User
 // GetUnreadCount returns the number of unread notifications for a user
 func (s *NotificationService) GetUnreadCount(ctx context.Context, userID, appID string) (int64, error) {
 	filter := notification.NotificationFilter{
-		UserID: userID,
-		AppID:  appID,
-		Status: notification.StatusSent, // We consider "sent" (delivered to SSE provider) as unread
+		EnvironmentID: channelconnection.EnvironmentID(ctx),
+		UserID:        userID,
+		AppID:         appID,
+		Status:        notification.StatusSent, // We consider "sent" (delivered to SSE provider) as unread
 	}
 	return s.notificationRepo.Count(ctx, &filter)
 }
@@ -1490,7 +1493,7 @@ func (s *NotificationService) MarkRead(ctx context.Context, notificationIDs []st
 		if notif == nil {
 			return errors.Internal("Notification lookup unavailable", nil)
 		}
-		if notif.AppID != appID || notif.UserID != userID {
+		if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) || notif.UserID != userID {
 			s.logger.Warn("MarkRead ownership check failed",
 				zap.String("notification_id", id),
 				zap.String("claimed_user", userID),
@@ -1514,11 +1517,12 @@ func (s *NotificationService) MarkRead(ctx context.Context, notificationIDs []st
 // ListUnread returns unread notifications for a user
 func (s *NotificationService) ListUnread(ctx context.Context, userID, appID string) ([]*notification.Notification, error) {
 	filter := notification.NotificationFilter{
-		UserID:   userID,
-		AppID:    appID,
-		Status:   notification.StatusSent,
-		Page:     1,
-		PageSize: 100, // Reasonable limit for unread
+		EnvironmentID: channelconnection.EnvironmentID(ctx),
+		UserID:        userID,
+		AppID:         appID,
+		Status:        notification.StatusSent,
+		Page:          1,
+		PageSize:      100, // Reasonable limit for unread
 	}
 	return s.notificationRepo.List(ctx, &filter)
 }
@@ -1531,7 +1535,7 @@ func (s *NotificationService) Snooze(ctx context.Context, notificationID, appID 
 	if err != nil {
 		return notification.ErrNotificationNotFound
 	}
-	if notif.AppID != appID {
+	if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 		return notification.ErrNotificationNotFound
 	}
 	if notif.Status.IsFinal() || notif.Status == notification.StatusSnoozed {
@@ -1555,7 +1559,7 @@ func (s *NotificationService) Unsnooze(ctx context.Context, notificationID, appI
 	if err != nil {
 		return notification.ErrNotificationNotFound
 	}
-	if notif.AppID != appID {
+	if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 		return notification.ErrNotificationNotFound
 	}
 	if notif.Status != notification.StatusSnoozed {
@@ -1585,7 +1589,7 @@ func (s *NotificationService) Archive(ctx context.Context, notificationIDs []str
 			s.logger.Warn("Archive: notification not found", zap.String("id", id), zap.Error(err))
 			return notification.ErrNotificationNotFound
 		}
-		if notif.AppID != appID || notif.UserID != userID {
+		if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) || notif.UserID != userID {
 			return fmt.Errorf("notification %s does not belong to user %s", id, userID)
 		}
 		if notif.Status == notification.StatusArchived {

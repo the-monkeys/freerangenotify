@@ -528,6 +528,8 @@ func TestQuickSendService_Send(t *testing.T) {
 	})
 
 	t.Run("environment_id propagated", func(t *testing.T) {
+		stagingUser := *testUser
+		stagingUser.EnvironmentID = "env-staging"
 		staging := *emailTmpl
 		staging.EnvironmentID = "env-staging"
 		var captured notification.SendRequest
@@ -536,7 +538,7 @@ func TestQuickSendService_Send(t *testing.T) {
 				captured = req
 				return &notification.Notification{NotificationID: "n-13", Status: notification.StatusQueued}, nil
 			}},
-			users, map[string]*templateDomain.Template{staging.ID: &staging, staging.Name: &staging},
+			map[string]*user.User{stagingUser.UserID: &stagingUser}, map[string]*templateDomain.Template{staging.ID: &staging, staging.Name: &staging},
 		)
 
 		_, err := svc.Send(context.Background(), "app-1", &dto.QuickSendRequest{
@@ -548,4 +550,28 @@ func TestQuickSendService_Send(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "env-staging", captured.EnvironmentID)
 	})
+}
+
+func TestRecipientEnvironmentIsolation(t *testing.T) {
+	const id = "70f21c44-b38f-4521-8efe-99062ddbe803"
+	u := &user.User{UserID: id, AppID: "app", EnvironmentID: "dev"}
+	repo := &mockUserRepoQS{users: map[string]*user.User{id: u}}
+	quick := &QuickSendService{userRepo: repo}
+	send := &NotificationService{userRepo: repo}
+	for _, env := range []string{"", "default", "dev", "other"} {
+		ctx := channelconnection.WithEnvironment(context.Background(), env)
+		for _, resolve := range []func() (string, error){
+			func() (string, error) { return quick.resolveRecipient(ctx, "app", id, false) },
+			func() (string, error) { return send.resolveUserID(ctx, "app", id) },
+		} {
+			got, err := resolve()
+			if env == "dev" {
+				require.NoError(t, err)
+				require.Equal(t, id, got)
+			} else {
+				require.Error(t, err)
+				require.Empty(t, got)
+			}
+		}
+	}
 }

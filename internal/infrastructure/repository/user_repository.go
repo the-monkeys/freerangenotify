@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/elastic/go-elasticsearch/v8"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
+	"github.com/the-monkeys/freerangenotify/internal/infrastructure/esfilter"
 	apperrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 	"go.uber.org/zap"
 )
@@ -149,6 +151,7 @@ func (r *UserRepository) GetByEmail(ctx context.Context, appID, email string) (*
 		"query": map[string]interface{}{
 			"bool": map[string]interface{}{
 				"must": []map[string]interface{}{
+					esfilter.Environment(channelconnection.EnvironmentID(ctx)),
 					{
 						"term": map[string]interface{}{
 							"app_id": appID,
@@ -187,6 +190,7 @@ func (r *UserRepository) GetByExternalID(ctx context.Context, appID, externalID 
 		"query": map[string]interface{}{
 			"bool": map[string]interface{}{
 				"must": []map[string]interface{}{
+					esfilter.Environment(channelconnection.EnvironmentID(ctx)),
 					{
 						"term": map[string]interface{}{
 							"app_id": appID,
@@ -413,9 +417,7 @@ func (r *UserRepository) LookupEmails(ctx context.Context, appID, environmentID 
 		return found, nil
 	}
 	filters := []map[string]any{{"term": map[string]any{"app_id": appID}}, {"terms": map[string]any{"email": emails}}}
-	if environmentID != "" && environmentID != "default" {
-		filters = append(filters, map[string]any{"term": map[string]any{"environment_id": environmentID}})
-	}
+	filters = append(filters, esfilter.Environment(environmentID))
 	for offset := 0; ; {
 		result, err := r.Search(ctx, map[string]any{"query": map[string]any{"bool": map[string]any{"filter": filters}}, "size": 1000, "from": offset, "sort": []any{map[string]any{"user_id": "asc"}}})
 		if err != nil {
@@ -543,14 +545,9 @@ func (r *UserRepository) buildUserQuery(filter user.UserFilter) map[string]inter
 		})
 	}
 
-	if filter.EnvironmentID != "" && filter.EnvironmentID != "default" {
-		filters = append(filters, map[string]interface{}{
-			"term": map[string]interface{}{
-				"environment_id": filter.EnvironmentID,
-			},
-		})
+	if filter.AppID != "" || filter.EnvironmentID != "" {
+		filters = append(filters, esfilter.Environment(filter.EnvironmentID))
 	}
-
 	if filter.Email != "" {
 		filters = append(filters, map[string]interface{}{
 			"term": map[string]interface{}{

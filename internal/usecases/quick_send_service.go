@@ -128,7 +128,7 @@ func (s *QuickSendService) Send(ctx context.Context, appID string, req *dto.Quic
 			return nil, fmt.Errorf("'to' is required for %s channel", channel)
 		}
 		var err error
-		userID, err = s.resolveRecipient(ctx, appID, req.To, channel != notification.ChannelSMS)
+		userID, err = s.resolveRecipient(channelconnection.WithEnvironment(ctx, req.EnvironmentID), appID, req.To, channel != notification.ChannelSMS)
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve recipient %q: %w", req.To, err)
 		}
@@ -218,7 +218,7 @@ func (s *QuickSendService) resolveRecipient(ctx context.Context, appID, to strin
 		if failure := recipientLookupFailure(err); failure != nil {
 			return "", failure
 		}
-		if err == nil && existing != nil && existing.AppID == appID {
+		if err == nil && existing != nil && existing.AppID == appID && channelconnection.MatchesEnvironment(ctx, existing.EnvironmentID) {
 			return existing.UserID, nil
 		}
 	}
@@ -231,7 +231,7 @@ func (s *QuickSendService) resolveRecipient(ctx context.Context, appID, to strin
 		if failure := recipientLookupFailure(err); failure != nil {
 			return "", failure
 		}
-		if err == nil && existing != nil && existing.AppID == appID {
+		if err == nil && existing != nil && existing.AppID == appID && channelconnection.MatchesEnvironment(ctx, existing.EnvironmentID) {
 			return existing.UserID, nil
 		}
 		if !allowCreate {
@@ -241,9 +241,10 @@ func (s *QuickSendService) resolveRecipient(ctx context.Context, appID, to strin
 		// Auto-create user
 		now := time.Now()
 		newUser := &user.User{
-			UserID: uuid.New().String(),
-			AppID:  appID,
-			Email:  to,
+			EnvironmentID: channelconnection.EnvironmentID(ctx),
+			UserID:        uuid.New().String(),
+			AppID:         appID,
+			Email:         to,
 			Preferences: user.Preferences{
 				EmailEnabled: boolPtr(true),
 				PushEnabled:  boolPtr(true),
@@ -266,7 +267,7 @@ func (s *QuickSendService) resolveRecipient(ctx context.Context, appID, to strin
 	if failure := recipientLookupFailure(err); failure != nil {
 		return "", failure
 	}
-	if err == nil && existing != nil && existing.AppID == appID {
+	if err == nil && existing != nil && existing.AppID == appID && channelconnection.MatchesEnvironment(ctx, existing.EnvironmentID) {
 		return existing.UserID, nil
 	}
 
@@ -275,7 +276,7 @@ func (s *QuickSendService) resolveRecipient(ctx context.Context, appID, to strin
 	if failure := recipientLookupFailure(err); failure != nil {
 		return "", failure
 	}
-	if err == nil && existing != nil && existing.AppID == appID {
+	if err == nil && existing != nil && existing.AppID == appID && channelconnection.MatchesEnvironment(ctx, existing.EnvironmentID) {
 		return existing.UserID, nil
 	}
 

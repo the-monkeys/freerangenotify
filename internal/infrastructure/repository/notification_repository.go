@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/elastic/go-elasticsearch/v8"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
+	"github.com/the-monkeys/freerangenotify/internal/infrastructure/esfilter"
 	"go.uber.org/zap"
 )
 
@@ -304,8 +306,8 @@ func (r *NotificationRepository) buildNotificationQuery(filter *notification.Not
 	} else if len(filter.AppIDs) > 0 {
 		qb.Terms("app_id", filter.AppIDs)
 	}
-	if filter.EnvironmentID != "" && filter.EnvironmentID != "default" {
-		qb.Term("environment_id", filter.EnvironmentID)
+	if filter.AppID != "" || filter.EnvironmentID != "" {
+		qb.filters = append(qb.filters, esfilter.Environment(filter.EnvironmentID))
 	}
 	if filter.UserID != "" {
 		qb.Term("user_id", filter.UserID)
@@ -445,6 +447,7 @@ func (r *NotificationRepository) MarkAllRead(ctx context.Context, userID, appID,
 			string(notification.StatusDelivered),
 		}}},
 	}
+	filters = append(filters, esfilter.Environment(channelconnection.EnvironmentID(ctx)))
 	if category != "" {
 		filters = append(filters, map[string]interface{}{
 			"term": map[string]interface{}{"category": category},

@@ -56,11 +56,11 @@ func (h *NotificationHandler) resolveUserID(c *fiber.Ctx, appID, identifier stri
 		return identifier
 	}
 	if strings.Contains(identifier, "@") {
-		if u, err := h.userRepo.GetByEmail(c.Context(), appID, identifier); err == nil {
+		if u, err := h.userRepo.GetByEmail(resourceContext(c), appID, identifier); err == nil {
 			return u.UserID
 		}
 	}
-	if u, err := h.userRepo.GetByExternalID(c.Context(), appID, identifier); err == nil {
+	if u, err := h.userRepo.GetByExternalID(resourceContext(c), appID, identifier); err == nil {
 		return u.UserID
 	}
 	return identifier
@@ -118,7 +118,7 @@ func (h *NotificationHandler) Send(c *fiber.Ctx) (returnedErr error) {
 	}
 
 	// Send notification
-	notif, err := h.service.Send(c.Context(), sendReq)
+	notif, err := h.service.Send(resourceContext(c), sendReq)
 	if err != nil {
 		// Known business errors — log as Warn, not Error
 		if err == notification.ErrRateLimitExceeded || err == notification.ErrDNDEnabled ||
@@ -220,7 +220,7 @@ func (h *NotificationHandler) SendBulk(c *fiber.Ctx) (returnedErr error) {
 	}
 
 	// Send bulk notifications
-	notifications, err := h.service.SendBulk(c.Context(), bulkReq)
+	notifications, err := h.service.SendBulk(resourceContext(c), bulkReq)
 	if err != nil {
 		// Known business errors — log as Warn, not Error
 		if err == notification.ErrRateLimitExceeded || err == notification.ErrDNDEnabled ||
@@ -324,7 +324,7 @@ func (h *NotificationHandler) SendBatch(c *fiber.Ctx) (returnedErr error) {
 	}
 
 	// Send batch notifications
-	notifications, err := h.service.SendBatch(c.Context(), batchReq)
+	notifications, err := h.service.SendBatch(resourceContext(c), batchReq)
 	if err != nil {
 		h.logger.Error("Failed to send batch notifications", zap.Error(err))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -401,7 +401,7 @@ func (h *NotificationHandler) Broadcast(c *fiber.Ctx) (returnedErr error) {
 		broadcastReq.Metadata = make(map[string]interface{})
 	}
 	broadcastReq.Metadata["broadcast_operation_id"] = operationID
-	result, err := h.service.Broadcast(c.Context(), broadcastReq)
+	result, err := h.service.Broadcast(resourceContext(c), broadcastReq)
 	status := fiber.StatusAccepted
 	var response interface{}
 	if err != nil && (result == nil || (len(result.Notifications) == 0 && result.Unknown == 0)) {
@@ -502,7 +502,7 @@ func (h *NotificationHandler) List(c *fiber.Ctx) error {
 	filter.PageSize = c.QueryInt("page_size", 20)
 
 	// List notifications
-	notifications, err := h.service.List(c.Context(), filter)
+	notifications, err := h.service.List(resourceContext(c), filter)
 	if err != nil {
 		h.logger.Error("Failed to list notifications", zap.Error(err))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -511,7 +511,7 @@ func (h *NotificationHandler) List(c *fiber.Ctx) error {
 	}
 
 	// Get total count for pagination
-	total, err := h.service.Count(c.Context(), filter)
+	total, err := h.service.Count(resourceContext(c), filter)
 	if err != nil {
 		h.logger.Error("Failed to count notifications", zap.Error(err))
 		total = int64(len(notifications))
@@ -549,7 +549,7 @@ func (h *NotificationHandler) Get(c *fiber.Ctx) error {
 	appID := c.Locals("app_id").(string)
 	notificationID := c.Params("id")
 
-	notif, err := h.service.Get(c.Context(), notificationID, appID)
+	notif, err := h.service.Get(resourceContext(c), notificationID, appID)
 	if err != nil {
 		h.logger.Error("Failed to get notification", zap.Error(err))
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
@@ -589,7 +589,7 @@ func (h *NotificationHandler) UpdateStatus(c *fiber.Ctx) error {
 
 	status := notification.Status(req.Status)
 
-	err := h.service.UpdateStatus(c.Context(), notificationID, status, req.ErrorMessage, appID)
+	err := h.service.UpdateStatus(resourceContext(c), notificationID, status, req.ErrorMessage, appID)
 	if err != nil {
 		h.logger.Error("Failed to update notification status", zap.Error(err))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -598,7 +598,7 @@ func (h *NotificationHandler) UpdateStatus(c *fiber.Ctx) error {
 	}
 
 	// Get updated notification
-	notif, err := h.service.Get(c.Context(), notificationID, appID)
+	notif, err := h.service.Get(resourceContext(c), notificationID, appID)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
 			"error": "notification not found",
@@ -626,7 +626,7 @@ func (h *NotificationHandler) Cancel(c *fiber.Ctx) error {
 	appID := c.Locals("app_id").(string)
 	notificationID := c.Params("id")
 
-	err := h.service.Cancel(c.Context(), notificationID, appID)
+	err := h.service.Cancel(resourceContext(c), notificationID, appID)
 	if err != nil {
 		h.logger.Error("Failed to cancel notification", zap.Error(err))
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -662,7 +662,7 @@ func (h *NotificationHandler) CancelBatch(c *fiber.Ctx) error {
 		})
 	}
 
-	err := h.service.CancelBatch(c.Context(), req.NotificationIDs, appID)
+	err := h.service.CancelBatch(resourceContext(c), req.NotificationIDs, appID)
 	if err != nil {
 		h.logger.Error("Failed to cancel batch notifications", zap.Error(err))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -692,7 +692,7 @@ func (h *NotificationHandler) Retry(c *fiber.Ctx) error {
 	appID := c.Locals("app_id").(string)
 	notificationID := c.Params("id")
 
-	err := h.service.Retry(c.Context(), notificationID, appID)
+	err := h.service.Retry(resourceContext(c), notificationID, appID)
 	if err != nil {
 		h.logger.Error("Failed to retry notification", zap.Error(err))
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -724,7 +724,7 @@ func (h *NotificationHandler) GetUnreadCount(c *fiber.Ctx) error {
 	}
 	userID = h.resolveUserID(c, appID, userID)
 
-	count, err := h.service.GetUnreadCount(c.Context(), userID, appID)
+	count, err := h.service.GetUnreadCount(resourceContext(c), userID, appID)
 	if err != nil {
 		h.logger.Error("Failed to get unread count", zap.Error(err))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -752,7 +752,7 @@ func (h *NotificationHandler) ListUnread(c *fiber.Ctx) error {
 	}
 	userID = h.resolveUserID(c, appID, userID)
 
-	notifications, err := h.service.ListUnread(c.Context(), userID, appID)
+	notifications, err := h.service.ListUnread(resourceContext(c), userID, appID)
 	if err != nil {
 		h.logger.Error("Failed to list unread notifications", zap.Error(err))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -829,7 +829,7 @@ func (h *NotificationHandler) MarkRead(c *fiber.Ctx) error {
 	}
 	req.UserID = h.resolveUserID(c, appID, req.UserID)
 
-	err := h.service.MarkRead(c.Context(), req.NotificationIDs, appID, req.UserID)
+	err := h.service.MarkRead(resourceContext(c), req.NotificationIDs, appID, req.UserID)
 	if err != nil {
 		h.logger.Error("Failed to mark notifications as read", zap.Error(err))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -876,7 +876,7 @@ func (h *NotificationHandler) Snooze(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "either duration or until is required"})
 	}
 
-	if err := h.service.Snooze(c.Context(), notificationID, appID, until); err != nil {
+	if err := h.service.Snooze(resourceContext(c), notificationID, appID, until); err != nil {
 		h.logger.Error("Failed to snooze notification", zap.Error(err))
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -900,7 +900,7 @@ func (h *NotificationHandler) Unsnooze(c *fiber.Ctx) error {
 	appID := c.Locals("app_id").(string)
 	notificationID := c.Params("id")
 
-	if err := h.service.Unsnooze(c.Context(), notificationID, appID); err != nil {
+	if err := h.service.Unsnooze(resourceContext(c), notificationID, appID); err != nil {
 		h.logger.Error("Failed to unsnooze notification", zap.Error(err))
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -937,7 +937,7 @@ func (h *NotificationHandler) BulkArchive(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "notification_ids is required"})
 	}
 
-	if err := h.service.Archive(c.Context(), req.NotificationIDs, appID, req.UserID); err != nil {
+	if err := h.service.Archive(resourceContext(c), req.NotificationIDs, appID, req.UserID); err != nil {
 		h.logger.Error("Failed to archive notifications", zap.Error(err))
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -971,7 +971,7 @@ func (h *NotificationHandler) MarkAllRead(c *fiber.Ctx) error {
 	}
 	req.UserID = h.resolveUserID(c, appID, req.UserID)
 
-	if err := h.service.MarkAllRead(c.Context(), req.UserID, appID, req.Category); err != nil {
+	if err := h.service.MarkAllRead(resourceContext(c), req.UserID, appID, req.Category); err != nil {
 		h.logger.Error("Failed to mark all as read", zap.Error(err))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}

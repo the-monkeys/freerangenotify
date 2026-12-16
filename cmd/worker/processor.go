@@ -471,7 +471,7 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 		}
 		usr, userLookupErr = p.userRepo.GetByID(lookupCtx, notif.UserID)
 		cancelLookup()
-		if userLookupErr == nil && (usr == nil || usr.AppID != notif.AppID) {
+		if userLookupErr == nil && (usr == nil || usr.AppID != notif.AppID || !channelconnection.MatchesEnvironment(channelconnection.WithEnvironment(ctx, notif.EnvironmentID), usr.EnvironmentID)) {
 			skipConversationRepair = true
 			retainNotificationProcessingItem(ctx)
 			logger.Warn("Recipient ownership requires reconciliation", zap.String("user_id", notif.UserID))

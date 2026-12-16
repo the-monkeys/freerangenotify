@@ -48,7 +48,7 @@ func (s *UserServiceImpl) Create(ctx context.Context, u *user.User) error {
 
 	// Check if user already exists
 	if u.Email != "" {
-		existing, err := s.repo.GetByEmail(ctx, u.AppID, u.Email)
+		existing, err := s.repo.GetByEmail(channelconnection.WithEnvironment(ctx, u.EnvironmentID), u.AppID, u.Email)
 		if err == nil && existing != nil {
 			return errors.Conflict("User with this email already exists")
 		}
@@ -140,7 +140,7 @@ func (s *UserServiceImpl) GetByExternalID(ctx context.Context, appID, externalID
 		s.logger.Error("Failed to get user by external_id", zap.Error(err))
 		return nil, errors.DatabaseError("get user by external_id", err)
 	}
-	if u == nil {
+	if u == nil || u.AppID != appID || !channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
 		return nil, errors.NotFound("User", externalID)
 	}
 
@@ -194,7 +194,7 @@ func (s *UserServiceImpl) UpdateByExternalID(ctx context.Context, appID, externa
 		s.logger.Error("Failed to get user by external_id", zap.String("external_id", externalID), zap.Error(err))
 		return nil, errors.DatabaseError("get user by external_id", err)
 	}
-	if u == nil {
+	if u == nil || u.AppID != appID || !channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
 		return nil, errors.NotFound("User", externalID)
 	}
 
@@ -421,11 +421,11 @@ func (s *UserServiceImpl) LookupEmails(ctx context.Context, appID, environmentID
 	}
 	found := make(map[string]*user.User)
 	for _, email := range emails {
-		u, err := s.GetByEmail(ctx, appID, email)
+		u, err := s.GetByEmail(channelconnection.WithEnvironment(ctx, environmentID), appID, email)
 		if err != nil && !errors.IsNotFound(err) {
 			return nil, err
 		}
-		if u != nil && (environmentID == "" || environmentID == "default" || u.EnvironmentID == environmentID) {
+		if u != nil && channelconnection.MatchesEnvironment(channelconnection.WithEnvironment(ctx, environmentID), u.EnvironmentID) {
 			found[email] = u
 		}
 	}
