@@ -406,14 +406,18 @@ const WorkflowBuilder: React.FC = () => {
             {/* Test Trigger (collapsible) */}
             {isEditMode && status === 'active' && (
                 <Card>
-                    <CardHeader
-                        className="cursor-pointer"
-                        onClick={() => setShowTestTrigger(!showTestTrigger)}
-                    >
-                        <CardTitle className="flex items-center gap-2 text-base">
-                            <Play className="h-4 w-4" />
-                            Test Trigger
-                            <ChevronDown className={`h-4 w-4 ml-auto transition-transform ${showTestTrigger ? 'rotate-180' : ''}`} />
+                    <CardHeader>
+                        <CardTitle>
+                            <button
+                                type="button"
+                                aria-expanded={showTestTrigger}
+                                onClick={() => setShowTestTrigger(value => !value)}
+                                className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md text-left text-base focus-visible:outline-2 focus-visible:outline-ring"
+                            >
+                                <Play className="h-4 w-4" />
+                                Test Trigger
+                                <ChevronDown className={`h-4 w-4 ml-auto transition-transform ${showTestTrigger ? 'rotate-180' : ''}`} />
+                            </button>
                         </CardTitle>
                     </CardHeader>
                     {showTestTrigger && (
@@ -455,14 +459,18 @@ const WorkflowBuilder: React.FC = () => {
             {/* Test Trigger by Topic (collapsible) */}
             {isEditMode && status === 'active' && (
                 <Card>
-                    <CardHeader
-                        className="cursor-pointer"
-                        onClick={() => setShowTestByTopic(!showTestByTopic)}
-                    >
-                        <CardTitle className="flex items-center gap-2 text-base">
-                            <Play className="h-4 w-4" />
-                            Test Trigger by Topic
-                            <ChevronDown className={`h-4 w-4 ml-auto transition-transform ${showTestByTopic ? 'rotate-180' : ''}`} />
+                    <CardHeader>
+                        <CardTitle>
+                            <button
+                                type="button"
+                                aria-expanded={showTestByTopic}
+                                onClick={() => setShowTestByTopic(value => !value)}
+                                className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md text-left text-base focus-visible:outline-2 focus-visible:outline-ring"
+                            >
+                                <Play className="h-4 w-4" />
+                                Test Trigger by Topic
+                                <ChevronDown className={`h-4 w-4 ml-auto transition-transform ${showTestByTopic ? 'rotate-180' : ''}`} />
+                            </button>
                         </CardTitle>
                     </CardHeader>
                     {showTestByTopic && (

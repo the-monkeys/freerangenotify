@@ -31,3 +31,20 @@ for (const role of ['viewer','owner','editor','admin','unknown']) {
     assert.equal(render('WorkflowBuilder').includes('Save Draft'),allowed);
   });
 }
+
+test('both trigger panels expose collapsed keyboard buttons on an active workflow', () => {
+  const Builder = loadUI('pages/workflows/WorkflowBuilder.tsx', {
+    './useWorkflowAccess': {useWorkflowAccess: () => ({canWrite:true,loading:false})},
+    'react-router-dom': {...router, useParams: () => ({id:'route'})},
+    '../../services/api': {},
+    react: {...React, useState: initial => React.useState(initial === 'draft' ? 'active' : initial)},
+  }, {localStorage:storage}).default;
+  const html = renderToStaticMarkup(React.createElement(Builder));
+  const buttons = [...html.matchAll(/<button\b[^>]*>[\s\S]*?<\/button>/g)].map(m=>m[0]);
+  for(const label of ['Test Trigger', 'Test Trigger by Topic']) {
+    const control = buttons.find(markup => markup.replace(/<[^>]*>/g,'').trim() === label);
+    assert.ok(control, label);
+    assert.match(control, /aria-expanded="false"/);
+    assert.match(control, /type="button"/);
+  }
+});
