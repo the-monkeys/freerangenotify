@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import type { StepResult, StepResultStatus } from '../../types';
+import type { ExecutionStatus, StepResult, StepResultStatus } from '../../types';
 import { CheckCircle2, XCircle, Clock, Loader2, SkipForward, ExternalLink } from 'lucide-react';
 import { formatDuration } from '../../lib/utils';
 
@@ -8,6 +8,8 @@ interface ExecutionTimelineProps {
     stepResults: Record<string, StepResult>;
     /** When provided, notification_id becomes a link to app notifications tab */
     appId?: string;
+    executionStatus?: ExecutionStatus;
+    environmentId?: string;
 }
 
 const statusConfig: Record<StepResultStatus, { icon: React.ElementType; color: string; label: string }> = {
@@ -18,7 +20,9 @@ const statusConfig: Record<StepResultStatus, { icon: React.ElementType; color: s
     skipped:   { icon: SkipForward,  color: 'text-amber-500',   label: 'Skipped' },
 };
 
-const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({ stepResults, appId }) => {
+const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({ stepResults, appId, executionStatus, environmentId }) => {
+    const environmentQuery = environmentId && environmentId !== 'default'
+        ? `&environment=${encodeURIComponent(environmentId)}` : '';
     const entries = Object.entries(stepResults).sort(
         ([, a], [, b]) => (a.started_at || '').localeCompare(b.started_at || '')
     );
@@ -35,7 +39,11 @@ const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({ stepResults, appI
             <div className="absolute left-[11px] top-2 bottom-2 w-px bg-border" />
 
             {entries.map(([stepId, result], index) => {
-                const cfg = statusConfig[result.status] || statusConfig.pending;
+                // The last stored step can still be running when cancellation stops the execution.
+                const cancelled = executionStatus === 'cancelled' && result.status === 'running';
+                const cfg = cancelled
+                    ? { icon: XCircle, color: 'text-muted-foreground', label: 'Cancelled' }
+                    : statusConfig[result.status] || statusConfig.pending;
                 const Icon = cfg.icon;
                 const duration = result.started_at && result.completed_at
                     ? formatDuration(result.started_at, result.completed_at)
@@ -56,7 +64,7 @@ const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({ stepResults, appI
                     >
                         {/* Dot / Icon */}
                         <div className={`absolute -left-6 mt-0.5 flex items-center justify-center w-[22px] h-[22px] rounded-full bg-background border-2 ${isCompleted ? 'border-emerald-500' : isFailed ? 'border-red-500' : 'border-border'} ${cfg.color}`}>
-                            <Icon className={`h-3.5 w-3.5 ${result.status === 'running' ? 'animate-spin' : ''}`} />
+                            <Icon className={`h-3.5 w-3.5 ${!cancelled && result.status === 'running' ? 'animate-spin' : ''}`} />
                         </div>
 
                         {/* Content */}
@@ -82,7 +90,7 @@ const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({ stepResults, appI
                                 {result.notification_id && (
                                     appId ? (
                                         <Link
-                                            to={`/apps/${appId}?tab=notifications`}
+                                            to={`/apps/${appId}?tab=notifications${environmentQuery}`}
                                             className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline"
                                             title={`View notification ${result.notification_id}`}
                                         >
@@ -109,7 +117,7 @@ const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({ stepResults, appI
                             )}
 
                             {result.error && (
-                                <p className="mt-1 text-xs text-red-500 bg-red-50 dark:bg-red-950/30 px-2 py-1 rounded">
+                                <p className="mt-1 text-xs text-red-500 bg-red-50 dark:bg-red-950/30 px-2 py-1 rounded whitespace-normal break-words">
                                     {result.error}
                                 </p>
                             )}

@@ -294,7 +294,12 @@ const WorkflowExecutions: React.FC = () => {
                                                                 <h4 className="text-sm font-medium text-foreground mb-3">
                                                                     Step Timeline
                                                                 </h4>
-                                                                <ExecutionTimeline stepResults={exec.step_results} appId={selectedAppId || undefined} />
+                                                                <ExecutionTimeline
+                                                                    stepResults={exec.step_results}
+                                                                    executionStatus={exec.status}
+                                                                    appId={selectedAppId || undefined}
+                                                                    environmentId={readDashboardScope(apiKey)?.split(':')[2]}
+                                                                />
                                                             </div>
                                                             <div>
                                                                 <h4 className="text-sm font-medium text-foreground mb-2">
