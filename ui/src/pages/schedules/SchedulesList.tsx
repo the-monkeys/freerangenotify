@@ -247,7 +247,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                             <Timer className="h-5 w-5 text-muted-foreground" />
                             <h1 className="text-2xl font-semibold text-foreground">Schedules</h1>
                         </div>
-                        <Button onClick={openCreate}>
+                        <Button className="min-h-11" onClick={openCreate}>
                             <Plus className="h-4 w-4 mr-2" />
                             New Schedule
                         </Button>
@@ -273,7 +273,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                     <p className="text-sm text-muted-foreground">
                         {total} schedule{total !== 1 ? 's' : ''}
                     </p>
-                    <Button size="sm" onClick={openCreate}>
+                    <Button size="sm" className="min-h-11" onClick={openCreate}>
                         <Plus className="h-4 w-4 mr-1.5" />
                         New Schedule
                     </Button>
@@ -397,7 +397,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                 onClose={() => setShowEditor(false)}
                 title={editingSchedule ? 'Edit Schedule' : 'New Schedule'}
             >
-                <div className="space-y-4">
+                <div className="space-y-4 [&_button]:min-h-11 [&_input]:min-h-11 [&_[role=combobox]]:w-full">
                     <div className="space-y-2">
                         <Label htmlFor={`${fieldId}-name`}>Name <span aria-hidden="true" className="text-destructive">*</span></Label>
                         <Input
