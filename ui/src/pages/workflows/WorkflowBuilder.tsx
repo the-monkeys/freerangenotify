@@ -184,7 +184,6 @@ const WorkflowBuilder: React.FC = () => {
             const payload = {
                 name: name.trim(),
                 description: description.trim(),
-                trigger_id: triggerId.trim(),
                 steps,
                 status: targetStatus || status,
             };
@@ -199,7 +198,7 @@ const WorkflowBuilder: React.FC = () => {
                 if (targetStatus) setStatus(targetStatus);
                 toast.success(`Workflow ${targetStatus === 'active' ? 'activated' : 'saved'}`);
             } else {
-                const created = await workflowsAPI.create(apiKey, payload);
+                const created = await workflowsAPI.create(apiKey, { ...payload, trigger_id: triggerId.trim() });
                 toast.success('Workflow created');
                 setBaseline(draftSnapshot(name, description, triggerId, steps));
                 leaveEditor(`/workflows/${created.id}`, true);
@@ -371,13 +370,17 @@ const WorkflowBuilder: React.FC = () => {
                             <Label htmlFor={`${formId}-trigger`}>Trigger ID <span className="text-destructive">*</span></Label>
                             <Input
                                 id={`${formId}-trigger`} aria-required="true"
+                                readOnly={isEditMode}
+                                aria-describedby={`${formId}-trigger-help`}
                                 value={triggerId}
                                 onChange={(e) => setTriggerId(e.target.value)}
                                 placeholder="e.g., user_signup"
                                 className="font-mono min-h-11"
                             />
-                            <p className="text-xs text-muted-foreground">
-                                Unique identifier used to trigger this workflow via API
+                            <p id={`${formId}-trigger-help`} className="text-xs text-muted-foreground">
+                                {isEditMode
+                                    ? 'This ID stays the same so existing integrations keep working. Create a new workflow for a different ID.'
+                                    : 'Choose a unique ID for your integration. You cannot change it after saving.'}
                             </p>
                         </div>
                     </div>

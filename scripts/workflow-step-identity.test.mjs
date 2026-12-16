@@ -45,7 +45,7 @@ test('new server-assigned step IDs are retained across subsequent saves',async()
  assert.equal(h.calls[0].steps[1].id,undefined);assert.equal(h.calls[1].steps[1].id,'server-step-1');assert.equal(h.calls[1].steps[0].id,step.id);
 });
 test('creating a workflow keeps new step IDs absent until assigned by the server',async()=>{
- const h=harness({existing:false});let tree=await h.load();for(const n of h.nodes(tree)){if(n.props?.placeholder==='e.g., Welcome Onboarding Flow')n.props.onChange({target:{value:'New workflow'}});if(n.props?.placeholder==='e.g., user_signup')n.props.onChange({target:{value:'new-trigger'}});}tree=h.render();h.button(tree,'Add First Step').props.onClick();tree=h.render();h.component(tree,'WorkflowStepEditor').props.onSave({name:'New delay',type:'delay',order:0,config:{duration:'2s'}});tree=h.render();await h.button(tree,'Save Draft').props.onClick();assert.deepEqual(h.navigation,[true]);assert.equal(h.calls[0].steps[0].id,undefined);assert.equal(h.calls[0].steps[0].order,1);
+ const h=harness({existing:false});let tree=await h.load();for(const n of h.nodes(tree)){if(n.props?.placeholder==='e.g., Welcome Onboarding Flow')n.props.onChange({target:{value:'New workflow'}});if(n.props?.placeholder==='e.g., user_signup')n.props.onChange({target:{value:'new-trigger'}});}tree=h.render();h.button(tree,'Add First Step').props.onClick();tree=h.render();h.component(tree,'WorkflowStepEditor').props.onSave({name:'New delay',type:'delay',order:0,config:{duration:'2s'}});tree=h.render();await h.button(tree,'Save Draft').props.onClick();assert.deepEqual(h.navigation,[true]);assert.equal(h.calls[0].trigger_id,'new-trigger');assert.equal(h.calls[0].steps[0].id,undefined);assert.equal(h.calls[0].steps[0].order,1);
 });
 
 test('dirty descriptions guard navigation and unload until reverted or saved',async()=>{
@@ -68,10 +68,10 @@ test('dirty descriptions guard navigation and unload until reverted or saved',as
  assert.ok(h.allowed('beforeunload'));
 });
 
-test('an edited trigger cannot run a different workflow for a subscriber or topic',async()=>{
+test('an unsaved workflow cannot run subscriber or topic tests',async()=>{
  const h=harness({active:true});
  let tree=await h.load();
- h.nodes(tree).find(n=>n.props?.placeholder==='e.g., user_signup').props.onChange({target:{value:'another-trigger'}});
+ h.nodes(tree).find(n=>n.props?.placeholder==='Describe what this workflow does...').props.onChange({target:{value:'Unsaved change'}});
  tree=h.render();
  assert.equal(h.allowed(),false);
  for(const action of ['Test Trigger','Test Trigger by Topic']){
@@ -97,4 +97,19 @@ test('Back can keep the current edit or discard it without a second prompt',asyn
  h.button(h.render(),'Discard changes').props.onClick();
  assert.deepEqual(h.navigation,[true]);
  assert.deepEqual(h.calls,[]);
+});
+
+test('existing trigger IDs can be copied but are only writable at creation',async()=>{
+ for (const existing of [true,false]) {
+   const h=harness({existing});
+   const tree=await h.load();
+   const field=h.nodes(tree).find(n=>n.props?.placeholder==='e.g., user_signup');
+   assert.equal(field.props.readOnly,existing);
+   assert.ok(!field.props.disabled);
+   if(existing) {
+     assert.equal(field.props.value,'owned-trigger');
+     await h.button(tree,'Save Draft').props.onClick();
+     assert.ok(!Object.hasOwn(h.calls[0],'trigger_id'));
+   }
+ }
 });
