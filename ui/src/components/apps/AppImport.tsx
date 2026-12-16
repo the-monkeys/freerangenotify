@@ -161,13 +161,13 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                         ) : appsError ? (
                             <div role="alert" className="space-y-2 text-sm text-muted-foreground">
                                 <p>Could not load source applications.</p>
-                                <Button type="button" variant="outline" size="sm" onClick={() => void loadApps()}>Retry source applications</Button>
+                                <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => void loadApps()}>Retry source applications</Button>
                             </div>
                         ) : apps.length === 0 ? (
                             <p className="text-sm text-muted-foreground">No other apps found. Create another app first to link resources.</p>
                         ) : (
                             <Select value={sourceAppId} onValueChange={setSourceAppId}>
-                                <SelectTrigger id={sourceFieldId} className="w-full max-w-md">
+                                <SelectTrigger id={sourceFieldId} className="min-h-11 w-full max-w-md">
                                     <SelectValue placeholder="Select an app to import from..." />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -235,7 +235,7 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                         </p>
                     </div>
                     {links.length > 0 && (
-                        <Button variant="outline" size="sm" onClick={handleUnlinkAll} className="text-destructive hover:text-destructive">
+                        <Button variant="outline" size="sm" onClick={handleUnlinkAll} className="min-h-11 text-destructive hover:text-destructive">
                             <Trash2 className="h-3.5 w-3.5 mr-1" /> Remove All
                         </Button>
                     )}
@@ -283,7 +283,7 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                                             ))}
                                         </div>
                                         <details className="text-sm">
-                                            <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+                                            <summary className="min-h-11 py-3 cursor-pointer text-muted-foreground hover:text-foreground">
                                                 Show individual links
                                             </summary>
                                             <div className="mt-2 max-h-48 overflow-y-auto space-y-1">

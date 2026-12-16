@@ -6,7 +6,7 @@ import { loadUI, React, renderToStaticMarkup } from './ui-render-helper.mjs';
 const { JSDOM } = createRequire(new URL('../ui/package.json', import.meta.url))('jsdom');
 const source = { app_id: 'source-app', app_name: 'Northstar Market', admin_user_id: 'owner' };
 
-function render({ options = [], loading = false, error = null, selected = false } = {}) {
+function render({ options = [], loading = false, error = null, selected = false, linked = false } = {}) {
   let state = 0;
   const Page = loadUI('components/apps/AppImport.tsx', {
     react: {
@@ -15,6 +15,11 @@ function render({ options = [], loading = false, error = null, selected = false 
         const index = state++;
         if (selected && index === 0) return React.useState(source.app_id);
         if (selected && index === 1) return React.useState(['templates']);
+        if (linked && index === 3) return React.useState([{
+          link_id: 'test', resource_type: 'templates', resource_id: 'source-welcome',
+          source_app_id: source.app_id, linked_at: '2026-12-17T00:00:00Z',
+        }]);
+        if (linked && index === 4) return React.useState(false);
         return React.useState(initial);
       },
     },
@@ -44,4 +49,17 @@ test('a populated source picker has a visible label and the button explains the 
   assert.equal(label?.control?.getAttribute('role'), 'combobox');
   const submit = [...doc.querySelectorAll('button')].find(node => node.textContent.startsWith('Link from '));
   assert.match(submit?.textContent ?? '', /Link from Northstar Market to Northstar Partner Portal/);
+});
+
+test('import selection, retry and link management retain touch-sized controls', () => {
+  const doc = render({ options: [source], linked: true });
+  const retry = render({ error: 'unavailable' });
+  const find = (root, text) => [...root.querySelectorAll('button')].find(b => b.textContent.trim() === text);
+  for (const control of [
+    doc.querySelector('[role="combobox"]'), find(doc, 'Remove All'),
+    doc.querySelector('summary'), find(retry, 'Retry source applications'),
+  ]) {
+    assert.ok(control);
+    assert.ok(control.classList.contains('min-h-11'), control.textContent);
+  }
 });
