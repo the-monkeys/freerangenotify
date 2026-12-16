@@ -13,6 +13,7 @@ const rule = {
 
 function page(status = 'inactive', extra = {}) {
   return loadUI('pages/digest/DigestRulesList.tsx', {
+    '../../contexts/AuthContext': { useAuth: () => ({ user: { user_id: 'local-member' } }) },
     '../../services/api': {},
     '../../hooks/use-api-query': {
       useApiQuery: () => ({ data: { rules: [{ ...rule, status }], total: 1 }, loading: false, refetch() {} }),
@@ -23,7 +24,7 @@ function page(status = 'inactive', extra = {}) {
 
 function render(status) {
   return new JSDOM(renderToStaticMarkup(React.createElement(page(status), {
-    apiKey: 'dashboard:owned-app', embedded: true,
+    apiKey: 'dashboard:owned-app', embedded: true, canWrite: true,
   }))).window.document;
 }
 
@@ -67,7 +68,7 @@ for (const [status, expected] of [['inactive', 'active'], ['active', 'inactive']
       if (node.props?.['aria-label'] === 'Enable digest rule Order updates') button = node;
       visit(node.props?.children);
     }
-    visit(Page({ apiKey: 'dashboard:owned-app', embedded: true }));
+    visit(Page({ apiKey: 'dashboard:owned-app', embedded: true, canWrite: true }));
     assert.ok(button, 'Actual status button must bind the existing update handler');
     await button.props.onClick();
     assert.equal(updates.length, 1);
@@ -78,3 +79,13 @@ for (const [status, expected] of [['inactive', 'active'], ['active', 'inactive']
     assert.equal(refreshed, 1);
   });
 }
+
+test('a viewer can see the digest status and history menu without a write action', () => {
+  const doc = new JSDOM(renderToStaticMarkup(React.createElement(page('active'), {
+    apiKey: 'dashboard:owned-app', embedded: true, canWrite: false,
+  }))).window.document;
+  assert.match(doc.body.textContent, /active/);
+  assert.ok(doc.querySelector('button[aria-label="Actions for Order updates"]'));
+  assert.equal(doc.querySelector('button[aria-label="Enable digest rule Order updates"]'), null);
+  assert.doesNotMatch(doc.body.textContent, /New Rule/);
+});

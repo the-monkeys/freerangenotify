@@ -19,7 +19,7 @@ for (const operation of ['create', 'update']) {
       const messages = [], saving = [], calls = [];
       const fail = async (...args) => { calls.push(args); throw error; };
       const save = loadUIHandler('pages/digest/DigestRulesList.tsx', 'handleSave', {
-        apiKey: 'dashboard:owned-app', formName: 'Owned rule', formKey: 'orders',
+        canWrite: true, apiKey: 'dashboard:owned-app', formName: 'Owned rule', formKey: 'orders',
         formTemplateId: 'owned-template', formWindow: '0s', formChannel: 'email', formMaxBatch: 2,
         editingRule: operation === 'update' ? { id: 'owned-rule' } : null,
         setSaving: value => saving.push(value),
@@ -37,3 +37,8 @@ for (const operation of ['create', 'update']) {
     });
   }
 }
+
+test('read-only membership exits before any digest save effects', async () => {
+  const save = loadUIHandler('pages/digest/DigestRulesList.tsx', 'handleSave', { canWrite:false });
+  assert.equal(await save(), undefined);
+});
