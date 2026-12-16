@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
 	"github.com/the-monkeys/freerangenotify/internal/domain/auth"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/sse"
@@ -31,12 +32,13 @@ const (
 	sseTokenTTL = 15 * time.Minute
 )
 
-// sseTokenData is stored in Redis and bound to a single user+app.
+// Subscriber tokens bind a user, application and environment. Older tokens are default-only.
 type sseTokenData struct {
-	UserID    string    `json:"user_id"`
-	AppID     string    `json:"app_id"`
-	Principal string    `json:"principal,omitempty"`
-	ExpiresAt time.Time `json:"expires_at,omitempty"`
+	EnvironmentID string    `json:"environment_id,omitempty"`
+	UserID        string    `json:"user_id"`
+	AppID         string    `json:"app_id"`
+	Principal     string    `json:"principal,omitempty"`
+	ExpiresAt     time.Time `json:"expires_at,omitempty"`
 }
 
 type sseStreamDispatcher interface {
@@ -103,10 +105,10 @@ func (h *SSEHandler) resolveSSESubscriber(ctx context.Context, appID, identifier
 	if appErr, typed := errors.AsAppError(lookupErr); typed && appErr.Category == errors.CategoryNotFound {
 		if _, err := uuid.Parse(identifier); err != nil {
 			recipient, lookupErr = h.userRepo.GetByExternalID(ctx, appID, identifier)
-			return validateSSESubscriberLookup(appID, identifier, recipient, lookupErr)
+			return validateSSESubscriberLookup(ctx, appID, identifier, recipient, lookupErr)
 		}
 	}
-	verified, scopeErr := validateSSESubscriberLookup(appID, identifier, recipient, lookupErr)
+	verified, scopeErr := validateSSESubscriberLookup(ctx, appID, identifier, recipient, lookupErr)
 	if scopeErr != nil {
 		return nil, scopeErr
 	}
@@ -123,7 +125,7 @@ func (h *SSEHandler) resolveSSESubscriberByID(ctx context.Context, appID, identi
 		return nil, errors.NewUnavailableError("subscriber lookup")
 	}
 	recipient, lookupErr := h.userRepo.GetByID(ctx, identifier)
-	verified, scopeErr := validateSSESubscriberLookup(appID, identifier, recipient, lookupErr)
+	verified, scopeErr := validateSSESubscriberLookup(ctx, appID, identifier, recipient, lookupErr)
 	if scopeErr != nil {
 		return nil, scopeErr
 	}
@@ -133,7 +135,7 @@ func (h *SSEHandler) resolveSSESubscriberByID(ctx context.Context, appID, identi
 	return verified, nil
 }
 
-func validateSSESubscriberLookup(appID, identifier string, recipient *user.User, lookupErr error) (*user.User, *errors.AppError) {
+func validateSSESubscriberLookup(ctx context.Context, appID, identifier string, recipient *user.User, lookupErr error) (*user.User, *errors.AppError) {
 	if lookupErr != nil {
 		if appErr, typed := errors.AsAppError(lookupErr); typed && appErr.Category == errors.CategoryNotFound {
 			return nil, errors.NotFound("subscriber", identifier)
@@ -143,7 +145,7 @@ func validateSSESubscriberLookup(appID, identifier string, recipient *user.User,
 	if recipient == nil || recipient.UserID == "" {
 		return nil, errors.NewUnavailableError("subscriber lookup")
 	}
-	if recipient.AppID != appID {
+	if recipient.AppID != appID || !channelconnection.MatchesEnvironment(ctx, recipient.EnvironmentID) {
 		return nil, errors.NotFound("subscriber", identifier)
 	}
 	return recipient, nil
@@ -223,7 +225,7 @@ func (h *SSEHandler) CreateToken(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "application not authenticated"})
 	}
 
-	recipient, scopeErr := h.resolveSSESubscriber(c.Context(), appID, req.UserID)
+	recipient, scopeErr := h.resolveSSESubscriber(resourceContext(c), appID, req.UserID)
 	if scopeErr != nil {
 		return c.Status(scopeErr.GetHTTPStatus()).JSON(fiber.Map{"error": scopeErr.Message})
 	}
@@ -238,7 +240,7 @@ func (h *SSEHandler) CreateToken(c *fiber.Ctx) error {
 	tokenValue := "sset_" + hex.EncodeToString(rawBytes)
 
 	// ── Store in Redis with TTL ──
-	tokenData := sseTokenData{UserID: userID, AppID: appID}
+	tokenData := sseTokenData{UserID: userID, AppID: appID, EnvironmentID: resourceEnvironment(c)}
 	payload, _ := json.Marshal(tokenData)
 
 	redisKey := sseTokenPrefix + tokenValue
@@ -335,7 +337,8 @@ func (h *SSEHandler) Connect(c *fiber.Ctx) error {
 			if td.Principal != "" || appID == "" || appID == "dashboard" || userID == "" {
 				return c.Status(401).JSON(fiber.Map{"error": "invalid subscriber identity"})
 			}
-			recipient, scopeErr := h.resolveSSESubscriberByID(c.Context(), appID, userID)
+			identity.EnvironmentID = td.EnvironmentID
+			recipient, scopeErr := h.resolveSSESubscriberByID(channelconnection.WithEnvironment(c.Context(), td.EnvironmentID), appID, userID)
 			if scopeErr != nil {
 				return c.Status(scopeErr.GetHTTPStatus()).JSON(fiber.Map{"error": scopeErr.Message})
 			}
@@ -420,8 +423,9 @@ func (h *SSEHandler) Connect(c *fiber.Ctx) error {
 
 	// ── 3. Flush any queued notifications for instant delivery ──
 	if h.notifService != nil && !identity.Dashboard && !identity.Playground {
+		scope := channelconnection.WithSubscriberScope(context.Background(), identity.AppID, identity.EnvironmentID)
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(scope, 10*time.Second)
 			defer cancel()
 			if err := h.notifService.FlushQueued(ctx, userID); err != nil {
 				h.logger.Error("Failed to flush queued notifications", zap.Error(err))

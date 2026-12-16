@@ -16,6 +16,7 @@ import (
 	recoverMiddleware "github.com/gofiber/fiber/v2/middleware/recover"
 	"github.com/stretchr/testify/require"
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/sse"
@@ -358,4 +359,65 @@ func TestSSECallerIdentifiersPreserveCustomCanonicalIDs(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestSSEEnvironmentIdentity(t *testing.T) {
+	repo := &sseScopeUsers{strictID: true, row: &user.User{AppID: "local-app", UserID: "cedar", ExternalID: "alias", EnvironmentID: "development"}}
+	h := &SSEHandler{userRepo: repo}
+	for _, id := range []string{"cedar", "alias"} {
+		_, err := h.resolveSSESubscriber(context.Background(), "local-app", id)
+		require.NotNil(t, err)
+		require.Equal(t, 404, err.GetHTTPStatus())
+		_, err = h.resolveSSESubscriber(channelconnection.WithEnvironment(context.Background(), "development"), "local-app", id)
+		require.Nil(t, err)
+	}
+	_, err := h.resolveSSESubscriberByID(context.Background(), "local-app", "cedar")
+	require.NotNil(t, err)
+	repo.row.EnvironmentID = ""
+	_, err = h.resolveSSESubscriberByID(context.Background(), "local-app", "cedar")
+	require.Nil(t, err)
+}
+
+func TestSSEEnvironmentTokenRoundTrip(t *testing.T) {
+	client := idempotencyTestClient(t)
+	repo := &sseScopeUsers{strictID: true, row: &user.User{AppID: "local-app", UserID: "cedar", ExternalID: "alias", EnvironmentID: "development"}}
+	h := NewSSEHandler(nil, &sseConnectionApps{}, nil, repo, nil, client, zap.NewNop())
+	record := &sseStreamRecorder{calls: make(chan sseStreamRecord, 2)}
+	h.broadcaster = record
+	app := fiber.New()
+	app.Post("/tokens", func(c *fiber.Ctx) error {
+		c.Locals("app_id", "local-app")
+		c.Locals("environment_id", "development")
+		return h.CreateToken(c)
+	})
+	app.Get("/sse", h.Connect)
+	req := httptest.NewRequest("POST", "/tokens", strings.NewReader(`{"user_id":"alias"}`))
+	req.Header.Set("Content-Type", "application/json")
+	issued, err := app.Test(req)
+	require.NoError(t, err)
+	defer issued.Body.Close()
+	require.Equal(t, 201, issued.StatusCode)
+	var token struct {
+		Value string `json:"sse_token"`
+	}
+	require.NoError(t, json.NewDecoder(issued.Body).Decode(&token))
+	require.NotEmpty(t, token.Value)
+	key := sseTokenPrefix + token.Value
+	defer client.Del(context.Background(), key)
+	raw, err := client.Get(context.Background(), key).Result()
+	require.NoError(t, err)
+	var binding map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw), &binding))
+	require.Equal(t, "development", binding["environment_id"])
+	connect := func(want int) {
+		res, err := app.Test(httptest.NewRequest("GET", "/sse?sse_token="+url.QueryEscape(token.Value)+"&environment_id=staging", nil))
+		require.NoError(t, err)
+		res.Body.Close()
+		require.Equal(t, want, res.StatusCode)
+	}
+	connect(200)
+	require.Len(t, record.calls, 1)
+	repo.row.EnvironmentID = "staging"
+	connect(404)
+	require.Len(t, record.calls, 1)
 }

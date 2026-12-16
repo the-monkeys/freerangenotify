@@ -2,19 +2,21 @@ package handlers
 
 import (
 	"github.com/gofiber/fiber/v2"
+	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/usecases"
 	"go.uber.org/zap"
 )
 
 type PresenceHandler struct {
 	service usecases.PresenceService
+	users   user.Repository
 	logger  *zap.Logger
 }
 
-func NewPresenceHandler(service usecases.PresenceService, logger *zap.Logger) *PresenceHandler {
+func NewPresenceHandler(service usecases.PresenceService, users user.Repository, logger *zap.Logger) *PresenceHandler {
 	return &PresenceHandler{
-		service: service,
-		logger:  logger,
+		service: service, users: users,
+		logger: logger,
 	}
 }
 
@@ -45,13 +47,28 @@ func (h *PresenceHandler) CheckIn(c *fiber.Ctx) error {
 		})
 	}
 
-	// app_id is set by APIKeyAuth middleware
-	appID := c.Locals("app_id").(string)
-
-	if err := h.service.CheckIn(c.Context(), req.UserID, appID, req.DynamicURL); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+	appID, _ := c.Locals("app_id").(string)
+	if appID == "" {
+		return c.SendStatus(fiber.StatusUnauthorized)
+	}
+	if req.UserID == "" {
+		return c.SendStatus(fiber.StatusBadRequest)
+	}
+	if h.users == nil {
+		return c.SendStatus(fiber.StatusServiceUnavailable)
+	}
+	ctx := resourceContext(c)
+	row, err := h.users.GetByID(ctx, req.UserID)
+	recipient, scopeErr := validateSSESubscriberLookup(ctx, appID, req.UserID, row, err)
+	if scopeErr != nil {
+		return c.Status(scopeErr.GetHTTPStatus()).JSON(fiber.Map{"error": scopeErr.Message})
+	}
+	if recipient.UserID != req.UserID {
+		return c.SendStatus(fiber.StatusNotFound)
+	}
+	if err := h.service.CheckIn(ctx, recipient.UserID, appID, req.DynamicURL); err != nil {
+		h.logger.Error("Presence check-in failed", zap.Error(err))
+		return c.SendStatus(fiber.StatusInternalServerError)
 	}
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{

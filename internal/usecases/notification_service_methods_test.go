@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	notifqueue "github.com/the-monkeys/freerangenotify/internal/infrastructure/queue"
@@ -1025,4 +1026,20 @@ func TestNotificationService_isChannelEnabled(t *testing.T) {
 
 		assert.False(t, svc.isChannelEnabled(context.Background(), u, notification.ChannelWhatsApp, ""))
 	})
+}
+
+func TestFlushQueuedChecksSubscriberScope(t *testing.T) {
+	repo := newFullMockNotifRepo()
+	q := &fullMockQueue{}
+	repo.listResult = []*notification.Notification{
+		{NotificationID: "wrong-default", AppID: "cedar", UserID: "one"},
+		{NotificationID: "wrong-app", AppID: "other", UserID: "one", EnvironmentID: "development"},
+		{NotificationID: "wrong-user", AppID: "cedar", UserID: "two", EnvironmentID: "development"},
+		{NotificationID: "correct", AppID: "cedar", UserID: "one", EnvironmentID: "development"},
+	}
+	svc := newMethodTestService(repo, q)
+	ctx := channelconnection.WithSubscriberScope(context.Background(), "cedar", "development")
+	require.NoError(t, svc.FlushQueued(ctx, "one"))
+	require.Len(t, q.priorityItems, 1)
+	require.Equal(t, "correct", q.priorityItems[0].NotificationID)
 }

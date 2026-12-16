@@ -139,3 +139,21 @@ func TestSSEOrdinaryEventSupportsExplicitOrEmbeddedBindings(t *testing.T) {
 		expectScopedSSEEvent(t, other, false)
 	}
 }
+
+func TestSSEEnvironmentRouting(t *testing.T) {
+	b := NewBroadcaster(nil, zap.NewNop())
+	legacy := b.addClient("recipient", ClientIdentity{AppID: "cedar"})
+	n := &notification.Notification{AppID: "cedar", UserID: "recipient", EnvironmentID: "development"}
+	b.routeMessage(&SSEMessage{Type: "notification", Notification: n})
+	expectScopedSSEEvent(t, legacy, false)
+	dev := b.addClient("recipient", ClientIdentity{AppID: "cedar", EnvironmentID: "development"})
+	b.routeMessage(&SSEMessage{Type: "notification", Notification: n})
+	expectScopedSSEEvent(t, dev, true)
+	expectScopedSSEEvent(t, legacy, false)
+	b.routeMessage(&SSEMessage{Type: "notification", EnvironmentID: "staging", Notification: n})
+	expectScopedSSEEvent(t, dev, false)
+	n.EnvironmentID = "default"
+	b.routeMessage(&SSEMessage{Type: "notification", Notification: n})
+	expectScopedSSEEvent(t, legacy, true)
+	expectScopedSSEEvent(t, dev, false)
+}

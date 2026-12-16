@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-redis/redis/v8"
 	"github.com/gofiber/fiber/v2"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"go.uber.org/zap"
 )
@@ -41,18 +42,20 @@ type ClientPayload struct {
 
 // Client represents an SSE client connection.
 type Client struct {
-	UserID     string
-	AppID      string
-	Chan       chan string
-	Dashboard  bool
-	Playground bool
-	ExpiresAt  time.Time
+	EnvironmentID string
+	UserID        string
+	AppID         string
+	Chan          chan string
+	Dashboard     bool
+	Playground    bool
+	ExpiresAt     time.Time
 }
 type ClientIdentity struct {
-	AppID      string
-	Dashboard  bool
-	Playground bool
-	ExpiresAt  time.Time
+	EnvironmentID string
+	AppID         string
+	Dashboard     bool
+	Playground    bool
+	ExpiresAt     time.Time
 }
 
 // Broadcaster manages SSE connections and broadcasts messages via Redis pub/sub.
@@ -188,12 +191,13 @@ func (b *Broadcaster) addClient(userID string, identity ClientIdentity) *Client 
 	defer b.mu.Unlock()
 
 	client := &Client{
-		UserID:     userID,
-		AppID:      identity.AppID,
-		Chan:       make(chan string, 10),
-		Dashboard:  identity.Dashboard,
-		Playground: identity.Playground,
-		ExpiresAt:  identity.ExpiresAt,
+		UserID:        userID,
+		AppID:         identity.AppID,
+		EnvironmentID: identity.EnvironmentID,
+		Chan:          make(chan string, 10),
+		Dashboard:     identity.Dashboard,
+		Playground:    identity.Playground,
+		ExpiresAt:     identity.ExpiresAt,
 	}
 
 	b.clients[userID] = append(b.clients[userID], client)
@@ -404,8 +408,15 @@ func (b *Broadcaster) routeMessage(msg *SSEMessage) {
 		return
 	}
 	appID, userID := msg.AppID, msg.UserID
+	env := msg.EnvironmentID
 	if msg.Notification != nil {
 		n := msg.Notification
+		if env != "" && n.EnvironmentID != "" && env != n.EnvironmentID {
+			return
+		}
+		if env == "" {
+			env = n.EnvironmentID
+		}
 		if (appID != "" && n.AppID != "" && appID != n.AppID) ||
 			(userID != "" && n.UserID != "" && userID != n.UserID) {
 			return
@@ -434,8 +445,9 @@ func (b *Broadcaster) routeMessage(msg *SSEMessage) {
 	if appID == "" {
 		return
 	}
+	scope := channelconnection.WithEnvironment(context.Background(), env)
 	b.broadcastMatching(userID, data, func(client *Client) bool {
-		return !client.Dashboard && !client.Playground && client.AppID == appID
+		return !client.Dashboard && !client.Playground && client.AppID == appID && channelconnection.MatchesEnvironment(scope, client.EnvironmentID)
 	})
 }
 

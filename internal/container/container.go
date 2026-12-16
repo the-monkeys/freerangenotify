@@ -530,6 +530,7 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 	)
 	container.PresenceHandler = handlers.NewPresenceHandler(
 		container.PresenceService,
+		repos.User,
 		logger,
 	)
 	container.AdminHandler = handlers.NewAdminHandler(

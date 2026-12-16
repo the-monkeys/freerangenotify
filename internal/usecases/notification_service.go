@@ -1249,7 +1249,9 @@ func (s *NotificationService) Retry(ctx context.Context, notificationID, appID s
 
 // FlushQueued re-enqueues all queued notifications for a user for immediate processing
 func (s *NotificationService) FlushQueued(ctx context.Context, userID string) error {
+	appID := channelconnection.SubscriberApp(ctx)
 	filter := notification.NotificationFilter{
+		AppID: appID, EnvironmentID: channelconnection.EnvironmentID(ctx),
 		UserID:   userID,
 		Status:   notification.StatusQueued,
 		PageSize: 100, // Reasonable batch size
@@ -1271,6 +1273,10 @@ func (s *NotificationService) FlushQueued(ctx context.Context, userID string) er
 		zap.Int("count", len(notifications)))
 
 	for _, notif := range notifications {
+		if notif == nil || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) ||
+			(appID != "" && (notif.AppID != appID || notif.UserID != userID)) {
+			continue
+		}
 		queueItem := queue.NotificationQueueItem{
 			NotificationID: notif.NotificationID,
 			AppID:          notif.AppID,

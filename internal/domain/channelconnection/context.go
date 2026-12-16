@@ -25,3 +25,15 @@ func MatchesEnvironment(ctx context.Context, stored string) bool {
 	}
 	return EnvironmentID(ctx) == stored
 }
+
+type subscriberAppKey struct{}
+
+// WithSubscriberScope carries the verified owner into asynchronous queue flushes.
+func WithSubscriberScope(ctx context.Context, appID, environmentID string) context.Context {
+	return context.WithValue(WithEnvironment(ctx, environmentID), subscriberAppKey{}, appID)
+}
+
+func SubscriberApp(ctx context.Context) string {
+	id, _ := ctx.Value(subscriberAppKey{}).(string)
+	return id
+}
