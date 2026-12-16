@@ -89,6 +89,20 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
     const [addUserId, setAddUserId] = useState<string | null>(null);
     const [addingSub, setAddingSub] = useState(false);
 
+    const subscriberRequest = React.useRef(0);
+    const [memberPage, setMemberPage] = useState(1);
+    const [memberTotal, setMemberTotal] = useState(0);
+    const [memberError, setMemberError] = useState(false);
+
+    const closeSubscribers = () => {
+        subscriberRequest.current++;
+        setSubscriberTopic(null);
+        setSubscribers([]);
+        setAddUserId(null);
+        setLoadingSubs(false);
+        setAddingSub(false);
+    };
+
     // Delete
     const [deleteTarget, setDeleteTarget] = useState<Topic | null>(null);
 
@@ -97,6 +111,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
         try {
             const app = await applicationsAPI.get(appId);
             if (app) {
+                closeSubscribers();
                 setSelectedAppId(app.app_id);
                 setOwnApiKey(app.api_key);
                 localStorage.setItem('last_app_id', app.app_id);
@@ -174,42 +189,61 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
     };
 
     // Subscribers
-    const loadSubscribers = useCallback(async (topic: Topic) => {
+    const loadSubscribers = useCallback(async (topic: Topic, page = 1) => {
         if (!apiKey) return;
+        const request = ++subscriberRequest.current;
         setSubscriberTopic(topic);
+        setAddingSub(false);
+        setAddUserId(null);
+        setSubscribers([]);
+        setMemberError(false);
+        setMemberPage(page);
+        setMemberTotal(0);
         setLoadingSubs(true);
         try {
-            const res = await topicsAPI.getSubscribers(apiKey, topic.id, 100, 0);
-            setSubscribers(res.subscribers || []);
+            const fetchPage = (number: number) =>
+                topicsAPI.getSubscribers(apiKey, topic.id, PAGE_SIZE, (number - 1) * PAGE_SIZE);
+            let result = await fetchPage(page);
+            if (subscriberRequest.current !== request) return;
+            // Removing the final member of the last page may shrink the list.
+            const last = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
+            if (page > last) {
+                result = await fetchPage(last);
+                if (subscriberRequest.current !== request) return;
+                setMemberPage(last);
+            }
+            setSubscribers(result.subscribers || []);
+            setMemberTotal(result.total);
         } catch {
-            toast.error('Failed to load subscribers');
+            if (subscriberRequest.current === request) setMemberError(true);
         } finally {
-            setLoadingSubs(false);
+            if (subscriberRequest.current === request) setLoadingSubs(false);
         }
     }, [apiKey]);
 
     const handleAddSubscriber = async () => {
         if (!canWrite || !apiKey || !subscriberTopic || !addUserId) return;
+        const request = subscriberRequest.current;
         setAddingSub(true);
         try {
             const result = await topicsAPI.addSubscribers(apiKey, subscriberTopic.id, { user_ids: [addUserId] });
             toast.success(result?.added === 0 ? 'Already subscribed to this topic' : 'Subscriber added');
-            setAddUserId(null);
-            loadSubscribers(subscriberTopic);
+            if (subscriberRequest.current === request) loadSubscribers(subscriberTopic);
             refetch(); // update subscriber_count
         } catch {
             toast.error('Failed to add subscriber');
         } finally {
-            setAddingSub(false);
+            if (subscriberRequest.current === request) setAddingSub(false);
         }
     };
 
     const handleRemoveSubscriber = async (userId: string) => {
         if (!canWrite || !apiKey || !subscriberTopic) return;
+        const request = subscriberRequest.current;
         try {
             await topicsAPI.removeSubscribers(apiKey, subscriberTopic.id, { user_ids: [userId] });
             toast.success('Subscriber removed');
-            loadSubscribers(subscriberTopic);
+            if (subscriberRequest.current === request) loadSubscribers(subscriberTopic, memberPage);
             refetch();
         } catch {
             toast.error('Failed to remove subscriber');
@@ -441,14 +475,15 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
             {/* Subscribers Panel */}
             <SlidePanel
                 open={!!subscriberTopic}
-                onClose={() => setSubscriberTopic(null)}
+                onClose={closeSubscribers}
                 title={`Subscribers — ${subscriberTopic?.name || ''}`}
             >
                 <div className="space-y-4">
                     {/* Add subscriber */}
                     {canWrite && (<div className="flex items-end gap-2">
-                        <div className="flex-1">
+                        <div className="min-w-0 flex-1">
                             <ResourcePicker<User>
+                                key={subscriberTopic?.id}
                                 label="Add User"
                                 value={addUserId}
                                 onChange={setAddUserId}
@@ -463,7 +498,8 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
                         </div>
                         <Button
                             onClick={handleAddSubscriber}
-                            disabled={!addUserId || addingSub}
+                            className="min-h-11 min-w-11 shrink-0"
+                            disabled={!addUserId || addingSub || loadingSubs || memberError}
                             size="sm"
                         >
                             {addingSub ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Add'}
@@ -474,6 +510,14 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
                     {loadingSubs ? (
                         <div className="flex items-center justify-center h-20">
                             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                        </div>
+                    ) : memberError ? (
+                        <div role="alert" className="space-y-2">
+                            <p>Could not load subscribers.</p>
+                            <Button type="button" className="min-h-11" variant="outline"
+                                onClick={() => subscriberTopic && loadSubscribers(subscriberTopic, memberPage)}>
+                                Try again
+                            </Button>
                         </div>
                     ) : subscribers.length === 0 ? (
                         <p className="text-sm text-muted-foreground py-4">No subscribers yet</p>
@@ -503,6 +547,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
                                     {canWrite && (<Button
                                         variant="ghost"
                                         size="sm"
+                                        className="min-h-11 min-w-11 shrink-0"
                                         aria-label={`Remove ${sub.full_name?.trim() || sub.email || sub.user_id} from topic`}
                                         onClick={() => handleRemoveSubscriber(sub.user_id)}
                                     >
@@ -513,9 +558,18 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
                         </div>
                     )}
 
-                    <Badge variant="secondary" className="mt-2">
-                        {subscribers.length} subscriber{subscribers.length !== 1 ? 's' : ''}
-                    </Badge>
+                    {!loadingSubs && !memberError && subscriberTopic && (
+                        <div className="[&_button]:min-h-11">
+                            {memberTotal <= PAGE_SIZE ? (
+                                <Badge variant="secondary" className="mt-2">
+                                    {memberTotal} subscriber{memberTotal !== 1 ? 's' : ''}
+                                </Badge>
+                            ) : (
+                                <Pagination currentPage={memberPage} totalItems={memberTotal} pageSize={PAGE_SIZE}
+                                    onPageChange={next => loadSubscribers(subscriberTopic, next)} />
+                            )}
+                        </div>
+                    )}
                 </div>
             </SlidePanel>
 
