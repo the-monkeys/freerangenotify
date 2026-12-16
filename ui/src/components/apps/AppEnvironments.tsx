@@ -19,6 +19,7 @@ import { Loader2, Globe, Plus, Key, Copy, Check, ArrowRight, Trash2, Eye, EyeOff
 
 interface AppEnvironmentsProps {
     appId: string;
+    isOwner: boolean;
     currentApiKey: string;
     currentEnvironmentId?: string;
     onApiKeyChange: (apiKey: string, envName: string,envId:string) => void;
@@ -37,7 +38,7 @@ const PROMOTE_RESOURCES = [
     { key: 'workflows', label: 'Workflows' },
 ];
 
-const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey, currentEnvironmentId, onApiKeyChange }) => {
+const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, isOwner, currentApiKey, currentEnvironmentId, onApiKeyChange }) => {
     const [createOpen, setCreateOpen] = useState(false);
     const [newEnvName, setNewEnvName] = useState<EnvironmentName>('development');
     const [creating, setCreating] = useState(false);
@@ -61,7 +62,7 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
     const selectedNewEnvName = availableNames.includes(newEnvName) ? newEnvName : availableNames[0];
 
     const handleCreate = async () => {
-        if (!selectedNewEnvName) return;
+        if (!isOwner || !selectedNewEnvName) return;
         setCreating(true);
         try {
             const result = await environmentsAPI.create(appId, { name: selectedNewEnvName });
@@ -79,7 +80,7 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
     };
 
     const handleRemove = async () => {
-        if (!removeConfirm) return;
+        if (!isOwner || !removeConfirm) return;
         setRemoveLoading(true);
         try {
             await environmentsAPI.delete(appId, removeConfirm.id);
@@ -98,6 +99,7 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
         !!environments?.some(env => env.id === promoteTarget);
 
     const handlePromote = async () => {
+        if (!isOwner) return;
         if (!validPair || promoteResources.length === 0) {
             toast.error('Select source, target, and at least one resource');
             return;
@@ -143,13 +145,13 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                         Environments
                     </CardTitle>
                     <div className="flex flex-wrap gap-2">
-                        {(environments || []).length >= 2 && (
+                        {isOwner && (environments || []).length >= 2 && (
                             <Button variant="outline" size="sm" className="min-h-11" onClick={() => setPromoteOpen(true)}>
                                 <ArrowRight className="h-4 w-4 mr-2" />
                                 Promote
                             </Button>
                         )}
-                        {availableNames.length > 0 && (
+                        {isOwner && availableNames.length > 0 && (
                             <Button size="sm" className="min-h-11" onClick={() => setCreateOpen(true)}>
                                 <Plus className="h-4 w-4 mr-2" />
                                 Add Environment
@@ -164,8 +166,8 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                 ) : !environments || environments.length === 0 ? (
                     <EmptyState
                         title="No environments"
-                        description="Create environments to separate development, staging, and production configurations."
-                        action={availableNames.length > 0 ? { label: 'Add Environment', onClick: () => setCreateOpen(true) } : undefined}
+                        description={isOwner ? "Create environments to separate development, staging, and production configurations." : "The application owner can add environments."}
+                        action={isOwner && availableNames.length > 0 ? { label: 'Add Environment', onClick: () => setCreateOpen(true) } : undefined}
                     />
                 ) : (
                     <div className="space-y-3">
@@ -199,7 +201,7 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                                                 Switch to this
                                             </Button>
                                         )}
-                                        {!env.is_default && (
+                                        {isOwner && !env.is_default && (
                                             <Button
                                                 variant="ghost"
                                                 size="sm"
@@ -212,30 +214,32 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                                         )}
                                     </div>
                                 </div>
-                                <div className="flex items-center gap-2 text-xs">
-                                    <Key className="h-3.5 w-3.5 text-muted-foreground" />
-                                    <code className="min-w-0 break-all font-mono text-muted-foreground select-all">
-                                        {revealedKeys[env.id] || "Stored securely — owner access required"}
-                                    </code>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-11 w-11 shrink-0 p-0"
-                                        onClick={async () => { if(revealedKeys[env.id]) {setRevealedKeys(prev=>({...prev,[env.id]:""}));return;} try{const key=await environmentsAPI.revealKey(appId,env.id);setRevealedKeys(prev=>({...prev,[env.id]:key}));}catch{toast.error("Only the application owner can reveal this key");} }}
-                                        aria-label={revealedKeys[env.id] ? 'Hide API key' : 'Reveal API key'}
-                                    >
-                                        {revealedKeys[env.id] ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-11 w-11 shrink-0 p-0"
-                                        onClick={async () => {try{copyToClipboard(revealedKeys[env.id] || await environmentsAPI.revealKey(appId,env.id));}catch{toast.error("Only the application owner can copy this key");}}}
-                                        aria-label="Copy API key"
-                                    >
-                                        <Copy className="h-3.5 w-3.5" />
-                                    </Button>
-                                </div>
+                                {isOwner && (
+                                    <div className="flex items-center gap-2 text-xs">
+                                        <Key className="h-3.5 w-3.5 text-muted-foreground" />
+                                        <code className="min-w-0 break-all font-mono text-muted-foreground select-all">
+                                            {revealedKeys[env.id] || "Stored securely — owner access required"}
+                                        </code>
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-11 w-11 shrink-0 p-0"
+                                            onClick={async () => { if(revealedKeys[env.id]) {setRevealedKeys(prev=>({...prev,[env.id]:""}));return;} try{const key=await environmentsAPI.revealKey(appId,env.id);setRevealedKeys(prev=>({...prev,[env.id]:key}));}catch{toast.error("Only the application owner can reveal this key");} }}
+                                            aria-label={revealedKeys[env.id] ? 'Hide API key' : 'Reveal API key'}
+                                        >
+                                            {revealedKeys[env.id] ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                                        </Button>
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-11 w-11 shrink-0 p-0"
+                                            onClick={async () => {try{copyToClipboard(revealedKeys[env.id] || await environmentsAPI.revealKey(appId,env.id));}catch{toast.error("Only the application owner can copy this key");}}}
+                                            aria-label="Copy API key"
+                                        >
+                                            <Copy className="h-3.5 w-3.5" />
+                                        </Button>
+                                    </div>
+                                )}
                                 <p className="text-xs text-muted-foreground mt-1">
                                     Created {env.created_at ? new Date(env.created_at).toLocaleDateString() : '—'}
                                 </p>
@@ -245,134 +249,136 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                 )}
             </CardContent>
 
-            {/* Create Environment Panel */}
-            <SlidePanel
-                open={createOpen}
-                onClose={() => setCreateOpen(false)}
-                title="Add Environment"
-            >
-                <div className="space-y-4 p-1">
-                    <div className="space-y-1.5">
-                        <Label htmlFor="new-environment-name" className="text-xs">Environment Name</Label>
-                        <Select value={selectedNewEnvName || ''} onValueChange={v => setNewEnvName(v as EnvironmentName)}>
-                            <SelectTrigger id="new-environment-name" className="w-full min-h-11">
-                                <SelectValue placeholder="Select an environment" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {availableNames.map(n => (
-                                    <SelectItem key={n} value={n}>{n}</SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-                    <Button onClick={handleCreate} className="w-full" disabled={creating || !selectedNewEnvName}>
-                        {creating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                        Create Environment
-                    </Button>
-                </div>
-            </SlidePanel>
-
-            {/* Promote Panel */}
-            <SlidePanel
-                open={promoteOpen}
-                onClose={() => setPromoteOpen(false)}
-                title="Promote Resources"
-            >
-                <div className="space-y-4 p-1">
-                    <p className="text-sm text-muted-foreground">
-                        Copy resources to another environment. Matching templates in the target may be updated. Choose a target without conflicting workflow triggers.
-                    </p>
-                    <div className="space-y-1.5">
-                        <Label className="text-xs" htmlFor="promotion-source">Source</Label>
-                        <Select value={promoteSource} onValueChange={value => {
-                            setPromoteSource(value);
-                            if (value === promoteTarget) setPromoteTarget('');
-                        }}>
-                            <SelectTrigger id="promotion-source" className="w-full min-h-11">
-                                <SelectValue placeholder="Select source…" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {(environments || []).map(e => (
-                                    <SelectItem className="min-h-11" key={e.id} value={e.id}>{e.name}</SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                        <Label className="text-xs" htmlFor="promotion-target">Target</Label>
-                        <Select value={promoteTarget} onValueChange={setPromoteTarget}>
-                            <SelectTrigger id="promotion-target" className="w-full min-h-11">
-                                <SelectValue placeholder="Select target…" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {(environments || []).filter(e => e.id !== promoteSource).map(e => (
-                                    <SelectItem className="min-h-11" key={e.id} value={e.id}>{e.name}</SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-                    <div className="space-y-2">
-                        <Label className="text-xs">Resources to Promote</Label>
-                        {PROMOTE_RESOURCES.map(r => (
-                            <label key={r.key} className="flex min-h-11 cursor-pointer items-center gap-2">
-                                <Checkbox
-                                    aria-label={r.label}
-                                    checked={promoteResources.includes(r.key)}
-                                    onCheckedChange={() => toggleResource(r.key)}
-                                />
-                                <span className="text-sm">{r.label}</span>
-                            </label>
-                        ))}
-                    </div>
-                    <Button
-                        onClick={handlePromote}
-                        className="w-full min-h-11"
-                        disabled={promoting || !validPair || promoteResources.length === 0}
-                    >
-                        {promoting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                        Promote
-                    </Button>
-                </div>
-            </SlidePanel>
-
-            {/* API Key Created Dialog */}
-            <Dialog open={!!apiKeyDialog} onOpenChange={open => { if (!open) setApiKeyDialog(null); }}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>Environment API Key</DialogTitle>
-                    </DialogHeader>
-                    <div className="space-y-3">
-                        <p className="text-sm text-muted-foreground">
-                            API key for <strong>{apiKeyDialog?.name}</strong>. Save it securely — it will not be shown again at full length.
-                        </p>
-                        <div className="flex items-center gap-2">
-                            <code className="flex-1 bg-muted px-3 py-2 rounded border border-border text-xs font-mono break-all select-all">
-                                {apiKeyDialog?.key}
-                            </code>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => apiKeyDialog && copyToClipboard(apiKeyDialog.key)}
-                                aria-label="Copy API key"
-                            >
-                                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                            </Button>
+            {isOwner && <>
+                {/* Create Environment Panel */}
+                <SlidePanel
+                    open={createOpen}
+                    onClose={() => setCreateOpen(false)}
+                    title="Add Environment"
+                >
+                    <div className="space-y-4 p-1">
+                        <div className="space-y-1.5">
+                            <Label htmlFor="new-environment-name" className="text-xs">Environment Name</Label>
+                            <Select value={selectedNewEnvName || ''} onValueChange={v => setNewEnvName(v as EnvironmentName)}>
+                                <SelectTrigger id="new-environment-name" className="w-full min-h-11">
+                                    <SelectValue placeholder="Select an environment" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {availableNames.map(n => (
+                                        <SelectItem key={n} value={n}>{n}</SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
                         </div>
+                        <Button onClick={handleCreate} className="w-full" disabled={creating || !selectedNewEnvName}>
+                            {creating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                            Create Environment
+                        </Button>
                     </div>
-                </DialogContent>
-            </Dialog>
+                </SlidePanel>
 
-            {/* Remove Confirmation */}
-            <ConfirmDialog
-                open={!!removeConfirm}
-                onOpenChange={open => { if (!open) setRemoveConfirm(null); }}
-                title="Delete Environment"
-                description={removeConfirm ? `Delete the "${removeConfirm.name}" environment? All data within it will be lost.` : ''}
-                confirmLabel="Delete"
-                variant="destructive"
-                loading={removeLoading}
-                onConfirm={handleRemove}
-            />
+                {/* Promote Panel */}
+                <SlidePanel
+                    open={promoteOpen}
+                    onClose={() => setPromoteOpen(false)}
+                    title="Promote Resources"
+                >
+                    <div className="space-y-4 p-1">
+                        <p className="text-sm text-muted-foreground">
+                            Copy resources to another environment. Matching templates in the target may be updated. Choose a target without conflicting workflow triggers.
+                        </p>
+                        <div className="space-y-1.5">
+                            <Label className="text-xs" htmlFor="promotion-source">Source</Label>
+                            <Select value={promoteSource} onValueChange={value => {
+                                setPromoteSource(value);
+                                if (value === promoteTarget) setPromoteTarget('');
+                            }}>
+                                <SelectTrigger id="promotion-source" className="w-full min-h-11">
+                                    <SelectValue placeholder="Select source…" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {(environments || []).map(e => (
+                                        <SelectItem className="min-h-11" key={e.id} value={e.id}>{e.name}</SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div className="space-y-1.5">
+                            <Label className="text-xs" htmlFor="promotion-target">Target</Label>
+                            <Select value={promoteTarget} onValueChange={setPromoteTarget}>
+                                <SelectTrigger id="promotion-target" className="w-full min-h-11">
+                                    <SelectValue placeholder="Select target…" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {(environments || []).filter(e => e.id !== promoteSource).map(e => (
+                                        <SelectItem className="min-h-11" key={e.id} value={e.id}>{e.name}</SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div className="space-y-2">
+                            <Label className="text-xs">Resources to Promote</Label>
+                            {PROMOTE_RESOURCES.map(r => (
+                                <label key={r.key} className="flex min-h-11 cursor-pointer items-center gap-2">
+                                    <Checkbox
+                                        aria-label={r.label}
+                                        checked={promoteResources.includes(r.key)}
+                                        onCheckedChange={() => toggleResource(r.key)}
+                                    />
+                                    <span className="text-sm">{r.label}</span>
+                                </label>
+                            ))}
+                        </div>
+                        <Button
+                            onClick={handlePromote}
+                            className="w-full min-h-11"
+                            disabled={promoting || !validPair || promoteResources.length === 0}
+                        >
+                            {promoting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                            Promote
+                        </Button>
+                    </div>
+                </SlidePanel>
+
+                {/* API Key Created Dialog */}
+                <Dialog open={!!apiKeyDialog} onOpenChange={open => { if (!open) setApiKeyDialog(null); }}>
+                    <DialogContent>
+                        <DialogHeader>
+                            <DialogTitle>Environment API Key</DialogTitle>
+                        </DialogHeader>
+                        <div className="space-y-3">
+                            <p className="text-sm text-muted-foreground">
+                                API key for <strong>{apiKeyDialog?.name}</strong>. Save it securely — it will not be shown again at full length.
+                            </p>
+                            <div className="flex items-center gap-2">
+                                <code className="flex-1 bg-muted px-3 py-2 rounded border border-border text-xs font-mono break-all select-all">
+                                    {apiKeyDialog?.key}
+                                </code>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => apiKeyDialog && copyToClipboard(apiKeyDialog.key)}
+                                    aria-label="Copy API key"
+                                >
+                                    {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                                </Button>
+                            </div>
+                        </div>
+                    </DialogContent>
+                </Dialog>
+
+                {/* Remove Confirmation */}
+                <ConfirmDialog
+                    open={!!removeConfirm}
+                    onOpenChange={open => { if (!open) setRemoveConfirm(null); }}
+                    title="Delete Environment"
+                    description={removeConfirm ? `Delete the "${removeConfirm.name}" environment? All data within it will be lost.` : ''}
+                    confirmLabel="Delete"
+                    variant="destructive"
+                    loading={removeLoading}
+                    onConfirm={handleRemove}
+                />
+            </>}
         </Card>
     );
 };

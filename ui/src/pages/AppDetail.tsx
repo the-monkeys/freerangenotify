@@ -45,8 +45,9 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
     const [searchParams, setSearchParams] = useSearchParams();
     const { setAppId: setNavAppId, setAppName: setNavAppName, setUnreadCount: setNavUnreadCount } = useAppNav();
     const [app, setApp] = useState<Application | null>(null);
-    const canManageApp = app?.role === 'owner' || app?.role === 'admin'
+    const isOwner = app?.role === 'owner'
         || (!app?.role && !!currentUserId && app?.admin_user_id === currentUserId);
+    const canManageApp = isOwner || app?.role === 'admin';
     const canWriteMessaging = canManageApp || app?.role === 'editor';
     const [loading, setLoading] = useState(true);
     const alive = useRef(true);
@@ -1053,6 +1054,8 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                 {/* Environments Tab */}
                 {activeTab === 'environments' && app && (
                     <AppEnvironments
+                        key={`${app.app_id}:${isOwner}`}
+                        isOwner={isOwner}
                         appId={app.app_id}
                         currentApiKey={messagingApiKey}
                         currentEnvironmentId={messagingEnvironment}

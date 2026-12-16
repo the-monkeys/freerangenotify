@@ -6,7 +6,7 @@ test('adding another environment initially selects an available name instead of 
  const environments=[{id:'dev-id',name:'development',created_at:'2026-12-01'}];
  const hooks={...React,useState:initial=>[initial,()=>{}],useEffect(){},useRef:value=>({current:value}),useMemo:fn=>fn(),useCallback:fn=>fn};
  const Component=loadUI('components/apps/AppEnvironments.tsx',{react:hooks,'../../services/api':{},'../../hooks/use-api-query':{useApiQuery:()=>({data:environments,loading:false})}}).default;
- const tree=Component({appId:'owned-app',currentApiKey:'dashboard:owned-app:dev-id',currentEnvironmentId:'dev-id',onApiKeyChange(){}});
+ const tree=Component({isOwner:true,appId:'owned-app',currentApiKey:'dashboard:owned-app:dev-id',currentEnvironmentId:'dev-id',onApiKeyChange(){}});
  const selectors=[];const visit=node=>{if(!node||typeof node!=='object')return;if(Array.isArray(node)){node.forEach(visit);return;}if(node.props?.onValueChange)selectors.push(node.props);visit(node.props?.children);};visit(tree);
  assert.equal(selectors[0].value,'staging');
 });
@@ -14,7 +14,7 @@ test('adding another environment initially selects an available name instead of 
 test('create uses the available name displayed in the selector',async()=>{
  const calls=[];
  const handler=loadUIHandler('components/apps/AppEnvironments.tsx','handleCreate',{
-  selectedNewEnvName:'staging',newEnvName:'development',appId:'owned-app',
+  isOwner:true,selectedNewEnvName:'staging',newEnvName:'development',appId:'owned-app',
   environmentsAPI:{create:async(app,payload)=>{calls.push({app,payload});return {}; }},
   setCreating(){},setCreateOpen(){},refetch(){},setApiKeyDialog(){},toast:{success(){},error(){}},extractErrorMessage:()=>'',
  });
@@ -43,7 +43,7 @@ test('promotion clears a conflicting target, rejects same-environment submission
      all.push(node.props);
      walk(node.props.children);
    }
-   walk(Component({appId:'owned',currentEnvironmentId:'dev',currentApiKey:'',onApiKeyChange(){}}));
+   walk(Component({isOwner:true,appId:'owned',currentEnvironmentId:'dev',currentApiKey:'',onApiKeyChange(){}}));
    const [,source,target]=all.filter(p=>p.onValueChange);
    return {source,target,submit:all.find(p=>p.onClick?.name==='handlePromote'),checks:all.filter(p=>p.onCheckedChange)};
  }
@@ -57,4 +57,35 @@ test('promotion clears a conflicting target, rejects same-environment submission
  await submit.onClick();
  assert.equal(requests,0);
  assert.deepEqual(checks.map(p=>p['aria-label']),['Templates','Workflows']);
+});
+
+function environmentControls({isOwner, rows = [{id:'dev',name:'development'},{id:'stage',name:'staging'}],
+                              currentEnvironmentId='dev', onApiKeyChange=()=>{}}) {
+ const hooks = {...React,useState:initial=>[initial,()=>{}],useCallback:fn=>fn,useEffect(){}};
+ const Component = loadUI('components/apps/AppEnvironments.tsx', {
+   react:hooks,'../../services/api':{},
+   '../../hooks/use-api-query':{useApiQuery:()=>({data:rows,loading:false})},
+ }).default;
+ const controls = new Map();
+ function walk(node){
+   if(Array.isArray(node))return node.forEach(walk);
+   if(!node?.props)return;
+   const props = node.props;
+   if(props.action) controls.set(props.action.label,props.action);
+   if(props.onClick) controls.set(props['aria-label'] || [props.children].flat().filter(x=>typeof x==='string').join('').trim(),props);
+   walk(props.children);
+ }
+ walk(Component({appId:'app',isOwner,currentApiKey:'',currentEnvironmentId,onApiKeyChange}));
+ return controls;
+}
+
+test('members can switch environments but only owners see management and key actions', () => {
+ for (const isOwner of [false,undefined,true]) {
+   const controls = environmentControls({isOwner});
+   for (const action of ['Promote','Add Environment','Delete environment staging','Reveal API key','Copy API key']) {
+     assert.equal(controls.has(action),!!isOwner, action);
+   }
+   assert.ok(controls.has('Switch to staging'));
+   assert.equal(environmentControls({isOwner,rows:[]}).has('Add Environment'),!!isOwner);
+ }
 });
