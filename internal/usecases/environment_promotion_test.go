@@ -9,6 +9,7 @@ import (
 	"github.com/the-monkeys/freerangenotify/internal/domain/environment"
 	"github.com/the-monkeys/freerangenotify/internal/domain/template"
 	"github.com/the-monkeys/freerangenotify/internal/domain/workflow"
+	appErrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 	"go.uber.org/zap"
 )
 
@@ -141,4 +142,76 @@ func TestEnvironmentPromotionRejectsBeforeWriting(t *testing.T) {
 			require.Empty(t, flows.writes)
 		})
 	}
+}
+
+// Simulate overlapping requests deterministically at the first write, after
+// preflight and before the new target record can be read by the second call.
+type interceptedPromotion struct {
+	*promotionTemplates
+	beforeWrite func()
+}
+
+func (r *interceptedPromotion) Create(ctx context.Context, item *template.Template) error {
+	if next := r.beforeWrite; next != nil {
+		r.beforeWrite = nil
+		next()
+	}
+	return r.promotionTemplates.Create(ctx, item)
+}
+
+func TestEnvironmentPromotionOverlappingRequests(t *testing.T) {
+	templates, flows, req := promotionFixture()
+	repo := &interceptedPromotion{promotionTemplates: templates}
+	svc := NewEnvironmentService(promotionEnvironments{}, repo, flows, zap.NewNop())
+	var overlap error
+	repo.beforeWrite = func() { _, overlap = svc.Promote(context.Background(), "cedar", req) }
+	_, err := svc.Promote(context.Background(), "cedar", req)
+	require.NoError(t, err)
+	require.Len(t, templates.writes, 1)
+	require.Len(t, flows.writes, 1)
+	var conflict *appErrors.AppError
+	require.ErrorAs(t, overlap, &conflict)
+	require.Equal(t, 409, conflict.GetHTTPStatus())
+	require.False(t, conflict.Retryable)
+	// A later request reaches ordinary duplicate checking, with no second write.
+	flows.target = flows.writes
+	_, err = svc.Promote(context.Background(), "cedar", req)
+	require.ErrorContains(t, err, "already uses this trigger")
+	require.Len(t, templates.writes, 1)
+}
+
+type interruptedPromotion struct {
+	*promotionWorkflows
+}
+
+func (r *interruptedPromotion) CreateWorkflow(ctx context.Context, wf *workflow.Workflow) error {
+	if len(r.writes) > 0 {
+		return fmt.Errorf("private storage details")
+	}
+	return r.promotionWorkflows.CreateWorkflow(ctx, wf)
+}
+
+func TestEnvironmentPromotionPartialWrite(t *testing.T) {
+	templates, flows, req := promotionFixture()
+	flows.source = append(flows.source, &workflow.Workflow{ID: "second", AppID: "cedar", EnvironmentID: "dev", TriggerID: "other"})
+	svc := NewEnvironmentService(promotionEnvironments{}, templates, &interruptedPromotion{flows}, zap.NewNop())
+	result, err := svc.Promote(context.Background(), "cedar", req)
+	require.Nil(t, result)
+	var failure *appErrors.AppError
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, 500, failure.GetHTTPStatus())
+	require.Len(t, templates.writes, 1)
+	require.Len(t, flows.writes, 1)
+	require.False(t, failure.Retryable)
+	require.NotContains(t, failure.Message, "private storage")
+	require.Contains(t, failure.Message, "Check the destination")
+	require.Equal(t, 1, failure.Metadata["templates_promoted"])
+	require.Equal(t, 1, failure.Metadata["workflows_promoted"])
+	require.Equal(t, "dev-id", flows.source[0].Steps[0].Config.TemplateID)
+	templates.target = templates.writes
+	flows.target = flows.writes
+	_, err = svc.Promote(context.Background(), "cedar", req)
+	require.ErrorContains(t, err, "already uses this trigger")
+	require.Len(t, templates.writes, 1)
+	require.Len(t, flows.writes, 1)
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,10 +17,11 @@ import (
 )
 
 type environmentService struct {
-	envRepo  environment.Repository
-	tmplRepo template.Repository
-	wfRepo   workflow.Repository
-	logger   *zap.Logger
+	envRepo   environment.Repository
+	tmplRepo  template.Repository
+	wfRepo    workflow.Repository
+	logger    *zap.Logger
+	promoting sync.Map // application IDs with a promotion running in this service
 }
 
 // NewEnvironmentService creates a new environment service.
@@ -139,6 +141,13 @@ func (s *environmentService) Promote(ctx context.Context, appID string, req envi
 		}
 	}
 
+	// A second request must not plan against an unfinished copy. Serialize
+	// per app (including reverse promotions) without blocking other apps.
+	if _, busy := s.promoting.LoadOrStore(appID, struct{}{}); busy {
+		return nil, errors.Conflict("A promotion is already running for this application. Check the destination when it finishes.")
+	}
+	defer s.promoting.Delete(appID)
+
 	// Resolve the entire graph before writing. Request order must not change the
 	// target IDs, and a missing dependency must not leave a partially copied graph.
 	plan := &promotionPlan{}
@@ -162,13 +171,13 @@ func (s *environmentService) Promote(ctx context.Context, appID string, req envi
 			writeErr = s.tmplRepo.Create(ctx, op.item)
 		}
 		if writeErr != nil {
-			return nil, errors.Internal("failed to save promoted template", writeErr)
+			return nil, promotionWriteError(result, writeErr)
 		}
 		result.TemplatesPromoted++
 	}
 	for _, wf := range plan.workflows {
 		if err := s.wfRepo.CreateWorkflow(ctx, wf); err != nil {
-			return nil, errors.Internal("failed to create promoted workflow", err)
+			return nil, promotionWriteError(result, err)
 		}
 		result.WorkflowsPromoted++
 	}
@@ -182,6 +191,18 @@ func (s *environmentService) Promote(ctx context.Context, appID string, req envi
 	)
 
 	return result, nil
+}
+
+// A failed write can have committed before its acknowledgement was lost.
+// Report only confirmed writes and never automatically replay or delete them.
+func promotionWriteError(done *environment.PromoteResult, cause error) error {
+	failure := errors.Internal(fmt.Sprintf("Promotion stopped. Confirmed templates: %d. Confirmed workflows: %d. Check the destination before trying again.", done.TemplatesPromoted, done.WorkflowsPromoted), cause)
+	failure.Retryable = false
+	failure.Metadata = map[string]interface{}{
+		"templates_promoted": done.TemplatesPromoted,
+		"workflows_promoted": done.WorkflowsPromoted,
+	}
+	return failure
 }
 
 type promotionPlan struct {
