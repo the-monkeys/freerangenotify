@@ -26,6 +26,9 @@ func (s *teamService) InviteMember(ctx context.Context, appID string, req *auth.
 		return nil, fmt.Errorf("invalid role: %s", req.Role)
 	}
 
+	if req.Role == auth.RoleOwner && !auth.IsTeamOwner(ctx, appID) {
+		return nil, fmt.Errorf("only an owner can grant ownership")
+	}
 	// Resolve email to actual user ID if the user already has an account
 	memberUserID := req.Email // fallback for users who haven't registered yet
 	userExists := false
@@ -84,19 +87,12 @@ func (s *teamService) UpdateRole(ctx context.Context, appID, membershipID string
 		return nil, fmt.Errorf("membership does not belong to this application")
 	}
 
-	// Prevent demoting the last owner
+	if req.Role == auth.RoleOwner && !auth.IsTeamOwner(ctx, appID) {
+		return nil, fmt.Errorf("only an owner can grant ownership")
+	}
 	if membership.Role == auth.RoleOwner && req.Role != auth.RoleOwner {
-		members, listErr := s.repo.ListByApp(ctx, appID)
-		if listErr == nil {
-			ownerCount := 0
-			for _, m := range members {
-				if m.Role == auth.RoleOwner {
-					ownerCount++
-				}
-			}
-			if ownerCount <= 1 {
-				return nil, fmt.Errorf("cannot demote the last owner of the application")
-			}
+		if err := s.checkOwnerRemoval(ctx, appID, membershipID); err != nil {
+			return nil, err
 		}
 	}
 
@@ -118,23 +114,28 @@ func (s *teamService) RemoveMember(ctx context.Context, appID, membershipID stri
 		return fmt.Errorf("membership does not belong to this application")
 	}
 
-	// Prevent removing the last owner
 	if membership.Role == auth.RoleOwner {
-		members, listErr := s.repo.ListByApp(ctx, appID)
-		if listErr == nil {
-			ownerCount := 0
-			for _, m := range members {
-				if m.Role == auth.RoleOwner {
-					ownerCount++
-				}
-			}
-			if ownerCount <= 1 {
-				return fmt.Errorf("cannot remove the last owner of the application")
-			}
+		if err := s.checkOwnerRemoval(ctx, appID, membershipID); err != nil {
+			return err
 		}
 	}
-
 	return s.repo.Delete(ctx, membershipID)
+}
+
+func (s *teamService) checkOwnerRemoval(ctx context.Context, appID, memberID string) error {
+	if !auth.IsTeamOwner(ctx, appID) {
+		return fmt.Errorf("only an owner can change ownership")
+	}
+	members, err := s.repo.ListByApp(ctx, appID)
+	if err != nil {
+		return fmt.Errorf("cannot verify remaining owners")
+	}
+	for _, other := range members {
+		if other != nil && other.AppID == appID && other.MembershipID != "" && other.MembershipID != memberID && other.Role == auth.RoleOwner {
+			return nil
+		}
+	}
+	return fmt.Errorf("cannot remove the last owner of the application")
 }
 
 func (s *teamService) ListMembers(ctx context.Context, appID string) ([]*auth.AppMembership, error) {
