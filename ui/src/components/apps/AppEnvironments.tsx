@@ -93,8 +93,12 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
         }
     };
 
+    const validPair = promoteSource !== promoteTarget &&
+        !!environments?.some(env => env.id === promoteSource) &&
+        !!environments?.some(env => env.id === promoteTarget);
+
     const handlePromote = async () => {
-        if (!promoteSource || !promoteTarget || promoteResources.length === 0) {
+        if (!validPair || promoteResources.length === 0) {
             toast.error('Select source, target, and at least one resource');
             return;
         }
@@ -133,20 +137,20 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
     return (
         <Card>
             <CardHeader>
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-3">
                     <CardTitle className="flex items-center gap-2">
                         <Globe className="h-5 w-5" />
                         Environments
                     </CardTitle>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                         {(environments || []).length >= 2 && (
-                            <Button variant="outline" size="sm" onClick={() => setPromoteOpen(true)}>
+                            <Button variant="outline" size="sm" className="min-h-11" onClick={() => setPromoteOpen(true)}>
                                 <ArrowRight className="h-4 w-4 mr-2" />
                                 Promote
                             </Button>
                         )}
                         {availableNames.length > 0 && (
-                            <Button size="sm" onClick={() => setCreateOpen(true)}>
+                            <Button size="sm" className="min-h-11" onClick={() => setCreateOpen(true)}>
                                 <Plus className="h-4 w-4 mr-2" />
                                 Add Environment
                             </Button>
@@ -172,7 +176,7 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                                 key={env.id}
                                 className={`border rounded-lg p-4 transition-colors ${selected ? 'border-foreground bg-muted/50' : 'border-border'}`}
                             >
-                                <div className="flex items-center justify-between mb-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                                     <div className="flex items-center gap-2">
                                         <Badge variant="outline" className={ENV_COLORS[env.name] || ''}>
                                             {env.name}
@@ -189,7 +193,7 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                                             <Button
                                                 variant="outline"
                                                 size="sm"
-                                                className="text-xs"
+                                                className="min-h-11 text-xs" aria-label={`Switch to ${env.name}`}
                                                 onClick={() => onApiKeyChange(env.api_key, env.name,env.id)}
                                             >
                                                 Switch to this
@@ -199,9 +203,9 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                                             <Button
                                                 variant="ghost"
                                                 size="sm"
-                                                className="text-destructive hover:text-destructive"
+                                                className="min-h-11 min-w-11 text-destructive hover:text-destructive"
                                                 onClick={() => setRemoveConfirm(env)}
-                                                aria-label="Delete environment"
+                                                aria-label={`Delete environment ${env.name}`}
                                             >
                                                 <Trash2 className="h-4 w-4" />
                                             </Button>
@@ -210,13 +214,13 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                                 </div>
                                 <div className="flex items-center gap-2 text-xs">
                                     <Key className="h-3.5 w-3.5 text-muted-foreground" />
-                                    <code className="font-mono text-muted-foreground select-all">
+                                    <code className="min-w-0 break-all font-mono text-muted-foreground select-all">
                                         {revealedKeys[env.id] || "Stored securely — owner access required"}
                                     </code>
                                     <Button
                                         variant="ghost"
                                         size="sm"
-                                        className="h-6 w-6 p-0"
+                                        className="h-11 w-11 shrink-0 p-0"
                                         onClick={async () => { if(revealedKeys[env.id]) {setRevealedKeys(prev=>({...prev,[env.id]:""}));return;} try{const key=await environmentsAPI.revealKey(appId,env.id);setRevealedKeys(prev=>({...prev,[env.id]:key}));}catch{toast.error("Only the application owner can reveal this key");} }}
                                         aria-label={revealedKeys[env.id] ? 'Hide API key' : 'Reveal API key'}
                                     >
@@ -225,7 +229,7 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                                     <Button
                                         variant="ghost"
                                         size="sm"
-                                        className="h-6 w-6 p-0"
+                                        className="h-11 w-11 shrink-0 p-0"
                                         onClick={async () => {try{copyToClipboard(revealedKeys[env.id] || await environmentsAPI.revealKey(appId,env.id));}catch{toast.error("Only the application owner can copy this key");}}}
                                         aria-label="Copy API key"
                                     >
@@ -276,30 +280,33 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
             >
                 <div className="space-y-4 p-1">
                     <p className="text-sm text-muted-foreground">
-                        Copy resources from one environment to another.
+                        Copy resources to another environment. Matching templates in the target may be updated. Choose a target without conflicting workflow triggers.
                     </p>
                     <div className="space-y-1.5">
-                        <Label className="text-xs">Source</Label>
-                        <Select value={promoteSource} onValueChange={setPromoteSource}>
-                            <SelectTrigger>
+                        <Label className="text-xs" htmlFor="promotion-source">Source</Label>
+                        <Select value={promoteSource} onValueChange={value => {
+                            setPromoteSource(value);
+                            if (value === promoteTarget) setPromoteTarget('');
+                        }}>
+                            <SelectTrigger id="promotion-source" className="w-full min-h-11">
                                 <SelectValue placeholder="Select source…" />
                             </SelectTrigger>
                             <SelectContent>
                                 {(environments || []).map(e => (
-                                    <SelectItem key={e.id} value={e.id}>{e.name}</SelectItem>
+                                    <SelectItem className="min-h-11" key={e.id} value={e.id}>{e.name}</SelectItem>
                                 ))}
                             </SelectContent>
                         </Select>
                     </div>
                     <div className="space-y-1.5">
-                        <Label className="text-xs">Target</Label>
+                        <Label className="text-xs" htmlFor="promotion-target">Target</Label>
                         <Select value={promoteTarget} onValueChange={setPromoteTarget}>
-                            <SelectTrigger>
+                            <SelectTrigger id="promotion-target" className="w-full min-h-11">
                                 <SelectValue placeholder="Select target…" />
                             </SelectTrigger>
                             <SelectContent>
                                 {(environments || []).filter(e => e.id !== promoteSource).map(e => (
-                                    <SelectItem key={e.id} value={e.id}>{e.name}</SelectItem>
+                                    <SelectItem className="min-h-11" key={e.id} value={e.id}>{e.name}</SelectItem>
                                 ))}
                             </SelectContent>
                         </Select>
@@ -307,19 +314,20 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, currentApiKey,
                     <div className="space-y-2">
                         <Label className="text-xs">Resources to Promote</Label>
                         {PROMOTE_RESOURCES.map(r => (
-                            <div key={r.key} className="flex items-center gap-2">
+                            <label key={r.key} className="flex min-h-11 cursor-pointer items-center gap-2">
                                 <Checkbox
+                                    aria-label={r.label}
                                     checked={promoteResources.includes(r.key)}
                                     onCheckedChange={() => toggleResource(r.key)}
                                 />
                                 <span className="text-sm">{r.label}</span>
-                            </div>
+                            </label>
                         ))}
                     </div>
                     <Button
                         onClick={handlePromote}
-                        className="w-full"
-                        disabled={promoting || !promoteSource || !promoteTarget || promoteResources.length === 0}
+                        className="w-full min-h-11"
+                        disabled={promoting || !validPair || promoteResources.length === 0}
                     >
                         {promoting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                         Promote
