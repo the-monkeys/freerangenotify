@@ -151,24 +151,30 @@ func (s *topicService) Update(ctx context.Context, id, appID string, req *topic.
 }
 
 func (s *topicService) AddSubscribers(ctx context.Context, topicID, appID string, userIDs []string) error {
-	// Verify topic exists and belongs to app
-	t, err := s.repo.GetByID(ctx, topicID)
+	_, err := s.AddNewSubscribers(ctx, topicID, appID, userIDs)
+	return err
+}
+
+func (s *topicService) AddNewSubscribers(ctx context.Context, topicID, appID string, userIDs []string) ([]string, error) {
+	t, err := s.Get(ctx, topicID, appID)
 	if err != nil {
-		return pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
+		return nil, err
 	}
-	if t == nil || t.AppID != appID || !channelconnection.MatchesEnvironment(ctx, t.EnvironmentID) {
-		return pkgerrors.New(pkgerrors.ErrCodeNotFound, "topic not found")
+	var added []string
+	if writer, ok := s.repo.(topic.MembershipWriter); ok {
+		added, err = writer.AddNewSubscribers(ctx, topicID, appID, userIDs)
+	} else {
+		// Compatibility for custom repositories without per-item results.
+		err = s.repo.AddSubscribers(ctx, topicID, appID, userIDs)
+		if err == nil {
+			added = userIDs
+		}
 	}
-
-	if err := s.repo.AddSubscribers(ctx, topicID, appID, userIDs); err != nil {
-		s.logger.Error("Failed to add subscribers", zap.Error(err))
-		return pkgerrors.New(pkgerrors.ErrCodeInternal, "failed to add subscribers")
-	}
-
+	// A partial response may still contain confirmed new members.
 	// Phase 4: Trigger workflow for each new subscriber (fire-and-forget)
-	if t.OnSubscribeTriggerID != "" && s.workflowSvc != nil && len(userIDs) > 0 {
+	if t.OnSubscribeTriggerID != "" && s.workflowSvc != nil && len(added) > 0 {
 		payload := map[string]any{"topic_id": topicID, "topic_key": t.Key}
-		for _, userID := range userIDs {
+		for _, userID := range added {
 			_, triggerErr := s.workflowSvc.Trigger(channelconnection.WithEnvironment(ctx, t.EnvironmentID), appID, &workflow.TriggerRequest{
 				TriggerID: t.OnSubscribeTriggerID,
 				UserID:    userID,
@@ -184,10 +190,12 @@ func (s *topicService) AddSubscribers(ctx context.Context, topicID, appID string
 		}
 	}
 
-	s.logger.Info("Subscribers added to topic",
-		zap.String("topic_id", topicID),
-		zap.Int("count", len(userIDs)))
-	return nil
+	if err != nil {
+		s.logger.Error("Failed to add subscribers", zap.Error(err))
+		return added, pkgerrors.New(pkgerrors.ErrCodeInternal, "failed to add subscribers")
+	}
+	s.logger.Info("Subscribers added to topic", zap.String("topic_id", topicID), zap.Int("count", len(added)))
+	return added, nil
 }
 
 func (s *topicService) RemoveSubscribers(ctx context.Context, topicID, appID string, userIDs []string) error {

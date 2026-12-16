@@ -154,21 +154,42 @@ func (r *TopicRepository) Delete(ctx context.Context, id string) error {
 // --- Subscription management ---
 
 func (r *TopicRepository) AddSubscribers(ctx context.Context, topicID, appID string, userIDs []string) error {
-	if len(userIDs) == 0 {
-		return nil
+	_, err := r.AddNewSubscribers(ctx, topicID, appID, userIDs)
+	return err
+}
+
+// AddNewSubscribers never overwrites existing membership timestamps. Atomic
+// creates let only the winning request start an on-subscribe workflow.
+func (r *TopicRepository) AddNewSubscribers(ctx context.Context, topicID, appID string, userIDs []string) ([]string, error) {
+	docs := make([]BulkDocument, 0, len(userIDs))
+	ids := make([]string, 0, len(userIDs))
+	seen := make(map[string]bool, len(userIDs))
+	now := time.Now().UTC()
+	for _, id := range userIDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		subID := topicID + "_" + id
+		ids = append(ids, id)
+		docs = append(docs, BulkDocument{ID: subID, CreateOnly: true, Document: topic.TopicSubscription{
+			ID: subID, TopicID: topicID, AppID: appID, UserID: id, CreatedAt: now,
+		}})
 	}
-	docs := make(map[string]interface{}, len(userIDs))
-	for _, userID := range userIDs {
-		subID := fmt.Sprintf("%s_%s", topicID, userID)
-		docs[subID] = &topic.TopicSubscription{
-			ID:        subID,
-			TopicID:   topicID,
-			AppID:     appID,
-			UserID:    userID,
-			CreatedAt: time.Now().UTC(),
+	outcomes, err := r.subscriptions.BulkCreateResults(ctx, docs)
+	if err != nil {
+		return nil, err
+	}
+	var added []string
+	var firstErr error
+	for i, outcome := range outcomes {
+		if outcome == nil {
+			added = append(added, ids[i])
+		} else if outcome != errBulkAlreadyExists && firstErr == nil {
+			firstErr = outcome
 		}
 	}
-	return r.subscriptions.BulkCreate(ctx, docs)
+	return added, firstErr
 }
 
 func (r *TopicRepository) RemoveSubscribers(ctx context.Context, topicID string, userIDs []string) error {

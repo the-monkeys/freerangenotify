@@ -2,11 +2,11 @@ package handlers
 
 import (
 	"context"
-	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"strconv"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/resourcelink"
 	"github.com/the-monkeys/freerangenotify/internal/domain/topic"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
@@ -355,7 +355,13 @@ func (h *TopicHandler) AddSubscribers(c *fiber.Ctx) error {
 	if !valid {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Subscriber not found in this environment."})
 	}
-	if err := h.service.AddSubscribers(resourceContext(c), topicID, appID, req.UserIDs); err != nil {
+	added := req.UserIDs
+	if writer, ok := h.service.(topic.MembershipWriter); ok {
+		added, err = writer.AddNewSubscribers(resourceContext(c), topicID, appID, req.UserIDs)
+	} else {
+		err = h.service.AddSubscribers(resourceContext(c), topicID, appID, req.UserIDs)
+	}
+	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": err.Error(),
 		})
@@ -363,7 +369,7 @@ func (h *TopicHandler) AddSubscribers(c *fiber.Ctx) error {
 
 	return c.JSON(fiber.Map{
 		"success": true,
-		"added":   len(req.UserIDs),
+		"added":   len(added),
 	})
 }
 

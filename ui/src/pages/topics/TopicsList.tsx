@@ -187,8 +187,8 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
         if (!apiKey || !subscriberTopic || !addUserId) return;
         setAddingSub(true);
         try {
-            await topicsAPI.addSubscribers(apiKey, subscriberTopic.id, { user_ids: [addUserId] });
-            toast.success('Subscriber added');
+            const result = await topicsAPI.addSubscribers(apiKey, subscriberTopic.id, { user_ids: [addUserId] });
+            toast.success(result?.added === 0 ? 'Already subscribed to this topic' : 'Subscriber added');
             setAddUserId(null);
             loadSubscribers(subscriberTopic);
             refetch(); // update subscriber_count

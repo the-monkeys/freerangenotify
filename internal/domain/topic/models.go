@@ -50,6 +50,12 @@ type UpdateRequest struct {
 	OnSubscribeTriggerID *string `json:"on_subscribe_trigger_id,omitempty"` // Phase 4: workflow to trigger on subscribe
 }
 
+// MembershipWriter reports newly created subscriptions. Older repositories
+// and service implementations still satisfy the original interfaces.
+type MembershipWriter interface {
+	AddNewSubscribers(ctx context.Context, topicID, appID string, userIDs []string) ([]string, error)
+}
+
 // Repository defines data access for topics and subscriptions.
 type Repository interface {
 	// Topic CRUD

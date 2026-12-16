@@ -29,3 +29,17 @@ test('editing a topic sends an explicit empty workflow when None is selected', a
 
   assert.equal(payload.on_subscribe_trigger_id, '');
 });
+
+test('repeated topic subscriptions report the existing membership', async () => {
+  for (const added of [0, 1]) {
+    let message;
+    const add = loadUIHandler('pages/topics/TopicsList.tsx', 'handleAddSubscriber', {
+      apiKey: 'dashboard:cedar', subscriberTopic: {id:'desk'}, addUserId:'freya',
+      setAddingSub() {}, setAddUserId() {}, loadSubscribers() {}, refetch() {},
+      topicsAPI: { addSubscribers: async () => ({added}) },
+      toast: { success(text) { message = text; }, error: assert.fail },
+    });
+    await add();
+    assert.equal(message, added === 0 ? 'Already subscribed to this topic' : 'Subscriber added');
+  }
+});
