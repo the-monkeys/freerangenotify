@@ -12,6 +12,7 @@ import { Badge } from './ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Pagination } from './Pagination';
+import { mergeTemplateVariables } from '../lib/template-variables';
 import TemplateEditor from './TemplateEditor';
 import { DeliveryChannelOptions } from './notifications/DeliveryChannelOptions';
 import { WebhookProviderGuidance } from './notifications/WebhookProviderGuidance';
@@ -705,7 +706,11 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, canWrite = t
                                     id="subject"
                                     type="text"
                                     value={formData.subject || ''}
-                                    onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
+                                    onChange={(e) => setFormData({
+                                        ...formData,
+                                        subject: e.target.value,
+                                        variables: mergeTemplateVariables(formData.variables, e.target.value),
+                                    })}
                                     placeholder="Email subject"
                                 />
                             </div>
@@ -717,22 +722,11 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, canWrite = t
                                 initialMode={editingTemplate ? 'html' : 'builder'}
                                 content={formData.body}
                                 variables={formData.variables || []}
-                                onChange={(newBody) => {
-                                    // Auto-detect variables like {{.var_name}}
-                                    const regex = /{{\s*\.?(\w+)\s*}}/g;
-                                    const matches = new Set<string>();
-                                    let match;
-                                    while ((match = regex.exec(newBody)) !== null) {
-                                        if (match[1]) matches.add(match[1]);
-                                    }
-                                    const currentVars = new Set(formData.variables || []);
-                                    for (const m of matches) currentVars.add(m);
-                                    setFormData({
-                                        ...formData,
-                                        body: newBody,
-                                        variables: Array.from(currentVars)
-                                    });
-                                }}
+                                onChange={(newBody) => setFormData({
+                                    ...formData,
+                                    body: newBody,
+                                    variables: mergeTemplateVariables(formData.variables, newBody),
+                                })}
                                 channel={formData.channel}
                                 placeholder="Hello {{.name}}, welcome!"
                             />

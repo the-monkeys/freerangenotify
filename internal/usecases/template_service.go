@@ -42,9 +42,9 @@ func (s *TemplateService) Create(ctx context.Context, req *templateDomain.Create
 		return nil, fmt.Errorf("invalid channel: %s", req.Channel)
 	}
 
-	// Auto-detect variables from body if not explicitly provided
+	// Auto-detect variables from body and subject if not explicitly provided
 	if len(req.Variables) == 0 {
-		req.Variables = extractVariables(req.Body)
+		req.Variables = extractVariables(req.Body, req.Subject)
 	}
 
 	// Validate variables in template
@@ -205,7 +205,7 @@ func (s *TemplateService) Update(ctx context.Context, id, appID string, req *tem
 		tmpl.Body = *req.Body
 		// Auto-detect variables from new body if variables not explicitly overridden
 		if req.Variables == nil || len(*req.Variables) == 0 {
-			tmpl.Variables = extractVariables(tmpl.Body)
+			tmpl.Variables = extractVariables(tmpl.Body, tmpl.Subject)
 		}
 		// Validate new body against variables
 		if err := s.validateTemplateVariables(tmpl.Body, tmpl.Variables); err != nil {
@@ -270,7 +270,7 @@ func (s *TemplateService) UpdateLinked(ctx context.Context, id string, req *temp
 	if req.Body != nil && *req.Body != "" {
 		tmpl.Body = *req.Body
 		if req.Variables == nil || len(*req.Variables) == 0 {
-			tmpl.Variables = extractVariables(tmpl.Body)
+			tmpl.Variables = extractVariables(tmpl.Body, tmpl.Subject)
 		}
 		if err := s.validateTemplateVariables(tmpl.Body, tmpl.Variables); err != nil {
 			return nil, fmt.Errorf("template validation failed: %w", err)
@@ -573,19 +573,18 @@ func (s *TemplateService) RenderSubject(subjectTmpl string, data map[string]inte
 	return rendered
 }
 
-// extractVariables parses Go template variables ({{.varName}}) from body text.
-// Returns a deduplicated, sorted slice of variable names.
-func extractVariables(body string) []string {
-	re := regexp.MustCompile(`\{\{\s*\.?(\w+)\s*\}\}`)
-	matches := re.FindAllStringSubmatch(body, -1)
+// Look for direct placeholders after the same normalization used by rendering.
+// A bare {{end}} closes a block, but {{.end}} is a user field.
+var directTemplateField = regexp.MustCompile(`\{\{\s*\.(\w+)\s*\}\}`)
 
-	seen := make(map[string]struct{})
+func extractVariables(parts ...string) []string {
+	seen := make(map[string]bool)
 	var vars []string
-	for _, match := range matches {
-		if len(match) > 1 {
+	for _, part := range parts {
+		for _, match := range directTemplateField.FindAllStringSubmatch(NormalizeTemplateBody(part), -1) {
 			name := match[1]
-			if _, exists := seen[name]; !exists {
-				seen[name] = struct{}{}
+			if !seen[name] {
+				seen[name] = true
 				vars = append(vars, name)
 			}
 		}
