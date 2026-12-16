@@ -40,7 +40,7 @@ func TestMSG91QuickInlineSMSKeepsDefaultBindingAndNeverPersistsTemplate(t *testi
 	}{{"accepted", "Notice", false}, {"rejected", "Notice", true}, {"no subject", "", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			templates := &msg91QuickTemplates{mockTemplateRepoQS: &mockTemplateRepoQS{}}
-			users := &msg91QuickUsers{mockUserRepoQS: &mockUserRepoQS{users: map[string]*user.User{"recipient": {UserID: "recipient", AppID: "a", Phone: "+919876543210"}}}}
+			users := &msg91QuickUsers{mockUserRepoQS: &mockUserRepoQS{users: map[string]*user.User{"recipient": {UserID: "recipient", AppID: "a", EnvironmentID: "development", Phone: "+919876543210"}}}}
 			var captured notification.SendRequest
 			refusal := &notification.AdmissionError{Message: "registered binding unavailable"}
 			notifs := &mockNotifService{sendFn: func(_ context.Context, req notification.SendRequest) (*notification.Notification, error) {
@@ -179,5 +179,19 @@ func TestMSG91QuickNamedSMSKeepsItsRegisteredFRNIdentity(t *testing.T) {
 	require.Equal(t, "registered-frn", captured.TemplateID)
 	require.Empty(t, captured.Title)
 	require.Empty(t, captured.Body)
+	require.Zero(t, templates.creates)
+}
+
+func TestMSG91QuickDevelopmentCannotUseDefaultSubscriber(t *testing.T) {
+	users := &msg91QuickUsers{mockUserRepoQS: &mockUserRepoQS{users: map[string]*user.User{"recipient": {UserID: "recipient", AppID: "a", Phone: "+919876543210"}}}}
+	templates := &msg91QuickTemplates{mockTemplateRepoQS: &mockTemplateRepoQS{}}
+	notifs := &mockNotifService{sendFn: func(context.Context, notification.SendRequest) (*notification.Notification, error) {
+		t.Fatal("cross-environment delivery reached admission")
+		return nil, nil
+	}}
+	svc := NewQuickSendService(notifs, users, templates, NewTemplateService(templates, zap.NewNop()), zap.NewNop())
+	_, err := svc.Send(context.Background(), "a", &dto.QuickSendRequest{To: "recipient", Channel: "sms", EnvironmentID: "development", Body: "Hello Ada"})
+	require.ErrorContains(t, err, "user not found")
+	require.Zero(t, users.creates)
 	require.Zero(t, templates.creates)
 }
