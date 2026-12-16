@@ -850,3 +850,29 @@ Live evidence `output/digest-rules-1209-retest.json`. Full Digest Rules sign-off
 - Inbuilt browser Viewer and Editor received concise permission guidance on all three tabs. Admin had Save Configuration and Source Application but only the guide on Integration. Owner saw all controls at 390/768/1440, each key/deletion button at least 44 by 44 px and in bounds. Cancelled Regenerate and Delete without changes. Show changed to Hide, navigating away and back restored Show. No secret copied or logged. Integration guide opened local Getting started. Live rotation is a separate case.
 - Restored the original empty Cedar team by removing only the newly invited fictional Viewer. No team members after owner reload. The removed member saw Application not found after reload. Closed the second local session's tab. Staging history remained two terminal rows, one completed and one cancelled after 21 minutes.
 - CORS baseline (no credentials, fictional HTTPS origin, local health route). Vite proxy OPTIONS 204 with Vary but no allowed origin, GET 200 with wildcard. BusyBox wget lacked --method. Used Node in the same UI container for direct API OPTIONS 204 and GET 200, both wildcard. These are transport observations only. The separate self-service application policy is pending.
+
+### 17 December 2026 IST — Cedar case ledger
+
+All rows refer to the same retained local project and fictional Cedar Parcel Dispatch application. UI evidence used the inbuilt browser. Widths are CSS pixels. The detailed entries above identify the fixtures, failures and retests. This is a subset of the rollout matrix, not a completion percentage.
+
+| Case | Area and build | Fixture and viewport | Expected | Result and evidence |
+| --- | --- | --- | --- | --- |
+| ENV-01 | Promotion 9c70258d | Owner, desktop | Missing dependency blocks all writes | PASS. Empty Staging, source hashes unchanged |
+| ENV-02 | Promotion 9c70258d | Owner, desktop | Copy both resources | PASS. Five graphs, two links to one new active template |
+| ENV-03 | Promotion 9c70258d | Owner, desktop | Reject repeated triggers | PASS. Source and destination hashes stable |
+| ENV-04 | Selector 8b775eb0 | Owner, 390/768/1440 | Clear invalid target | PASS. Disabled submit, 44 px controls |
+| ENV-05 | Access c42ed780 | Four roles, desktop | Only owner sees management | PASS. Switching retained |
+| ENV-06 | Default 16459326 | Owner and Viewer, desktop | Back to original scope | PASS. Original draft v2 visible |
+| WF-01 | Staging 9c70258d | Iris, desktop | One completed email | PASS. 65299377, ad77c601 and one Mailpit message |
+| WF-02 | Card 45ad52de | Owner, 390/768/1440 | Named earlier step | PASS. Readable summary, routes kept |
+| WF-03 | Reorder 6e5af0fc | Default and Development, service | Stable references and version behavior | PASS. No dashboard reorder control |
+| WF-04 | Cancellation c42ed780 | Viewer then Editor, desktop | Only Editor can cancel | PASS. d643c5ae stayed Cancelled beyond due time |
+| TEAM-01 | Ownership b70bd44e | In-memory repository | Protect owner on lookup errors | PASS. Role tests and duplicate-record fallback |
+| TEAM-02 | Layout afa4eb5e | Owner, 390/768/1440 | Reach all member controls | PASS. 44 px actions, removal cancelled on mobile |
+| TEAM-03 | Revocation ba92ac6a | Temporary Viewer, desktop | Lose application after removal | PASS. Application not found, owner team empty |
+| AUTO-01 | Schedules ce99f1dc | Viewer, desktop | Read history only | PASS. Workflow and environment retained |
+| AUTO-02 | Topics ce99f1dc | Viewer, desktop | Read audience only | PASS. Two existing names without mutations |
+| APP-01 | Access ba92ac6a | Four roles, desktop | Protect Settings, Import, Integration | PASS. Owner confirmations cancelled, guide opened for local test |
+| APP-02 | Origin policy ba92ac6a | Local UI and API | Distinct per-app allow lists | NOT TESTED. Current wildcard and proxy mismatch, implementation pending |
+| ENV-07 | Promotion 9c70258d | Concurrent or failing storage | Reconcile partial writes | NOT TESTED. Requires isolated failure simulation |
+| TEAM-04 | Invitation afa4eb5e | New fictional member | First code accepted | INCONCLUSIVE. Individual box input unreliable, fresh code verified |
