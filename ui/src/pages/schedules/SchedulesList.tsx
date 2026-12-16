@@ -37,6 +37,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Badge } from '../../components/ui/badge';
 import { Timer, Plus, MoreHorizontal, Pencil, Trash2, Loader2, ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { withDashboardScope } from '../../lib/dashboardScope';
 import { timeAgo } from '../../lib/utils';
 import { toast } from 'sonner';
 import { TimezonePicker } from '../../components/TimezonePicker';
@@ -352,7 +353,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                                                     {workflows.find(w => w.trigger_id === s.workflow_trigger_id) && (
                                                         <DropdownMenuItem asChild>
                                                             <Link
-                                                                to={`/workflows/executions?workflow_id=${workflows.find(w => w.trigger_id === s.workflow_trigger_id)!.id}`}
+                                                                to={withDashboardScope(`/workflows/executions?workflow_id=${encodeURIComponent(workflows.find(w => w.trigger_id === s.workflow_trigger_id)!.id)}`, apiKey || null)}
                                                             >
                                                                 <ExternalLink className="h-3.5 w-3.5 mr-2" />
                                                                 View workflow executions

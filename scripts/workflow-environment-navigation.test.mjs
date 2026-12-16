@@ -25,3 +25,10 @@ for(const [query,expected] of [['scope=dashboard%3Aowned-app%3Adevelopment-id',s
  const Component=loadUI('pages/workflows/WorkflowBuilder.tsx',{'./useWorkflowAccess':{useWorkflowAccess:()=>({canWrite:true,loading:false})},react:hooks(effects),'react-router-dom':{useParams:()=>({id:'saved-id'}),useNavigate:()=>()=>{},useSearchParams:()=>[new URLSearchParams(query)]},'../../services/api':{workflowsAPI:{get:async key=>{calls.push(key);return {name:'Review',steps:[]};}}}},{localStorage:storage}).default;
  Component();effects.forEach(fn=>fn());await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(calls,[expected]);
 });
+
+test('a filtered history URL retains its workflow ID alongside a safe dashboard scope', () => {
+ const {withDashboardScope}=loadUI('lib/dashboardScope.ts');
+ const history='/workflows/executions?workflow_id=owned-workflow';
+ assert.equal(withDashboardScope(history,scope),history+'&scope=dashboard%3Aowned-app%3Adevelopment-id');
+ assert.equal(withDashboardScope(history,'frn_private_secret'),history);
+});

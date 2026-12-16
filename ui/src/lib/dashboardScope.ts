@@ -5,5 +5,6 @@ export function readDashboardScope(value: string | null): string | null {
 
 export function withDashboardScope(path: string, reference: string | null): string {
   const scope = readDashboardScope(reference);
-  return scope ? `${path}?scope=${encodeURIComponent(scope)}` : path;
+  const separator = path.includes('?') ? '&' : '?';
+  return scope ? `${path}${separator}scope=${encodeURIComponent(scope)}` : path;
 }

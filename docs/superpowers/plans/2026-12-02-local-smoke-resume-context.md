@@ -733,3 +733,8 @@ Live evidence `output/digest-rules-1209-retest.json`. Full Digest Rules sign-off
 - **Before** created one Cedar annual dispatch review in development, 0 9 1 7 *, using a condition-only path with ready=false. Updated to Inactive, confirmed Never under Last Run. The default list also showed the schedule. A synthetic cross-environment read succeeded incorrectly.
 - Scoped CRUD and list queries to the authenticated environment, retaining legacy default records and the worker's all-environment due scan. Schedule and digest tests and service activation are recorded above. **Browser PASS** the retained inactive schedule stayed visible in development and absent from default after reload. This was a configuration test, no timer was allowed to fire.
 - **Separate failure** View workflow executions opened without dashboard scope, reported zero results. The same workflow in development history correctly returned seven executions.
+
+### Schedule execution link
+
+- The previous menu omitted environment context. The URL helper also appended a second question mark to an already filtered path. The route now preserves workflow_id and appends only a validated dashboard scope. Raw API credentials remain excluded.
+- 18/18 focused UI cases and TypeScript/Vite passed with the existing chunk warning. Verified deployed source bytes in the original local UI container. In the inbuilt browser the same schedule menu opened Cedar Route Decision with seven results, still seven after reload. Back to Workflows retained development. Logs in output/schedule-link-red.log, output/schedule-link-green.log and output/schedule-link-build.log.
