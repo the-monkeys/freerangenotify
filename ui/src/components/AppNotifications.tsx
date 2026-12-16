@@ -13,6 +13,7 @@ import {
     Dialog,
     DialogContent,
     DialogDescription,
+    DialogFooter,
     DialogHeader,
     DialogTitle,
 } from './ui/dialog';
@@ -613,6 +614,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
     const [quickTo, setQuickTo] = useState('');
     const [quickToManual, setQuickToManual] = useState(false);
     const [quickTemplateId, setQuickTemplateId] = useState('');
+    const quickVariableId = React.useId();
+    const [quickBlankReview, setQuickBlankReview] = useState<string[]>([]);
     const [quickData, setQuickData] = useState<Record<string, string>>({});
     const [quickSending, setQuickSending] = useState(false);
     const quickSendInFlight = useRef(false);
@@ -1046,7 +1049,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
         return false;
     }, [user, ownerPhoneVerified, ownerUserId]);
 
-    const handleQuickSend = async () => {
+    const handleQuickSend = async (allowBlanks = false) => {
         if (quickSendInFlight.current) return;
         const isFreeform = isFreeformWhatsApp;
         const isMetaCheck = !isFreeform && isMetaSelection(quickTemplateId);
@@ -1086,6 +1089,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
         }
         if (scheduledAt && new Date(scheduledAt) <= new Date()) {
             toast.error('Scheduled time must be in the future.');
+            return;
+        }
+
+        // Legacy templates may intentionally leave fields for defaults or conditional sections.
+        const blanks = selectedTemplate?.variables?.filter(key =>
+            !Object.prototype.hasOwnProperty.call(quickData, key) || !String(quickData[key] ?? '').trim());
+        if (blanks?.length && !allowBlanks) {
+            setQuickBlankReview(blanks);
             return;
         }
 
@@ -1669,7 +1680,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                 {quickVariables.length > 0 && (
                                     <div className={`${SEND_FORM_SECTION_CLASS} p-4 space-y-3`}>
                                         <div className="flex items-center justify-between">
-                                            <span className="text-sm font-medium flex items-center gap-2">
+                                            <span className="text-sm font-medium flex flex-wrap items-center gap-2">
                                                 Template Variables
                                                 <Badge variant="secondary" className="text-xs">{quickVariables.length}</Badge>
                                                 {quickSelectedTemplate?.metadata?.sample_data && (
@@ -1677,44 +1688,37 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 )}
                                             </span>
                                         </div>
-                                        {quickVariables.length <= 2 ? (
-                                            <>
-                                                <p className="text-xs text-muted-foreground">
-                                                    Fill variables directly here, or use <strong>Preview</strong> to edit in the preview panel.
-                                                </p>
-                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                                    {quickVariables.map((v) => {
-                                                        const sampleVal = quickSelectedTemplate?.metadata?.sample_data?.[v];
-                                                        const isDateVar = v.toLowerCase() === 'date';
-                                                        const currentVal = quickData[v] || '';
-                                                        return (
-                                                            <div key={v} className="space-y-1">
-                                                                <Label className="text-xs text-muted-foreground">{v}</Label>
-                                                                {isDateVar ? (
-                                                                    <Input
-                                                                        type="date"
-                                                                        value={toISODateOnly(currentVal)}
-                                                                        onChange={(e) => setQuickData((d) => ({ ...d, [v]: formatDateForTemplate(e.target.value) }))}
-                                                                        className={currentVal ? '' : 'text-muted-foreground'}
-                                                                    />
-                                                                ) : (
-                                                                    <Input
-                                                                        value={currentVal}
-                                                                        onChange={(e) => setQuickData((d) => ({ ...d, [v]: e.target.value }))}
-                                                                        placeholder={sampleVal ? String(sampleVal) : v}
-                                                                        className={currentVal ? '' : 'text-muted-foreground'}
-                                                                    />
-                                                                )}
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                            </>
-                                        ) : (
-                                            <p className="text-xs text-muted-foreground">
-                                                Fill variable values through the preview panel.
-                                            </p>
-                                        )}
+                                        <p className="text-xs text-muted-foreground">
+                                            Fill variables directly here, or use <strong>Preview</strong> to edit in the preview panel.
+                                        </p>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                            {quickVariables.map((v, index) => {
+                                                const fieldId = `${quickVariableId}-${index}`;
+                                                const sampleVal = quickSelectedTemplate?.metadata?.sample_data?.[v];
+                                                const isDateVar = v.toLowerCase() === 'date';
+                                                const currentVal = quickData[v] || '';
+                                                return (
+                                                    <div key={v} className="min-w-0 space-y-1">
+                                                        <Label htmlFor={fieldId} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{v}</Label>
+                                                        {isDateVar ? (
+                                                            <Input id={fieldId}
+                                                                type="date"
+                                                                value={toISODateOnly(currentVal)}
+                                                                onChange={(e) => setQuickData((d) => ({ ...d, [v]: formatDateForTemplate(e.target.value) }))}
+                                                                className={currentVal ? 'min-h-11' : 'min-h-11 text-muted-foreground'}
+                                                            />
+                                                        ) : (
+                                                            <Input id={fieldId}
+                                                                value={currentVal}
+                                                                onChange={(e) => setQuickData((d) => ({ ...d, [v]: e.target.value }))}
+                                                                placeholder={sampleVal ? String(sampleVal) : v}
+                                                                className={currentVal ? 'min-h-11' : 'min-h-11 text-muted-foreground'}
+                                                            />
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
                                 )}
 
@@ -1722,7 +1726,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                 {quickSelectedMetaTemplate && (
                                     <div className={`${SEND_FORM_SECTION_CLASS} p-4 space-y-3`}>
                                         <div className="flex items-center justify-between">
-                                            <span className="text-sm font-medium flex items-center gap-2">
+                                            <span className="text-sm font-medium flex flex-wrap items-center gap-2">
                                                 Template Variables
                                                 {quickMetaVariableKeys.length > 0 && (
                                                     <Badge variant="secondary" className="text-xs">{quickMetaVariableKeys.length}</Badge>
@@ -2017,9 +2021,32 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                     : (activePreviews[quickTemplateId]?.loading ? 'Rendering...' : 'Preview')}
                                         </Button>
                                     )}
-                                    <Button className="min-h-11" aria-busy={quickSending} onClick={handleQuickSend} disabled={quickSending || (!isQuickWebhookLike && !quickTo) || !quickTemplateId}>
+                                    <Button className="min-h-11" aria-busy={quickSending} onClick={() => handleQuickSend()} disabled={quickSending || (!isQuickWebhookLike && !quickTo) || !quickTemplateId}>
                                         {quickSending ? 'Sending...' : quickScheduleEnabled ? 'Schedule Notification' : 'Send Notification'}
                                     </Button>
+                                    <Dialog open={quickBlankReview.length > 0} onOpenChange={open => {
+                                        if (!open) setQuickBlankReview([]);
+                                    }}>
+                                        <DialogContent className="max-w-md">
+                                            <DialogHeader>
+                                                <DialogTitle>Review empty template fields</DialogTitle>
+                                                <DialogDescription className="max-h-48 overflow-y-auto [overflow-wrap:anywhere]">
+                                                    No value was entered for {quickBlankReview.join(', ')}. Check the preview or continue if these fields are optional.
+                                                </DialogDescription>
+                                            </DialogHeader>
+                                            <DialogFooter>
+                                                <Button className="min-h-11" variant="outline" onClick={() => setQuickBlankReview([])}>
+                                                    Back to editing
+                                                </Button>
+                                                <Button className="min-h-11" disabled={quickSending} onClick={() => {
+                                                    setQuickBlankReview([]);
+                                                    void handleQuickSend(true);
+                                                }}>
+                                                    {quickScheduleEnabled ? 'Schedule anyway' : 'Send anyway'}
+                                                </Button>
+                                            </DialogFooter>
+                                        </DialogContent>
+                                    </Dialog>
                                 </div>
                                 <CostEstimate
                                     rates={ratesError ? null : billingRates} usage={billingUsage} billingEnabled={billingEnabled} loading={ratesLoading || billingLoading}

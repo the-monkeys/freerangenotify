@@ -3,14 +3,14 @@ import test from 'node:test';
 import {loadUI,loadUIHandler} from './ui-render-helper.mjs';
 
 const storedRecord={notification_id:'stored-notification',user_id:'owned-recipient',channel:'sse',status:'queued',created_at:'2026-12-02T00:00:00Z',content:{title:'Stored title',body:'Stored body'}};
-function exercise(send=async()=>({notification_id:'stored-notification',status:'queued',user_id:'owned-recipient',channel:'sse'}),read=async()=>storedRecord,{linked=false}={}) {
+function exercise(send=async()=>({notification_id:'stored-notification',status:'queued',user_id:'owned-recipient',channel:'sse'}),read=async()=>storedRecord,{linked=false,variables,data={name:'Local'}}={}) {
  const state={requests:[],errors:[],success:[],invented:[],expired:[],refreshes:0,resets:0,busy:[],flight:{current:false},timers:new Map(),cacheWrites:[],scope:{active:true,stop:null},revision:0};
  state.cacheData={notifications:[{notification_id:'older',status:'read'}],total:1};
- const template={id:'owned-sse-template',name:'local-sse-template',channel:'sse'};
+ const template={variables,id:'owned-sse-template',name:'local-sse-template',channel:'sse'};
  const setters=Object.fromEntries(['To','TemplateId','Data','Priority','ScheduledAt','ScheduleEnabled','DigestRuleId','WebhookTarget','FreeformBody','FreeformTitle','MetaPreviewOpen','Media','RichContent'].map(name=>['setQuick'+name,()=>state.resets++]));
  const globals={...setters,quickSendInFlight:state.flight,apiKey:'owned-app',isFreeformWhatsApp:false,isMetaSelection:()=>false,
   quickTemplateId:template.id,templates:[template],quickSelectedTemplate:template,quickSelectedTemplateIsLinked:linked,quickTo:'owned-recipient',WEBHOOK_LIKE_CHANNELS:[],
-  quickWebhookTarget:'',quickScheduleEnabled:false,quickScheduledAt:'',quickDigestRuleId:linked?'digest-1':'',quickPriority:'normal',quickData:{name:'Local'},quickMedia:null,
+  quickWebhookTarget:'',quickScheduleEnabled:false,quickScheduledAt:'',quickDigestRuleId:linked?'digest-1':'',quickPriority:'normal',quickData:data,setQuickBlankReview:keys=>{state.review=[...keys];},quickMedia:null,
   checkVerificationAndBlock:()=>false,digestRules:[{id:'digest-1',digest_key:'operations'}],quickRichContent:{},quickRichContentEpoch:{current:0},
   isRichContentEmpty:()=>true,emptyRichContent:()=>({}),setQuickSending:value=>state.busy.push(value),
   quickSendAPI:{send:async(key,payload)=>{state.requests.push({key,payload:JSON.parse(JSON.stringify(payload))});return send();}},
@@ -25,7 +25,7 @@ function exercise(send=async()=>({notification_id:'stored-notification',status:'
  };
  Object.assign(globals,loadUI('lib/history-revalidation.ts',{},globals));
  state.confirmRead=()=>globals.mutateApiQueryCache(globals.notificationsCacheKey,()=>({notifications:[{...storedRecord,status:'read'}],total:1}));
- state.run=()=>loadUIHandler('components/AppNotifications.tsx','handleQuickSend',globals)();return state;
+ state.run=(confirmed=false)=>loadUIHandler('components/AppNotifications.tsx','handleQuickSend',globals)(confirmed);return state;
 }
 
 test('Quick Send refreshes authoritative history without fabricating notification IDs',async()=>{
@@ -120,4 +120,25 @@ test('an unexpected detail ID cannot enter history or turn an accepted write int
 test('a legacy response without an ID never creates an invented row or queries an unknown ID',async()=>{
  const s=exercise(async()=>({status:'queued'}));await s.run();
  assert.equal(s.refreshes,0);assert.deepEqual(s.invented,[]);assert.equal(s.errors.length,0);assert.match(s.success[0],/accepted/i);
+});
+
+test('Quick Send requests review for missing and whitespace variables before any write', async()=>{
+ const s=exercise(undefined,undefined,{variables:['name','day','time'],data:{name:'Iris',day:' '}});
+ await s.run();
+ assert.deepEqual(s.requests,[]);
+ assert.deepEqual(s.review,['day','time']);
+ assert.equal(s.resets,0);
+ assert.equal(s.flight.current,false);
+ await s.run(true);
+ assert.equal(s.requests.length,1);
+ assert.deepEqual(s.requests[0].payload.data,{name:'Iris',day:' '});
+});
+
+test('Quick Send keeps zero and false values and complete linked templates send once', async()=>{
+ const data={count:'0',enabled:'false',name:'Iris'};
+ const s=exercise(undefined,undefined,{linked:true,variables:Object.keys(data),data});
+ await s.run();
+ assert.equal(s.review,undefined);
+ assert.equal(s.requests.length,1);
+ assert.deepEqual(s.requests[0].payload.data,data);
 });
