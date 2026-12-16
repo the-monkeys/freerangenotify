@@ -222,8 +222,12 @@ func (h *ImportHandler) Unlink(c *fiber.Ctx) error {
 	if err := h.verifyAdminAccess(c, appID, userID); err != nil {
 		return err
 	}
-	if err := h.linkRepo.Delete(c.Context(), linkID); err != nil {
+	removed, err := h.linkRepo.DeleteForTarget(c.Context(), appID, linkID)
+	if err != nil {
 		return errors.Internal("failed to remove link", err)
+	}
+	if !removed {
+		return errors.NotFound("resource link", linkID)
 	}
 	return c.JSON(fiber.Map{"success": true, "message": "link removed"})
 }

@@ -77,3 +77,43 @@ func TestResourceUnlinkUsesSearchRefresh(t *testing.T) {
 		}}},
 	}, query, "unlink must stay scoped to the requested target and resource")
 }
+
+func TestResourceUnlinkSingleTarget(t *testing.T) {
+	for _, tc := range []struct {
+		body            string
+		removed, failed bool
+	}{
+		{`{"deleted":1}`, true, false},
+		{`{"deleted":0}`, false, false},
+		{`{"deleted":0,"timed_out":true}`, false, true},
+		{`{"deleted":0,"version_conflicts":1}`, false, true},
+		{`{"deleted":0,"failures":[{}]}`, false, true},
+		{`{}`, false, true},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			var query map[string]interface{}
+			var path, refresh string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				path = r.URL.Path
+				refresh = r.URL.Query().Get("refresh")
+				_ = json.NewDecoder(r.Body).Decode(&query)
+				w.Header().Set("X-Elastic-Product", "Elasticsearch")
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			client, err := elasticsearch.NewClient(elasticsearch.Config{Addresses: []string{server.URL}, DisableRetry: true})
+			require.NoError(t, err)
+			repo := repository.NewResourceLinkRepository(client, zap.NewNop())
+			removed, err := repo.DeleteForTarget(context.Background(), "willow", "one-link")
+			require.Equal(t, tc.failed, err != nil)
+			require.Equal(t, tc.removed, removed)
+			require.Equal(t, "/app_resource_links/_delete_by_query", path)
+			require.Equal(t, "true", refresh)
+			require.Equal(t, map[string]interface{}{"query": map[string]interface{}{"bool": map[string]interface{}{"filter": []interface{}{
+				map[string]interface{}{"term": map[string]interface{}{"target_app_id": "willow"}},
+				map[string]interface{}{"ids": map[string]interface{}{"values": []interface{}{"one-link"}}},
+			}}}}, query)
+		})
+	}
+}

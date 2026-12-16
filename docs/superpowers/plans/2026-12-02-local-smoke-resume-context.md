@@ -949,8 +949,8 @@ All rows refer to the same retained local project and fictional Cedar Parcel Dis
 ### 17 December 2026 IST - Release regression checkpoint
 
 - Ran all 78 local scripts/*.test.mjs files serially. First run had 487 passes and 29 failures in the old Digest fixtures. After 5f017e98, the clean run passed all 518 tests, 0 failed, 0 cancelled, 0 skipped, 347.445 seconds. Local logs output/dec17-all-ui.log and output/dec17-ui-clean.log. This measures automated script coverage only.
-- WF-04. Cedar Counter Collection retained its original step ID and completed its 4 second delay once, then remained inactive at v4. Cedar's 42 prior records matched b759d4f0069f. The legacy limitation for executions without a definition hash and the need to drain untagged digests before upgrade still apply.
-- WF-05. Willow Reading Check stayed inactive after the inbuilt browser test. One trigger by topic completed for each of 16 different readers with no notification. Membership hash de0ac71406 preserved. Source and target verified again before A12.
+- WF-05. Cedar Counter Collection retained its original step ID and completed its 4 second delay once, then remained inactive at v4. Cedar's 42 prior records matched b759d4f0069f. The legacy limitation for executions without a definition hash and the need to drain untagged digests before upgrade still apply.
+- WF-06. Willow Reading Check stayed inactive after the inbuilt browser test. One trigger by topic completed for each of 16 different readers with no notification. Membership hash de0ac71406 preserved. Source and target verified again before A12.
 - ENV-07 update to the earlier ledger. The single API process rejects overlapping promotions, reports partial failure and does not retry unconfirmed writes. Separate process contention remains unverified.
 - Remaining release gates include the separate application CORS requirement, live provider credentials and held device/provider work. No release percentage follows from the automated test count. Production growth, usage and revenue remain unverified. Synthetic data is excluded.
 
@@ -965,3 +965,9 @@ All rows refer to the same retained local project and fictional Cedar Parcel Dis
 
 - The new regression failed against the 32 px picker before the fix. All three Import tests and TypeScript/Vite passed after the targeted change. Vite retained the existing bundle-size warning. Copied the verified component to the existing UI after a source comparison and reloaded in the inbuilt browser.
 - At CSS widths 390, 768 and 1440 the source picker, Remove All, Show individual links and individual remove control each measured 44 px high with no page overflow. Enter expanded the list. Opening and cancelling Remove All kept the one temporary link. Retry source applications has automated coverage only.
+
+### 17 December 2026 IST - A12-03 single link removal
+
+- Confirmed in the isolated handler that an owner authorized for the selected app could remove another target's fixture link. Previously the handler deleted by link ID alone. The new filtered deletion requires the target app and exact document ID together. Missing and unrelated references return 404. Timeouts, conflicts and incomplete responses return errors. Existing IDs, routes and success response retained.
+- Six top-level Go checks passed, including owner/admin removal, Viewer denial, wrong-target and missing-link cases in memory, six mock Elasticsearch responses, refresh policy and linked template regressions. No foreign link was touched on the retained cluster.
+- API 1f2796be965f verified in the existing service, other five identities unchanged. Inbuilt browser saw one Willow link, removed that fixture once, showed Link removed, retained the empty list after reload and displayed No templates found. Storage checks confirmed zero target links or copies, unchanged Cedar records, 16 Willow readers, 16 completed runs, zero notices. Saved a separate digest of original executions and step definitions, 5809ca3a01. The earlier duplicate WF-04 label is corrected. Cancellation remains WF-04, Counter WF-05 and topic fanout WF-06.

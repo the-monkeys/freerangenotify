@@ -228,6 +228,10 @@ func (r *BaseRepository) Delete(ctx context.Context, id string) error {
 
 // DeleteByQuery deletes multiple documents matching a query
 func (r *BaseRepository) DeleteByQuery(ctx context.Context, query map[string]interface{}) error {
+	return r.deleteByQuery(ctx, query, nil)
+}
+
+func (r *BaseRepository) deleteByQuery(ctx context.Context, query map[string]interface{}, deleted *int) error {
 	data, err := json.Marshal(query)
 	if err != nil {
 		return fmt.Errorf("failed to marshal query: %w", err)
@@ -250,6 +254,22 @@ func (r *BaseRepository) DeleteByQuery(ctx context.Context, query map[string]int
 
 	if res.IsError() {
 		return fmt.Errorf("elasticsearch error: %s", res.String())
+	}
+
+	if deleted != nil {
+		var result struct {
+			Deleted   *int              `json:"deleted"`
+			TimedOut  bool              `json:"timed_out"`
+			Conflicts int               `json:"version_conflicts"`
+			Failures  []json.RawMessage `json:"failures"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
+			return fmt.Errorf("decode deletion result: %w", err)
+		}
+		if result.Deleted == nil || result.TimedOut || result.Conflicts != 0 || len(result.Failures) > 0 {
+			return fmt.Errorf("incomplete deletion result")
+		}
+		*deleted = *result.Deleted
 	}
 
 	r.logger.Debug("Delete by query completed",

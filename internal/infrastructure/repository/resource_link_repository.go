@@ -28,6 +28,28 @@ func (r *ResourceLinkRepository) Delete(ctx context.Context, linkID string) erro
 	return r.BaseRepository.Delete(ctx, linkID)
 }
 
+// DeleteForTarget binds authorization and deletion in the same query.
+func (r *ResourceLinkRepository) DeleteForTarget(ctx context.Context, targetAppID, linkID string) (bool, error) {
+	if targetAppID == "" || linkID == "" {
+		return false, nil
+	}
+	query := map[string]interface{}{
+		"query": map[string]interface{}{
+			"bool": map[string]interface{}{
+				"filter": []map[string]interface{}{
+					{"term": map[string]interface{}{"target_app_id": targetAppID}},
+					{"ids": map[string]interface{}{"values": []string{linkID}}},
+				},
+			},
+		},
+	}
+	var deleted int
+	if err := r.deleteByQuery(ctx, query, &deleted); err != nil {
+		return false, err
+	}
+	return deleted == 1, nil
+}
+
 func (r *ResourceLinkRepository) DeleteByTargetAndResource(ctx context.Context, targetAppID string, rt resourcelink.ResourceType, resourceID string) error {
 	query := map[string]interface{}{
 		"query": map[string]interface{}{

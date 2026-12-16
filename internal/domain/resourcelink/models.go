@@ -51,6 +51,8 @@ type ImportResult struct {
 type Repository interface {
 	Create(ctx context.Context, link *Link) error
 	Delete(ctx context.Context, linkID string) error
+	// DeleteForTarget removes a single link only if it belongs to this target.
+	DeleteForTarget(ctx context.Context, targetAppID, linkID string) (bool, error)
 	DeleteByTargetAndResource(ctx context.Context, targetAppID string, resourceType ResourceType, resourceID string) error
 	DeleteAllByTarget(ctx context.Context, targetAppID string) error
 
