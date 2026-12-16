@@ -1,3 +1,4 @@
+import { duplicateWorkflowSteps } from '../../lib/workflow-branches';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { readDashboardScope, withDashboardScope } from '../../lib/dashboardScope';
@@ -167,7 +168,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                 name: `${w.name} (copy)`,
                 description: w.description,
                 trigger_id: `${w.trigger_id}_copy`,
-                steps: w.steps.map(({ id, ...rest }) => rest),
+                steps: duplicateWorkflowSteps(w.steps),
             });
             toast.success('Workflow duplicated');
             refetch();

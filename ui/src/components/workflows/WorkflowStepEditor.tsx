@@ -1,3 +1,4 @@
+import type { BranchTargets } from '../../lib/workflow-branches';
 import React, { useState, useEffect, useId } from 'react';
 import type { WorkflowStep, WorkflowStepType, StepConfig, StepCondition, Template } from '../../types';
 import { templatesAPI } from '../../services/api';
@@ -40,12 +41,14 @@ const OPERATORS: { value: string; label: string }[] = [
 interface WorkflowStepEditorProps {
     step: Partial<WorkflowStep> | null;
     apiKey: string;
-    onSave: (step: Omit<WorkflowStep, 'id'>) => void;
+    following?: { id?: string; name: string; order: number }[];
+    onSave: (step: Omit<WorkflowStep, 'id'>, changes?: BranchTargets) => void;
     onCancel: () => void;
 }
 
 const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
     step,
+    following = [],
     apiKey,
     onSave,
     onCancel,
@@ -56,12 +59,15 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
     const [config, setConfig] = useState<StepConfig>(step?.config || {});
     const [skipIf, setSkipIf] = useState<StepCondition | undefined>(step?.skip_if);
 
+    const [routes, setRoutes] = useState<BranchTargets>({});
+
     // Reset config when type changes (but not on initial mount)
     const [initialized, setInitialized] = useState(false);
     useEffect(() => {
         if (initialized) {
             setConfig({});
             setSkipIf(undefined);
+            setRoutes({});
         }
         setInitialized(true);
     }, [type]);
@@ -91,7 +97,7 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
             order: step?.order ?? 0,
             config,
             skip_if: skipIf,
-        });
+        }, type === 'condition' ? routes : undefined);
     };
 
     return (
@@ -318,6 +324,37 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
                             The value to compare against. Not required for &apos;exists&apos; or &apos;not_read&apos; operators.
                         </p>
                     </div>
+                    {(['on_success', 'on_failure'] as const).map(key => {
+                        const saved = step?.[key];
+                        const current = saved ? following.find(item => item.id === saved)?.order : 0;
+                        const value = routes[key] ?? current;
+                        const target = following.find(item => item.order === value);
+                        const label = target ? `Step ${target.order} · ${target.name}`
+                            : value === undefined ? 'Keep existing route' : 'End workflow';
+                        return (
+                            <div className="space-y-2" key={key}>
+                                <Label htmlFor={`${formId}-${key}`}>{key === 'on_success' ? 'If true' : 'If false'}</Label>
+                                <Select value={value === undefined ? 'retained' : String(value)}
+                                    onValueChange={v => setRoutes(prev => ({ ...prev, [key]: v === 'retained' ? undefined : Number(v) }))}>
+                                    <SelectTrigger id={`${formId}-${key}`} className="w-full min-h-11 min-w-0">
+                                        <SelectValue className="truncate">{label}</SelectValue>
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {current === undefined && <SelectItem value="retained">Keep existing route</SelectItem>}
+                                        <SelectItem className="min-h-11" value="0">End workflow</SelectItem>
+                                        {following.map(item => (
+                                            <SelectItem className="min-h-11" key={item.order} value={String(item.order)}>
+                                                Step {item.order} · {item.name}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        );
+                    })}
+                    {!following.length && <p className="text-sm text-muted-foreground">
+                        Add the next steps, then edit this condition to choose where each outcome goes.
+                    </p>}
                 </div>
             )}
 

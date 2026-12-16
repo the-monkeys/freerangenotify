@@ -49,7 +49,7 @@ const WorkflowStepCard: React.FC<WorkflowStepCardProps> = ({
                 <div className="flex items-center gap-3 min-w-0">
                     <span className="text-muted-foreground">{meta.icon}</span>
                     <div className="min-w-0">
-                        <p className="text-sm font-medium text-foreground">
+                        <p className="text-sm font-medium text-foreground break-words">
                             Step {index + 1}: {step.name || meta.label}
                         </p>
                         <p className="text-xs text-muted-foreground truncate">
@@ -57,11 +57,11 @@ const WorkflowStepCard: React.FC<WorkflowStepCardProps> = ({
                         </p>
                     </div>
                 </div>
-                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <Button variant="ghost" size="sm" onClick={onEdit} className="h-7 w-7 p-0">
+                <div className="flex shrink-0 items-center gap-1">
+                    <Button variant="ghost" size="sm" type="button" aria-label={`Edit step ${index + 1}`} onClick={onEdit} className="h-11 w-11 p-0">
                         <Pencil className="h-3.5 w-3.5" />
                     </Button>
-                    <Button variant="ghost" size="sm" onClick={onRemove} className="h-7 w-7 p-0">
+                    <Button variant="ghost" size="sm" type="button" aria-label={`Remove step ${index + 1}`} onClick={onRemove} className="h-11 w-11 p-0">
                         <X className="h-3.5 w-3.5" />
                     </Button>
                 </div>

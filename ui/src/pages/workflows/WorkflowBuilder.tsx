@@ -1,3 +1,4 @@
+import { applyBranchTargets, referencesStep, type BranchTargets } from '../../lib/workflow-branches';
 import { useWorkflowAccess } from './useWorkflowAccess';
 import React, { useState, useEffect, useId } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
@@ -101,15 +102,19 @@ const WorkflowBuilder: React.FC = () => {
         setShowStepEditor(false);
     };
 
-    const updateStep = (index: number, step: BuilderStep) => {
-        setSteps(prev =>
-            prev.map((s, i) => (i === index ? { ...s, ...step, order: i + 1 } : s))
-        );
+    const updateStep = (index: number, step: BuilderStep, changes?: BranchTargets) => {
+        const updated = steps.map((s, i) => i === index ? { ...s, ...step, order: i + 1 } : s);
+        setSteps(changes ? applyBranchTargets(updated, index, changes) : updated);
         setEditingStepIndex(null);
         setShowStepEditor(false);
     };
 
     const removeStep = (index: number) => {
+        const id = steps[index].id;
+        if (id && steps.some((step, i) => i !== index && referencesStep(step, id))) {
+            toast.error('Another step uses this step. Change that reference before removing it.');
+            return;
+        }
         setSteps(prev =>
             prev.filter((_, i) => i !== index).map((s, i) => ({ ...s, order: i + 1 }))
         );
@@ -510,9 +515,10 @@ const WorkflowBuilder: React.FC = () => {
                         key={editingStepIndex !== null ? `edit-${editingStepIndex}` : 'new'}
                         step={editingStepIndex !== null ? steps[editingStepIndex] : null}
                         apiKey={apiKey!}
-                        onSave={(step) => {
+                        following={editingStepIndex === null ? [] : steps.slice(editingStepIndex + 1)}
+                        onSave={(step, changes) => {
                             if (editingStepIndex !== null) {
-                                updateStep(editingStepIndex, step);
+                                updateStep(editingStepIndex, step, changes);
                             } else {
                                 addStep(step);
                             }
