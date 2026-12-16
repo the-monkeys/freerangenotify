@@ -1038,7 +1038,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
 
                 {/* Team Tab */}
                 {activeTab === 'team' && app && (
-                    <AppTeam appId={app.app_id} />
+                    <AppTeam appId={app.app_id} canManage={canManageApp} />
                 )}
 
                 {/* Providers Tab */}

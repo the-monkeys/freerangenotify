@@ -19,6 +19,7 @@ import { Loader2, Shield, UserPlus, Trash2 } from 'lucide-react';
 
 interface AppTeamProps {
     appId: string;
+    canManage: boolean;
 }
 
 const ROLE_COLORS: Record<TeamRole, string> = {
@@ -30,7 +31,21 @@ const ROLE_COLORS: Record<TeamRole, string> = {
 
 const ROLE_OPTIONS: TeamRole[] = ['owner', 'admin', 'editor', 'viewer'];
 
-const AppTeam: React.FC<AppTeamProps> = ({ appId }) => {
+const AppTeam: React.FC<AppTeamProps> = ({ appId, canManage }) => {
+    if (canManage) return <TeamManagement appId={appId} />;
+    return (
+        <Card>
+            <CardHeader><CardTitle>Team Members</CardTitle></CardHeader>
+            <CardContent>
+                <p className="text-sm text-muted-foreground">
+                    Ask the application owner or admin to view the member list, invite someone or change a role.
+                </p>
+            </CardContent>
+        </Card>
+    );
+};
+
+const TeamManagement = ({ appId }: { appId: string }) => {
     const inviteFormId = useId();
     const [inviteOpen, setInviteOpen] = useState(false);
     const [inviteEmail, setInviteEmail] = useState('');
@@ -88,12 +103,12 @@ const AppTeam: React.FC<AppTeamProps> = ({ appId }) => {
     return (
         <Card>
             <CardHeader>
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap gap-2 justify-between items-center">
                     <CardTitle className="flex items-center gap-2">
                         <Shield className="h-5 w-5" />
                         Team Members
                     </CardTitle>
-                    <Button size="sm" onClick={() => setInviteOpen(true)}>
+                    <Button size="sm" className="min-h-11" onClick={() => setInviteOpen(true)}>
                         <UserPlus className="h-4 w-4 mr-2" />
                         Invite
                     </Button>
@@ -114,8 +129,8 @@ const AppTeam: React.FC<AppTeamProps> = ({ appId }) => {
                         action={{ label: 'Invite Member', onClick: () => setInviteOpen(true) }}
                     />
                 ) : (
-                    <Table>
-                        <TableHeader>
+                    <Table className="max-lg:block">
+                        <TableHeader className="max-lg:sr-only">
                             <TableRow>
                                 <TableHead>Email</TableHead>
                                 <TableHead>Role</TableHead>
@@ -123,10 +138,10 @@ const AppTeam: React.FC<AppTeamProps> = ({ appId }) => {
                                 <TableHead className="w-[80px]">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
-                        <TableBody>
+                        <TableBody className="max-lg:block">
                             {members.map(m => (
-                                <TableRow key={m.membership_id}>
-                                    <TableCell className="font-medium">{m.user_email}</TableCell>
+                                <TableRow key={m.membership_id} className="max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:items-center max-lg:py-2">
+                                    <TableCell className="font-medium whitespace-normal [overflow-wrap:anywhere] max-lg:col-span-2">{m.user_email}</TableCell>
                                     <TableCell>
                                         {m.role === 'owner' ? (
                                             <Badge variant="outline" className={ROLE_COLORS[m.role]}>
@@ -137,7 +152,7 @@ const AppTeam: React.FC<AppTeamProps> = ({ appId }) => {
                                                 value={m.role}
                                                 onValueChange={(v) => handleRoleChange(m, v as TeamRole)}
                                             >
-                                                <SelectTrigger className="h-8 w-[120px]" aria-label="Change role">
+                                                <SelectTrigger className="min-h-11 w-[120px]" aria-label={`Change role for ${m.user_email}`}>
                                                     <SelectValue />
                                                 </SelectTrigger>
                                                 <SelectContent>
@@ -148,7 +163,8 @@ const AppTeam: React.FC<AppTeamProps> = ({ appId }) => {
                                             </Select>
                                         )}
                                     </TableCell>
-                                    <TableCell className="text-sm text-muted-foreground">
+                                    <TableCell className="text-sm text-muted-foreground max-lg:col-span-2 max-lg:row-start-2 max-lg:py-0">
+                                        <span className="lg:hidden">Joined </span>
                                         {m.created_at ? new Date(m.created_at).toLocaleDateString() : '—'}
                                     </TableCell>
                                     <TableCell>
@@ -156,9 +172,9 @@ const AppTeam: React.FC<AppTeamProps> = ({ appId }) => {
                                             <Button
                                                 variant="ghost"
                                                 size="sm"
-                                                className="text-destructive hover:text-destructive"
+                                                className="min-h-11 min-w-11 text-destructive hover:text-destructive"
                                                 onClick={() => setRemoveConfirm(m)}
-                                                aria-label="Remove team member"
+                                                aria-label={`Remove ${m.user_email} from team`}
                                             >
                                                 <Trash2 className="h-4 w-4" />
                                             </Button>
@@ -192,7 +208,7 @@ const AppTeam: React.FC<AppTeamProps> = ({ appId }) => {
                     <div className="space-y-1.5">
                         <Label htmlFor={`${inviteFormId}-email`} className="text-xs">Email Address</Label>
                         <Input
-                            id={`${inviteFormId}-email`}
+                            id={`${inviteFormId}-email`} className="min-h-11"
                             type="email"
                             value={inviteEmail}
                             onChange={e => setInviteEmail(e.target.value)}
@@ -203,7 +219,7 @@ const AppTeam: React.FC<AppTeamProps> = ({ appId }) => {
                     <div className="space-y-1.5">
                         <Label htmlFor={`${inviteFormId}-role`} className="text-xs">Role</Label>
                         <Select value={inviteRole} onValueChange={v => setInviteRole(v as Exclude<TeamRole, 'owner'>)}>
-                            <SelectTrigger id={`${inviteFormId}-role`}>
+                            <SelectTrigger className="w-full min-h-11" id={`${inviteFormId}-role`}>
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -213,7 +229,7 @@ const AppTeam: React.FC<AppTeamProps> = ({ appId }) => {
                             </SelectContent>
                         </Select>
                     </div>
-                    <Button type="submit" className="w-full" disabled={inviting}>
+                    <Button type="submit" className="w-full min-h-11" disabled={inviting}>
                         {inviting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                         Send Invitation
                     </Button>
