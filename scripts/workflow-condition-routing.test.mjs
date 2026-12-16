@@ -61,3 +61,17 @@ test('unread conditions bind only earlier sends and preserve stored or unresolve
   assert.equal(applyBranchTargets(steps,2,{})[2].config.condition.field,'notice');
   for (const readFrom of [2,3,4,7]) assert.throws(()=>applyBranchTargets(steps,2,{readFrom}),/earlier/);
 });
+
+test('the card describes an unread check by earlier send and preserves legacy fields', () => {
+  const Card = loadUI('components/workflows/WorkflowStepCard.tsx').default;
+  const render = (step, previous) => renderToStaticMarkup(React.createElement(Card, {
+    step, index: previous.length, previous, onEdit() {}, onRemove() {},
+  }));
+  const html = render(receipt, [notice, delay]);
+  assert.match(html, /If the notification from step 1 .*Dispatch notice.* is unread/);
+  assert.doesNotMatch(html, /not_read|&quot;/);
+  assert.match(render(receipt, [delay]), /Check the earlier notification/);
+  assert.match(render(receipt, [{...delay, id:'notice'}]), /Check the earlier notification/);
+  assert.match(render(condition, []), /IF ready eq true/);
+  assert.equal(receipt.config.condition.field, 'notice');
+});

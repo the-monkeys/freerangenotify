@@ -371,6 +371,7 @@ const WorkflowBuilder: React.FC = () => {
                         {steps.map((step, index) => (
                             <React.Fragment key={index}>
                                 <WorkflowStepCard
+                                    previous={steps.slice(0, index)}
                                     step={{ ...step, id: step.id || `step-${index}` }}
                                     index={index}
                                     onEdit={() => {

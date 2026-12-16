@@ -10,7 +10,9 @@ const stepMeta: Record<string, { icon: React.ReactNode; color: string; label: st
     condition: { icon: <GitBranch className="h-4 w-4" />, color: 'border-l-green-500', label: 'Condition' },
 };
 
-function getStepSummary(step: WorkflowStep): string {
+type EarlierStep = Pick<WorkflowStep, 'type' | 'name'> & { id?: string };
+
+function getStepSummary(step: WorkflowStep, previous: EarlierStep[]): string {
     const c = step.config;
     switch (step.type) {
         case 'channel':
@@ -20,6 +22,13 @@ function getStepSummary(step: WorkflowStep): string {
         case 'digest':
             return `Key: ${c.digest_key || '—'}, Window: ${c.window || '—'}`;
         case 'condition':
+            if (c.condition?.operator === 'not_read') {
+                const source = previous.findIndex(item =>
+                    item.type === 'channel' && item.id && item.id === c.condition?.field);
+                if (source < 0) return 'Check the earlier notification for this unread condition.';
+                const name = previous[source].name;
+                return `If the notification from step ${source + 1}${name ? ' (' + name + ')' : ''} is unread`;
+            }
             return c.condition
                 ? `IF ${c.condition.field} ${c.condition.operator} ${JSON.stringify(c.condition.value)}`
                 : 'No condition configured';
@@ -31,6 +40,7 @@ function getStepSummary(step: WorkflowStep): string {
 interface WorkflowStepCardProps {
     step: WorkflowStep;
     index: number;
+    previous: EarlierStep[];
     onEdit: () => void;
     onRemove: () => void;
 }
@@ -38,6 +48,7 @@ interface WorkflowStepCardProps {
 const WorkflowStepCard: React.FC<WorkflowStepCardProps> = ({
     step,
     index,
+    previous,
     onEdit,
     onRemove,
 }) => {
@@ -52,8 +63,8 @@ const WorkflowStepCard: React.FC<WorkflowStepCardProps> = ({
                         <p className="text-sm font-medium text-foreground break-words">
                             Step {index + 1}: {step.name || meta.label}
                         </p>
-                        <p className="text-xs text-muted-foreground truncate">
-                            {getStepSummary(step)}
+                        <p className="text-xs text-muted-foreground break-words">
+                            {getStepSummary(step, previous)}
                         </p>
                     </div>
                 </div>
