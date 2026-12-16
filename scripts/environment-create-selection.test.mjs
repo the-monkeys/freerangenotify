@@ -89,3 +89,13 @@ test('members can switch environments but only owners see management and key act
    assert.equal(environmentControls({isOwner,rows:[]}).has('Add Environment'),!!isOwner);
  }
 });
+
+test('a named environment always has a route back to Default, including with a stale selection', () => {
+ for(const rows of [undefined,[]]) {
+   const picks = [];
+   const controls = environmentControls({rows,isOwner:false,onApiKeyChange:(...args)=>picks.push(args)});
+   controls.get('Switch to Default').onClick();
+   assert.deepEqual(picks,[['','Default','default']]);
+ }
+ assert.equal(environmentControls({currentEnvironmentId:'default'}).has('Switch to Default'),false);
+});

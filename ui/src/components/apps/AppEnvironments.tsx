@@ -61,6 +61,8 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, isOwner, curre
     const availableNames = ENV_NAMES.filter(n => !existingNames.includes(n));
     const selectedNewEnvName = availableNames.includes(newEnvName) ? newEnvName : availableNames[0];
 
+    const switchToDefault = () => onApiKeyChange('', 'Default', 'default');
+
     const handleCreate = async () => {
         if (!isOwner || !selectedNewEnvName) return;
         setCreating(true);
@@ -86,6 +88,7 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, isOwner, curre
             await environmentsAPI.delete(appId, removeConfirm.id);
             toast.success(`Deleted environment "${removeConfirm.name}"`);
             setRemoveConfirm(null);
+            if (removeConfirm.id === currentEnvironmentId) switchToDefault();
             refetch();
         } catch (err: any) {
             toast.error(extractErrorMessage(err, 'Failed to delete environment'));
@@ -145,6 +148,11 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, isOwner, curre
                         Environments
                     </CardTitle>
                     <div className="flex flex-wrap gap-2">
+                        {currentEnvironmentId && currentEnvironmentId !== 'default' && (
+                            <Button variant="outline" size="sm" className="min-h-11" onClick={switchToDefault}>
+                                Switch to Default
+                            </Button>
+                        )}
                         {isOwner && (environments || []).length >= 2 && (
                             <Button variant="outline" size="sm" className="min-h-11" onClick={() => setPromoteOpen(true)}>
                                 <ArrowRight className="h-4 w-4 mr-2" />
