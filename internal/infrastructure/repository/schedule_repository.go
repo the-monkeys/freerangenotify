@@ -7,6 +7,7 @@ import (
 
 	"github.com/elastic/go-elasticsearch/v8"
 	"github.com/the-monkeys/freerangenotify/internal/domain/schedule"
+	"github.com/the-monkeys/freerangenotify/internal/infrastructure/esfilter"
 	"go.uber.org/zap"
 )
 
@@ -44,11 +45,7 @@ func (r *ScheduleRepository) List(ctx context.Context, appID, environmentID stri
 	filters := []map[string]interface{}{
 		{"term": map[string]interface{}{"app_id": appID}},
 	}
-	if environmentID != "" && environmentID != "default" {
-		filters = append(filters, map[string]interface{}{
-			"term": map[string]interface{}{"environment_id": environmentID},
-		})
-	}
+	filters = append(filters, esfilter.Environment(environmentID))
 
 	query := map[string]interface{}{
 		"query": map[string]interface{}{
