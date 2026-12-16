@@ -8,8 +8,22 @@ const maxDuration = 9223372036854775807n;
 
 // Match Go's positive ParseDuration range, including fractional truncation to ns.
 export function isPositiveWorkflowWindow(value: string): boolean {
+    return validDuration(value, false);
+}
+
+// Existing immediate delays must remain editable. New waits use a positive time.
+export function isValidWorkflowDelay(value: string, original?: string): boolean {
+    return validDuration(value, value === original);
+}
+
+function validDuration(value: string, allowImmediate: boolean): boolean {
     if (!value || value.length > 256) return false;
-    const source = value.startsWith('+') ? value.slice(1) : value;
+    const negative = value.startsWith('-');
+    if (negative && !allowImmediate) return false;
+    const source = negative || value.startsWith('+') ? value.slice(1) : value;
+    if (!source) return false;
+    if (source === '0') return allowImmediate;
+    const limit = negative ? maxDuration + 1n : maxDuration;
     const segment = /(\d+(?:\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h)/gy;
     let total = 0n;
     let cursor = 0;
@@ -21,10 +35,10 @@ export function isPositiveWorkflowWindow(value: string): boolean {
         const unit = units[match[2]];
         total += BigInt(whole || '0') * unit;
         if (fraction) total += BigInt(fraction) * unit / (10n ** BigInt(fraction.length));
-        if (total > maxDuration) return false;
+        if (total > limit) return false;
         cursor = segment.lastIndex;
     }
-    return total > 0n;
+    return allowImmediate || total > 0n;
 }
 
 export function isValidWorkflowDigest(config: StepConfig): boolean {

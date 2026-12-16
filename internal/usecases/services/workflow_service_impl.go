@@ -37,13 +37,30 @@ func NewWorkflowService(
 // SetTopicService injects the topic service for TriggerByTopic (called after container init).
 func (s *workflowService) SetTopicService(ts topic.Service) { s.topicSvc = ts }
 
+// Validate submitted steps before assigning IDs or modifying a stored workflow.
+// Legacy zero and negative delays complete immediately in the worker. Preserve
+// that behavior and leave status-only updates independent of stored steps.
+func validateWorkflowTimings(steps []workflow.Step) error {
+	if err := workflow.ValidateDigestSteps(steps); err != nil {
+		return err
+	}
+	for i, step := range steps {
+		if step.Type == workflow.StepTypeDelay {
+			if _, err := time.ParseDuration(step.Config.Duration); err != nil {
+				return fmt.Errorf("step %d has an invalid delay. Use 30m, 1h30m or 168h for one week", i+1)
+			}
+		}
+	}
+	return nil
+}
+
 func (s *workflowService) Create(ctx context.Context, appID string, req *workflow.CreateRequest) (*workflow.Workflow, error) {
 	s.logger.Info("Creating workflow",
 		zap.String("app_id", appID),
 		zap.String("name", req.Name),
 		zap.String("trigger_id", req.TriggerID))
 
-	if err := workflow.ValidateDigestSteps(req.Steps); err != nil {
+	if err := validateWorkflowTimings(req.Steps); err != nil {
 		return nil, errors.BadRequest(err.Error())
 	}
 	ctx = channelconnection.WithEnvironment(ctx, req.EnvironmentID)
@@ -109,7 +126,7 @@ func (s *workflowService) Update(ctx context.Context, id, appID string, req *wor
 		return nil, errors.NotFound("workflow", id)
 	}
 
-	if err := workflow.ValidateDigestSteps(req.Steps); err != nil {
+	if err := validateWorkflowTimings(req.Steps); err != nil {
 		return nil, errors.BadRequest(err.Error())
 	}
 

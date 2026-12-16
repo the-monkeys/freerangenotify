@@ -3,7 +3,7 @@ import React, { useState, useEffect, useId } from 'react';
 import type { WorkflowStep, WorkflowStepType, StepConfig, StepCondition, Template } from '../../types';
 import { templatesAPI } from '../../services/api';
 import ResourcePicker from '../ResourcePicker';
-import { isValidWorkflowDigest } from '../../lib/workflow-digest';
+import { isValidWorkflowDelay, isValidWorkflowDigest } from '../../lib/workflow-digest';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -80,13 +80,16 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
         setInitialized(true);
     }, [type]);
 
+    const delayValid = type === 'delay' && isValidWorkflowDelay(
+        config.duration || '', step?.type === 'delay' ? step.config?.duration : undefined,
+    );
     const isValid = (): boolean => {
         if (!name.trim() && !type) return false;
         switch (type) {
             case 'channel':
                 return !!config.channel && !!config.template_id;
             case 'delay':
-                return !!config.duration;
+                return delayValid;
             case 'digest':
                 return isValidWorkflowDigest(config);
             case 'condition':
@@ -211,11 +214,13 @@ const WorkflowStepEditor: React.FC<WorkflowStepEditorProps> = ({
                         id={`${formId}-duration`} className="min-h-11" aria-required="true"
                         value={config.duration || ''}
                         onChange={(e) => setConfig({ ...config, duration: e.target.value })}
-                        placeholder="e.g., 30m, 1h, 24h, 7d"
+                        aria-describedby={`${formId}-duration-help`}
+                        aria-invalid={!!config.duration && !delayValid}
+                        placeholder="e.g., 30m, 1h30m, 24h"
                     />
-                    <p className="text-xs text-muted-foreground">
-                        How long to wait before proceeding to the next step.
-                        Examples: &apos;30m&apos;, &apos;1h&apos;, &apos;24h&apos;, &apos;7d&apos;
+                    <p id={`${formId}-duration-help`} className="text-xs text-muted-foreground">
+                        {config.duration && !delayValid && <span role="alert" className="text-destructive">Enter a positive wait time. </span>}
+                        Use 30m for half an hour, 1h30m for 90 minutes or 168h for one week.
                     </p>
                 </div>
             )}
