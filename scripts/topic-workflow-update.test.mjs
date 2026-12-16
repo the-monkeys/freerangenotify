@@ -5,7 +5,7 @@ import { loadUIHandler } from './ui-render-helper.mjs';
 test('editing a topic sends an explicit empty workflow when None is selected', async () => {
   let payload;
   const save = loadUIHandler('pages/topics/TopicsList.tsx', 'handleSave', {
-    apiKey: 'local-dashboard',
+    canWrite: true, apiKey: 'local-dashboard',
     editingTopic: { id: 'test-topic', on_subscribe_trigger_id: 'previous-workflow' },
     formName: 'Test topic',
     formKey: 'test-topic',
@@ -34,7 +34,7 @@ test('repeated topic subscriptions report the existing membership', async () => 
   for (const added of [0, 1]) {
     let message;
     const add = loadUIHandler('pages/topics/TopicsList.tsx', 'handleAddSubscriber', {
-      apiKey: 'dashboard:cedar', subscriberTopic: {id:'desk'}, addUserId:'freya',
+      canWrite: true, apiKey: 'dashboard:cedar', subscriberTopic: {id:'desk'}, addUserId:'freya',
       setAddingSub() {}, setAddUserId() {}, loadSubscribers() {}, refetch() {},
       topicsAPI: { addSubscribers: async () => ({added}) },
       toast: { success(text) { message = text; }, error: assert.fail },

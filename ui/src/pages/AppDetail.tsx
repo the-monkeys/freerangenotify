@@ -1023,12 +1023,12 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
 
                 {/* Schedules Tab */}
                 {activeTab === 'schedules' && app && (
-                    <SchedulesList key={messagingScope} apiKey={messagingApiKey} embedded />
+                    <SchedulesList canWrite={canWriteMessaging} key={messagingScope} apiKey={messagingApiKey} embedded />
                 )}
 
                 {/* Topics Tab */}
                 {activeTab === 'topics' && app && (
-                    <TopicsList key={messagingScope} apiKey={messagingApiKey} embedded />
+                    <TopicsList canWrite={canWriteMessaging} key={messagingScope} apiKey={messagingApiKey} embedded />
                 )}
 
                 {/* Workflows Tab */}

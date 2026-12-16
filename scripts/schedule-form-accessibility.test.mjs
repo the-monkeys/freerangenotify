@@ -23,6 +23,7 @@ function render({ withWorkflow = true, editing = true } = {}) {
       },
     },
     '../../services/api': {},
+    '../workflows/useWorkflowAccess': {useWorkflowAccess:()=>({canWrite:false})},
     '../../hooks/use-api-query': {
       useApiQuery: () => ({
         loading: false,
@@ -39,7 +40,7 @@ function render({ withWorkflow = true, editing = true } = {}) {
     localStorage: { getItem: () => null },
   }).default;
   return new JSDOM(renderToStaticMarkup(React.createElement(Page, {
-    apiKey: 'dashboard:owned-app', embedded: true,
+    apiKey: 'dashboard:owned-app', embedded: true, canWrite: true,
   }))).window.document;
 }
 

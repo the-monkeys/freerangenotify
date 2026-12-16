@@ -1,3 +1,4 @@
+import { useWorkflowAccess } from '../workflows/useWorkflowAccess';
 import React, { useId, useState } from 'react';
 import { workflowsAPI, applicationsAPI, topicsAPI } from '../../services/api';
 import type {
@@ -47,11 +48,12 @@ const getBrowserTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZon
 interface SchedulesListProps {
     apiKey?: string;
     embedded?: boolean;
+    canWrite?: boolean;
 }
 
 const PAGE_SIZE = 15;
 
-const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embedded }) => {
+const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embedded, canWrite: embeddedCanWrite }) => {
     const fieldId = useId();
     const [ownApiKey, setOwnApiKey] = useState<string | null>(
         propApiKey || localStorage.getItem('last_api_key')
@@ -60,6 +62,8 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
         localStorage.getItem('last_app_id')
     );
     const apiKey = propApiKey || ownApiKey;
+    const { canWrite: standaloneCanWrite } = useWorkflowAccess(embedded ? null : selectedAppId);
+    const canWrite = embedded ? embeddedCanWrite === true : standaloneCanWrite;
 
     const [page, setPage] = useState(1);
     const offset = (page - 1) * PAGE_SIZE;
@@ -157,6 +161,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
     };
 
     const handleSave = async () => {
+        if (!canWrite) return;
         if (!apiKey || !formName.trim() || !formWorkflowTriggerId || !formCron.trim()) {
             toast.error('Name, Workflow, and Cron are required');
             return;
@@ -204,7 +209,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
     };
 
     const handleDelete = async () => {
-        if (!apiKey || !deleteTarget) return;
+        if (!canWrite || !apiKey || !deleteTarget) return;
         try {
             await workflowsAPI.deleteSchedule(apiKey, deleteTarget.id);
             toast.success('Schedule deleted');
@@ -247,10 +252,10 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                             <Timer className="h-5 w-5 text-muted-foreground" />
                             <h1 className="text-2xl font-semibold text-foreground">Schedules</h1>
                         </div>
-                        <Button className="min-h-11" onClick={openCreate}>
+                        {canWrite && (<Button className="min-h-11" onClick={openCreate}>
                             <Plus className="h-4 w-4 mr-2" />
                             New Schedule
-                        </Button>
+                        </Button>)}
                     </div>
 
                     {/* App picker (standalone only) */}
@@ -273,10 +278,10 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                     <p className="text-sm text-muted-foreground">
                         {total} schedule{total !== 1 ? 's' : ''}
                     </p>
-                    <Button size="sm" className="min-h-11" onClick={openCreate}>
+                    {canWrite && (<Button size="sm" className="min-h-11" onClick={openCreate}>
                         <Plus className="h-4 w-4 mr-1.5" />
                         New Schedule
-                    </Button>
+                    </Button>)}
                 </div>
             )}
 
@@ -287,7 +292,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                 <EmptyState
                     title="No schedules"
                     description="Create schedules to run workflows on cron (e.g. daily digest)"
-                    action={{ label: 'New Schedule', onClick: openCreate }}
+                    action={canWrite ? { label: 'New Schedule', onClick: openCreate } : undefined}
                 />
             ) : (
                 <>
@@ -338,7 +343,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                                             )}
                                         </TableCell>
                                         <TableCell>
-                                            <DropdownMenu>
+                                            {(canWrite || workflows.some(w => w.trigger_id === s.workflow_trigger_id)) && (<DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
                                                     <Button
                                                         variant="ghost"
@@ -360,19 +365,19 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                                                             </Link>
                                                         </DropdownMenuItem>
                                                     )}
-                                                    <DropdownMenuItem onClick={() => openEdit(s)}>
+                                                    {canWrite && (<DropdownMenuItem onClick={() => openEdit(s)}>
                                                         <Pencil className="h-3.5 w-3.5 mr-2" />
                                                         Edit
-                                                    </DropdownMenuItem>
-                                                    <DropdownMenuItem
+                                                    </DropdownMenuItem>)}
+                                                    {canWrite && (<DropdownMenuItem
                                                         className="text-destructive"
                                                         onClick={() => setDeleteTarget(s)}
                                                     >
                                                         <Trash2 className="h-3.5 w-3.5 mr-2" />
                                                         Delete
-                                                    </DropdownMenuItem>
+                                                    </DropdownMenuItem>)}
                                                 </DropdownMenuContent>
-                                            </DropdownMenu>
+                                            </DropdownMenu>)}
                                         </TableCell>
                                     </TableRow>
                                 ))}
@@ -392,7 +397,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
             )}
 
             {/* Schedule Editor Panel */}
-            <SlidePanel
+            {canWrite && (<SlidePanel
                 open={showEditor}
                 onClose={() => setShowEditor(false)}
                 title={editingSchedule ? 'Edit Schedule' : 'New Schedule'}
@@ -563,9 +568,9 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                         </Button>
                     </div>
                 </div>
-            </SlidePanel>
+            </SlidePanel>)}
 
-            <ConfirmDialog
+            {canWrite && (<ConfirmDialog
                 open={!!deleteTarget}
                 onOpenChange={(open) => !open && setDeleteTarget(null)}
                 title="Delete schedule"
@@ -575,7 +580,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                         : ''
                 }
                 onConfirm={handleDelete}
-            />
+            />)}
         </div>
     );
 };

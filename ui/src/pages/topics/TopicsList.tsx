@@ -1,3 +1,4 @@
+import { useWorkflowAccess } from '../workflows/useWorkflowAccess';
 import React, { useState, useCallback, useId } from 'react';
 import { topicsAPI, usersAPI, applicationsAPI, workflowsAPI } from '../../services/api';
 import type { Topic, TopicSubscription, CreateTopicRequest, UpdateTopicRequest, User, Application, Workflow } from '../../types';
@@ -35,11 +36,12 @@ import { toast } from 'sonner';
 interface TopicsListProps {
     apiKey?: string;
     embedded?: boolean;
+    canWrite?: boolean;
 }
 
 const PAGE_SIZE = 15;
 
-const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded }) => {
+const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, canWrite: embeddedCanWrite }) => {
     const formId = useId();
     const [ownApiKey, setOwnApiKey] = useState<string | null>(
         propApiKey || localStorage.getItem('last_api_key')
@@ -48,6 +50,8 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
         localStorage.getItem('last_app_id')
     );
     const apiKey = propApiKey || ownApiKey;
+    const { canWrite: standaloneCanWrite } = useWorkflowAccess(embedded ? null : selectedAppId);
+    const canWrite = embedded ? embeddedCanWrite === true : standaloneCanWrite;
 
     const [page, setPage] = useState(1);
     const offset = (page - 1) * PAGE_SIZE;
@@ -122,6 +126,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
     };
 
     const handleSave = async () => {
+        if (!canWrite) return;
         if (!apiKey || !formName.trim() || !formKey.trim()) {
             toast.error('Name and Key are required');
             return;
@@ -157,7 +162,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
     };
 
     const handleDelete = async () => {
-        if (!apiKey || !deleteTarget) return;
+        if (!canWrite || !apiKey || !deleteTarget) return;
         try {
             await topicsAPI.delete(apiKey, deleteTarget.id);
             toast.success('Topic deleted');
@@ -184,7 +189,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
     }, [apiKey]);
 
     const handleAddSubscriber = async () => {
-        if (!apiKey || !subscriberTopic || !addUserId) return;
+        if (!canWrite || !apiKey || !subscriberTopic || !addUserId) return;
         setAddingSub(true);
         try {
             const result = await topicsAPI.addSubscribers(apiKey, subscriberTopic.id, { user_ids: [addUserId] });
@@ -200,7 +205,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
     };
 
     const handleRemoveSubscriber = async (userId: string) => {
-        if (!apiKey || !subscriberTopic) return;
+        if (!canWrite || !apiKey || !subscriberTopic) return;
         try {
             await topicsAPI.removeSubscribers(apiKey, subscriberTopic.id, { user_ids: [userId] });
             toast.success('Subscriber removed');
@@ -243,10 +248,10 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                             <Tag className="h-5 w-5 text-muted-foreground" />
                             <h1 className="text-2xl font-semibold text-foreground">Topics</h1>
                         </div>
-                        <Button onClick={openCreate}>
+                        {canWrite && (<Button className="min-h-11" onClick={openCreate}>
                             <Plus className="h-4 w-4 mr-2" />
                             New Topic
-                        </Button>
+                        </Button>)}
                     </div>
 
                     {/* App picker (standalone only) */}
@@ -267,10 +272,10 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
             {embedded && (
                 <div className="flex items-center justify-between">
                     <p className="text-sm text-muted-foreground">{total} topic{total !== 1 ? 's' : ''}</p>
-                    <Button size="sm" onClick={openCreate}>
+                    {canWrite && (<Button className="min-h-11" size="sm" onClick={openCreate}>
                         <Plus className="h-4 w-4 mr-1.5" />
                         New Topic
-                    </Button>
+                    </Button>)}
                 </div>
             )}
 
@@ -281,7 +286,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                 <EmptyState
                     title="No topics"
                     description="Create topics to organize notifications by category"
-                    action={{ label: 'New Topic', onClick: openCreate }}
+                    action={canWrite ? { label: 'New Topic', onClick: openCreate } : undefined}
                 />
             ) : (
                 <>
@@ -336,26 +341,26 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                                             {!topic.linked && (
                                                 <DropdownMenu>
                                                     <DropdownMenuTrigger asChild>
-                                                        <Button variant="ghost" size="sm" aria-label={`Actions for ${topic.name}`}>
+                                                        <Button variant="ghost" size="sm" className="min-h-11 min-w-11" aria-label={`Actions for ${topic.name}`}>
                                                             <MoreHorizontal className="h-4 w-4" />
                                                         </Button>
                                                     </DropdownMenuTrigger>
                                                     <DropdownMenuContent align="end">
-                                                        <DropdownMenuItem onClick={() => openEdit(topic)}>
+                                                        {canWrite && (<DropdownMenuItem onClick={() => openEdit(topic)}>
                                                             <Pencil className="h-3.5 w-3.5 mr-2" />
                                                             Edit
-                                                        </DropdownMenuItem>
+                                                        </DropdownMenuItem>)}
                                                         <DropdownMenuItem onClick={() => loadSubscribers(topic)}>
                                                             <Users className="h-3.5 w-3.5 mr-2" />
                                                             Subscribers
                                                         </DropdownMenuItem>
-                                                        <DropdownMenuItem
+                                                        {canWrite && (<DropdownMenuItem
                                                             className="text-destructive"
                                                             onClick={() => setDeleteTarget(topic)}
                                                         >
                                                             <Trash2 className="h-3.5 w-3.5 mr-2" />
                                                             Delete
-                                                        </DropdownMenuItem>
+                                                        </DropdownMenuItem>)}
                                                     </DropdownMenuContent>
                                                 </DropdownMenu>
                                             )}
@@ -378,7 +383,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
             )}
 
             {/* Topic Editor Panel */}
-            <SlidePanel
+            {canWrite && (<SlidePanel
                 open={showEditor}
                 onClose={() => setShowEditor(false)}
                 title={editingTopic ? 'Edit Topic' : 'New Topic'}
@@ -431,7 +436,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                         <Button variant="outline" onClick={() => setShowEditor(false)}>Cancel</Button>
                     </div>
                 </div>
-            </SlidePanel>
+            </SlidePanel>)}
 
             {/* Subscribers Panel */}
             <SlidePanel
@@ -441,7 +446,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
             >
                 <div className="space-y-4">
                     {/* Add subscriber */}
-                    <div className="flex items-end gap-2">
+                    {canWrite && (<div className="flex items-end gap-2">
                         <div className="flex-1">
                             <ResourcePicker<User>
                                 label="Add User"
@@ -463,7 +468,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                         >
                             {addingSub ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Add'}
                         </Button>
-                    </div>
+                    </div>)}
 
                     {/* Subscriber list */}
                     {loadingSubs ? (
@@ -495,14 +500,14 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                                             since {timeAgo(sub.created_at)}
                                         </p>
                                     </div>
-                                    <Button
+                                    {canWrite && (<Button
                                         variant="ghost"
                                         size="sm"
                                         aria-label={`Remove ${sub.full_name?.trim() || sub.email || sub.user_id} from topic`}
                                         onClick={() => handleRemoveSubscriber(sub.user_id)}
                                     >
                                         <X className="h-3.5 w-3.5" />
-                                    </Button>
+                                    </Button>)}
                                 </div>
                             ))}
                         </div>
@@ -515,7 +520,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
             </SlidePanel>
 
             {/* Delete Confirm */}
-            <ConfirmDialog
+            {canWrite && (<ConfirmDialog
                 open={!!deleteTarget}
                 onOpenChange={(open) => !open && setDeleteTarget(null)}
                 onConfirm={handleDelete}
@@ -523,7 +528,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                 description={deleteTarget ? `Are you sure you want to delete "${deleteTarget.name}"? All subscriptions will be removed.` : ''}
                 confirmLabel="Delete"
                 variant="destructive"
-            />
+            />)}
         </div>
     );
 };
