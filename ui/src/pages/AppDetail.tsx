@@ -109,11 +109,21 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
     const [confirmAction, setConfirmAction] = useState<'regenerate-key' | 'delete-app' | null>(null);
     const [confirmLoading, setConfirmLoading] = useState(false);
 
+    const revealRequest = useRef(0);
+    useEffect(() => {
+        if (activeTab !== 'integration' || !isOwner) {
+            setShowApiKey(false);
+            setRevealedApiKey('');
+            setConfirmAction(null);
+        }
+        return () => { revealRequest.current++; };
+    }, [activeTab, isOwner]);
+
     const { data: workflowsData } = useApiQuery(
         () => workflowsAPI.list(app!.api_key, 100, 0),
-        [app?.api_key, activeTab],
+        [app?.api_key, activeTab, canManageApp],
         {
-            enabled: !!app?.api_key && activeTab === 'settings',
+            enabled: canManageApp && !!app?.api_key && activeTab === 'settings',
             cacheKey: `app-workflows-settings-${app?.app_id}`
         }
     );
@@ -235,10 +245,11 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
     };
 
     const handleRegenerateKey = async () => {
-        if (!id) return;
+        if (!id || !isOwner) return;
         setConfirmLoading(true);
         try {
             await applicationsAPI.regenerateKey(id);
+            revealRequest.current++;
             setRevealedApiKey(""); setShowApiKey(false);
             fetchAppDetails();
             toast.success('API Key regenerated successfully!');
@@ -252,7 +263,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
     };
 
     const handleDeleteApp = async () => {
-        if (!id) return;
+        if (!id || !isOwner) return;
         setConfirmLoading(true);
         try {
             await applicationsAPI.delete(id);
@@ -360,7 +371,19 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                     <Card><CardHeader><CardTitle role="heading" aria-level={2}>WhatsApp (Upcoming)</CardTitle></CardHeader><CardContent><p className="text-sm text-muted-foreground">The WhatsApp interface is planned for a future release. Historical messages remain available in Notifications.</p></CardContent></Card>
                 )}
 
-                {activeTab === 'settings' && (
+                {!canManageApp && (activeTab === 'settings' || activeTab === 'import') && (
+                    <Card>
+                        <CardHeader><CardTitle>{activeTab === 'settings' ? 'Configuration' : 'Import'}</CardTitle></CardHeader>
+                        <CardContent>
+                            <p className="text-sm text-muted-foreground">
+                                {activeTab === 'settings'
+                                    ? 'Ask the application owner or admin to change settings.'
+                                    : 'Ask an owner or admin of both applications to link resources.'}
+                            </p>
+                        </CardContent>
+                    </Card>
+                )}
+                {activeTab === 'settings' && canManageApp && (
                     <Card>
                         <CardHeader>
                             <CardTitle>Configuration</CardTitle>
@@ -1047,7 +1070,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                 )}
 
                 {/* Import Tab */}
-                {activeTab === 'import' && app && (
+                {activeTab === 'import' && app && canManageApp && (
                     <AppImport appId={app.app_id} appName={app.app_name} />
                 )}
 
@@ -1082,105 +1105,126 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                 <p className="text-sm text-muted-foreground">Keep API keys on your backend. The app ID identifies your app; it does not authenticate requests. <a href="/docs/getting-started" className="underline">Integration guide</a></p>
                             </CardHeader>
                             <CardContent>
-                                <div className="space-y-2 mb-6">
-                                    <Label htmlFor="apiKey">API Key</Label>
-                                    <div className="flex flex-col sm:flex-row gap-2">
-                                        <div className="relative flex-1">
-                                            <Input
-                                                id="apiKey"
-                                                type={showApiKey ? "text" : "password"}
-                                                value={revealedApiKey || "Stored securely (owner access required)"}
-                                                readOnly
-                                                className="bg-muted border-border text-muted-foreground pr-24"
-                                            />
-                                            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex gap-1">
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    aria-label="Copy API key"
-                                                    onClick={async () => {
-                                                        try {
-                                                            const key = revealedApiKey || await applicationsAPI.revealKey(app.app_id);
-                                                            await navigator.clipboard.writeText(key);
-                                                            setCopied(true);
-                                                            toast.success('API key copied to clipboard!');
-                                                            setTimeout(() => setCopied(false), 2000);
-                                                        } catch (err) {
-                                                            toast.error('Failed to copy API key');
-                                                        }
-                                                    }}
-                                                    className="h-8 w-8 p-0"
-                                                >
-                                                    {copied ? (
-                                                        <Check className="h-4 w-4 text-green-600" />
-                                                    ) : (
-                                                        <Copy className="h-4 w-4" />
-                                                    )}
-                                                </Button>
-                                                <button
-                                                    type="button"
-                                                    onClick={async () => { if (showApiKey) { setShowApiKey(false); setRevealedApiKey(""); return; } try { setRevealedApiKey(await applicationsAPI.revealKey(app.app_id)); setShowApiKey(true); } catch { toast.error("Only the application owner can reveal the API key"); } }}
-                                                    className="text-foreground text-xs font-semibold hover:underline px-2"
-                                                >
-                                                    {showApiKey ? 'Hide' : 'Show'}
-                                                </button>
+                                {!isOwner ? (
+                                    <p className="text-sm text-muted-foreground">Only the application owner can manage API keys.</p>
+                                ) : (
+                                    <div className="space-y-2">
+                                        <Label htmlFor="apiKey">API Key</Label>
+                                        <div className="flex flex-col sm:flex-row gap-2">
+                                            <div className="relative flex-1">
+                                                <Input
+                                                    id="apiKey"
+                                                    type={showApiKey ? "text" : "password"}
+                                                    value={revealedApiKey || "Stored securely (owner access required)"}
+                                                    readOnly
+                                                    className="bg-muted border-border text-muted-foreground min-h-11 pr-28"
+                                                />
+                                                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex gap-1">
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        aria-label="Copy API key"
+                                                        onClick={async () => {
+                                                            try {
+                                                                const key = revealedApiKey || await applicationsAPI.revealKey(app.app_id);
+                                                                await navigator.clipboard.writeText(key);
+                                                                setCopied(true);
+                                                                toast.success('API key copied to clipboard!');
+                                                                setTimeout(() => setCopied(false), 2000);
+                                                            } catch (err) {
+                                                                toast.error('Failed to copy API key');
+                                                            }
+                                                        }}
+                                                        className="h-11 w-11 p-0"
+                                                    >
+                                                        {copied ? (
+                                                            <Check className="h-4 w-4 text-green-600" />
+                                                        ) : (
+                                                            <Copy className="h-4 w-4" />
+                                                        )}
+                                                    </Button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={async () => {
+                                                            const request = ++revealRequest.current;
+                                                            if (showApiKey) {
+                                                                setShowApiKey(false);
+                                                                setRevealedApiKey('');
+                                                                return;
+                                                            }
+                                                            try {
+                                                                const key = await applicationsAPI.revealKey(app.app_id);
+                                                                if (request !== revealRequest.current) return;
+                                                                setRevealedApiKey(key);
+                                                                setShowApiKey(true);
+                                                            } catch {
+                                                                toast.error('Unable to reveal the API key.');
+                                                            }
+                                                        }}
+                                                        className="min-h-11 min-w-11 text-foreground text-xs font-semibold hover:underline px-2"
+                                                    >
+                                                        {showApiKey ? 'Hide' : 'Show'}
+                                                    </button>
+                                                </div>
                                             </div>
+                                            <Button
+                                                type="button"
+                                                variant="secondary" className="min-h-11"
+                                                onClick={() => setConfirmAction('regenerate-key')}
+                                            >
+                                                Regenerate
+                                            </Button>
                                         </div>
-                                        <Button
-                                            type="button"
-                                            variant="secondary"
-                                            onClick={() => setConfirmAction('regenerate-key')}
-                                        >
-                                            Regenerate
-                                        </Button>
+                                        <p className="text-xs text-muted-foreground">
+                                            Only the application owner can reveal or copy this key. Dashboard access does not require it.
+                                        </p>
                                     </div>
-                                    <p className="text-xs text-muted-foreground">
-                                        Only the application owner can reveal or copy this key. Dashboard access does not require it.
+                                )}
+                            </CardContent>
+                        </Card>
+
+                        {isOwner && <>
+                            <Card className="border-red-300">
+                                <CardHeader>
+                                    <CardTitle className="text-red-600">Danger Zone</CardTitle>
+                                </CardHeader>
+                                <CardContent>
+                                    <p className="mb-4 text-muted-foreground text-sm">
+                                        Deleting this application will remove all associated data. This action is irreversible.
                                     </p>
-                                </div>
-                            </CardContent>
-                        </Card>
+                                    <Button className="min-h-11" onClick={() => setConfirmAction('delete-app')} variant="destructive">
+                                        Delete Application
+                                    </Button>
+                                </CardContent>
+                            </Card>
 
-                        <Card className="border-red-300">
-                            <CardHeader>
-                                <CardTitle className="text-red-600">Danger Zone</CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <p className="mb-4 text-muted-foreground text-sm">
-                                    Deleting this application will remove all associated data. This action is irreversible.
-                                </p>
-                                <Button onClick={() => setConfirmAction('delete-app')} variant="destructive">
-                                    Delete Application
-                                </Button>
-                            </CardContent>
-                        </Card>
+                            <ConfirmDeleteDialog
+                                open={confirmAction === 'regenerate-key'}
+                                onOpenChange={(open) => {
+                                    if (!open) setConfirmAction(null);
+                                }}
+                                title="Regenerate API Key"
+                                description="Are you sure? The old key will immediately stop working."
+                                confirmLabel="Regenerate"
+                                confirmVariant="default"
+                                loading={confirmLoading}
+                                onConfirm={handleRegenerateKey}
+                            />
 
-                        <ConfirmDeleteDialog
-                            open={confirmAction === 'regenerate-key'}
-                            onOpenChange={(open) => {
-                                if (!open) setConfirmAction(null);
-                            }}
-                            title="Regenerate API Key"
-                            description="Are you sure? The old key will immediately stop working."
-                            confirmLabel="Regenerate"
-                            confirmVariant="default"
-                            loading={confirmLoading}
-                            onConfirm={handleRegenerateKey}
-                        />
-
-                        <ConfirmDeleteDialog
-                            open={confirmAction === 'delete-app'}
-                            onOpenChange={(open) => {
-                                if (!open) setConfirmAction(null);
-                            }}
-                            title="Delete Application"
-                            description="Are you sure? This cannot be undone."
-                            confirmLabel="Delete Application"
-                            confirmVariant="destructive"
-                            loading={confirmLoading}
-                            onConfirm={handleDeleteApp}
-                        />
+                            <ConfirmDeleteDialog
+                                open={confirmAction === 'delete-app'}
+                                onOpenChange={(open) => {
+                                    if (!open) setConfirmAction(null);
+                                }}
+                                title="Delete Application"
+                                description="Are you sure? This cannot be undone."
+                                confirmLabel="Delete Application"
+                                confirmVariant="destructive"
+                                loading={confirmLoading}
+                                onConfirm={handleDeleteApp}
+                            />
+                        </>}
                     </div>
                 )}
             </div>

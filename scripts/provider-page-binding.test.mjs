@@ -31,3 +31,23 @@ test('Providers uses the same scoped query as Notifications',()=>{
  const Component=loadUI('components/apps/AppProviders.tsx',{react:hooks,'../../services/api':{},'../../hooks/use-api-query':{useApiQuery:()=>({data:[],loading:false,refetch(){}})},'../../hooks/use-app-providers':{useAppProviders:id=>{calls.push(id);return{providers:[],loading:false,error:null,refetch(){}}}}}).default;
  Component({appId:'owned-app',canManage:true});assert.deepEqual(calls,['owned-app']);
 });
+
+for (const [role,user,owner,manager] of [
+ ['owner','owner',true,true], ['admin','member',false,true], ['editor','member',false,false],
+ ['viewer','member',false,false], [undefined,'owner',true,true], [undefined,'member',false,false],
+]) {
+ test('privileged app panels for '+(role||'legacy '+user),()=>{
+   const integration=renderAppTab('integration',role,user).props;
+   assert.ok(integration.some(p=>p.href==='/docs/getting-started'));
+   assert.equal(integration.some(p=>p['aria-label']==='Copy API key'),owner);
+   assert.equal(integration.some(p=>p.id==='apiKey'),owner);
+   for(const title of ['Regenerate API Key','Delete Application']){
+     assert.equal(integration.some(p=>p.title===title),owner);
+   }
+   const settings=renderAppTab('settings',role,user).props;
+   assert.equal(settings.some(p=>p.onSubmit!=null),manager);
+   assert.equal(settings.some(p=>p.channel==='sms'),manager);
+   const imports=renderAppTab('import',role,user).props;
+   assert.equal(imports.some(p=>p.appId==='owned-app'&&p.appName),manager);
+ });
+}
