@@ -3,6 +3,7 @@ package usecases
 import (
 	"context"
 	"fmt"
+	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"reflect"
 	"regexp"
 	"sort"
@@ -99,7 +100,7 @@ func (s *TemplateService) scopedTemplate(ctx context.Context, id string) (*templ
 		return nil, err
 	}
 	if tmpl == nil || !channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
-		return nil, fmt.Errorf("template not found")
+		return nil, notification.ErrTemplateNotFound
 	}
 	return tmpl, nil
 }
@@ -185,7 +186,7 @@ func (s *TemplateService) Update(ctx context.Context, id, appID string, req *tem
 
 	// Verify ownership
 	if tmpl.AppID != appID {
-		return nil, fmt.Errorf("template not found")
+		return nil, notification.ErrTemplateNotFound
 	}
 
 	// Apply field updates
@@ -244,69 +245,6 @@ func (s *TemplateService) Update(ctx context.Context, id, appID string, req *tem
 		zap.String("id", tmpl.ID),
 		zap.String("name", tmpl.Name),
 		zap.Int("version", tmpl.Version))
-	return tmpl, nil
-}
-
-// UpdateLinked updates a linked (imported) template without ownership verification.
-// The caller must have already confirmed that a resource link exists.
-func (s *TemplateService) UpdateLinked(ctx context.Context, id string, req *templateDomain.UpdateRequest) (*templateDomain.Template, error) {
-	tmpl, err := s.scopedTemplate(ctx, id)
-	if err != nil {
-		return nil, fmt.Errorf("template not found: %w", err)
-	}
-
-	if req.Name != nil && *req.Name != "" {
-		tmpl.Name = *req.Name
-	}
-	if req.Description != nil && *req.Description != "" {
-		tmpl.Description = *req.Description
-	}
-	if req.WebhookTarget != nil {
-		tmpl.WebhookTarget = *req.WebhookTarget
-	}
-	if req.Subject != nil {
-		tmpl.Subject = *req.Subject
-	}
-	if req.Body != nil && *req.Body != "" {
-		tmpl.Body = *req.Body
-		if req.Variables == nil || len(*req.Variables) == 0 {
-			tmpl.Variables = extractVariables(tmpl.Body, tmpl.Subject)
-		}
-		if err := s.validateTemplateVariables(tmpl.Body, tmpl.Variables); err != nil {
-			return nil, fmt.Errorf("template validation failed: %w", err)
-		}
-	}
-	if req.Variables != nil && len(*req.Variables) > 0 {
-		tmpl.Variables = *req.Variables
-	}
-	if req.Metadata != nil {
-		tmpl.Metadata = req.Metadata
-	}
-	if req.Controls != nil {
-		tmpl.Controls = *req.Controls
-	}
-	if req.ControlValues != nil {
-		tmpl.ControlValues = req.ControlValues
-	}
-	if req.Status != nil && *req.Status != "" {
-		validStatuses := map[string]bool{"active": true, "inactive": true, "archived": true}
-		if !validStatuses[*req.Status] {
-			return nil, fmt.Errorf("invalid status: %s", *req.Status)
-		}
-		tmpl.Status = *req.Status
-	}
-	if req.UpdatedBy != "" {
-		tmpl.UpdatedBy = req.UpdatedBy
-	}
-
-	if err := s.repo.Update(ctx, tmpl); err != nil {
-		s.logger.Error("Failed to update linked template", zap.String("id", id), zap.Error(err))
-		return nil, fmt.Errorf("failed to update template: %w", err)
-	}
-
-	s.logger.Info("Updated linked template",
-		zap.String("id", tmpl.ID),
-		zap.String("name", tmpl.Name))
 	return tmpl, nil
 }
 

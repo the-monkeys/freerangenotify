@@ -35,8 +35,6 @@ func TestTemplateEnvironmentBoundary(t *testing.T) {
 		require.Error(t, err)
 		_, err = svc.GetByIDReadOnly(ctx, id)
 		require.Error(t, err)
-		_, err = svc.UpdateLinked(ctx, id, &template.UpdateRequest{})
-		require.Error(t, err)
 		_, err = svc.CreateVersion(ctx, id, "app", "tester")
 		require.Error(t, err)
 		_, err = svc.Rollback(ctx, id, "app", 1, "tester")

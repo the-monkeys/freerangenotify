@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -316,23 +317,16 @@ func (h *TemplateHandler) UpdateTemplate(c *fiber.Ctx) error {
 		updateReq.Status = &req.Status
 	}
 
+	// A link grants preview and delivery only. Edits belong to the source app.
 	tmpl, err := h.service.Update(resourceContext(c), id, appID, updateReq)
-	if err != nil && err.Error() == "template not found" {
-		// Fallback: check if this template is linked (imported) to the requesting app
-		if resourceEnvironment(c) == "default" && h.linkRepo != nil {
-			if linked, _ := h.linkRepo.Exists(c.Context(), appID, resourcelink.TypeTemplate, id); linked {
-				tmpl, err = h.service.UpdateLinked(resourceContext(c), id, updateReq)
-			}
-		}
+	if errors.Is(err, notification.ErrTemplateNotFound) {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+			"error":   "Template not found",
+			"message": notification.ErrTemplateNotFound.Error(),
+		})
 	}
 	if err != nil {
 		h.logger.Error("Failed to update template", zap.String("id", id), zap.Error(err))
-		if err.Error() == "template not found" {
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-				"error":   "Template not found",
-				"message": err.Error(),
-			})
-		}
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error":   "Failed to update template",
 			"message": err.Error(),

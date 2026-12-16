@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"strings"
 	"time"
 
@@ -131,7 +132,7 @@ func (r *TemplateRepository) GetByID(ctx context.Context, id string) (*template.
 
 	if res.IsError() {
 		if res.StatusCode == 404 {
-			return nil, fmt.Errorf("template not found")
+			return nil, notification.ErrTemplateNotFound
 		}
 		return nil, fmt.Errorf("error getting template: %s", res.String())
 	}
