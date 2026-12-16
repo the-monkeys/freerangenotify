@@ -110,3 +110,8 @@ func (r *ScheduleRepository) Update(ctx context.Context, s *schedule.WorkflowSch
 func (r *ScheduleRepository) Delete(ctx context.Context, id string) error {
 	return r.BaseRepository.Delete(ctx, id)
 }
+
+// RecordLastRun must not overwrite a concurrent pause, resume or definition edit.
+func (r *ScheduleRepository) RecordLastRun(ctx context.Context, id string, at time.Time) error {
+	return r.BaseRepository.Update(ctx, id, map[string]any{"last_run_at": at.UTC()})
+}

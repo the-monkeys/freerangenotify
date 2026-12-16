@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
@@ -131,6 +132,10 @@ func (s *scheduleService) Update(ctx context.Context, id, appID string, req *sch
 		sch.Payload = req.Payload
 	}
 	if req.Status != nil {
+		if sch.Status == "inactive" && *req.Status == "active" {
+			resumed := time.Now().UTC()
+			sch.ResumedAt = &resumed
+		}
 		sch.Status = *req.Status
 	}
 

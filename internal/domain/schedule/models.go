@@ -20,15 +20,17 @@ type WorkflowSchedule struct {
 	EnvironmentID     string         `json:"environment_id,omitempty"`
 	Name              string         `json:"name"`
 	WorkflowTriggerID string         `json:"workflow_trigger_id"`
-	Cron              string         `json:"cron"` // Standard 5-field cron: "0 9 * * 1" = Monday 9am
+	Cron              string         `json:"cron"`               // Standard 5-field cron: "0 9 * * 1" = Monday 9am
 	Timezone          string         `json:"timezone,omitempty"` // IANA timezone, e.g. "America/New_York"; empty = UTC
 	TargetType        TargetType     `json:"target_type"`
 	TopicID           string         `json:"topic_id,omitempty"` // When target_type=topic
 	Payload           map[string]any `json:"payload,omitempty"`
 	Status            string         `json:"status"` // active, inactive
-	LastRunAt         *time.Time     `json:"last_run_at,omitempty"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
+	// ResumedAt excludes deliberately paused time from outage recovery.
+	ResumedAt *time.Time `json:"resumed_at,omitempty"`
+	LastRunAt *time.Time `json:"last_run_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 // Repository defines data access for workflow schedules

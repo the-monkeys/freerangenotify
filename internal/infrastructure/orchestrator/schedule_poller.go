@@ -101,7 +101,10 @@ func (p *SchedulePoller) poll(ctx context.Context) {
 }
 
 func (p *SchedulePoller) runTick(ctx context.Context) {
-	now := time.Now()
+	p.runTickAt(ctx, time.Now())
+}
+
+func (p *SchedulePoller) runTickAt(ctx context.Context, now time.Time) {
 	schedules, err := p.scheduleRepo.ListDue(ctx, now)
 	if err != nil {
 		p.logger.Error("Failed to list due schedules", zap.Error(err))
@@ -138,6 +141,9 @@ func (p *SchedulePoller) runTick(ctx context.Context) {
 		if sch.LastRunAt != nil {
 			cursor = sch.LastRunAt.In(loc)
 		}
+		if sch.ResumedAt != nil && sch.ResumedAt.After(cursor) {
+			cursor = sch.ResumedAt.In(loc)
+		}
 		if cursor.Before(windowFloor) {
 			cursor = windowFloor
 		}
@@ -161,9 +167,10 @@ func (p *SchedulePoller) runTick(ctx context.Context) {
 					zap.String("schedule_id", sch.ID),
 					zap.String("name", sch.Name))
 			} else {
-				payload := sch.Payload
-				if payload == nil {
-					payload = make(map[string]any)
+				// Each run gets its own metadata, never persist it as a user-supplied default.
+				payload := make(map[string]any, len(sch.Payload)+2)
+				for key, value := range sch.Payload {
+					payload[key] = value
 				}
 				payload["schedule_id"] = sch.ID
 				payload["scheduled_at"] = next.In(time.UTC).Format(time.RFC3339)
@@ -232,7 +239,16 @@ func (p *SchedulePoller) resolveUserIDs(ctx context.Context, sch *schedule.Workf
 
 func (p *SchedulePoller) updateLastRun(ctx context.Context, sch *schedule.WorkflowSchedule, firedAt time.Time) {
 	sch.LastRunAt = &firedAt
-	if err := p.scheduleRepo.Update(ctx, sch); err != nil {
+	var err error
+	if progress, ok := p.scheduleRepo.(interface {
+		RecordLastRun(context.Context, string, time.Time) error
+	}); ok {
+		err = progress.RecordLastRun(ctx, sch.ID, firedAt)
+	} else {
+		// Compatibility for custom repositories that implement the original interface.
+		err = p.scheduleRepo.Update(ctx, sch)
+	}
+	if err != nil {
 		p.logger.Warn("Failed to update schedule last_run_at",
 			zap.String("schedule_id", sch.ID),
 			zap.Error(err))
