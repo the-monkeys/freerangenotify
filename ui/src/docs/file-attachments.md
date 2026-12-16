@@ -8,7 +8,7 @@ curl -sS -X POST "$BASE_URL/files" \
   -F "file=@report.pdf"
 ```
 
-The examples use `BASE_URL` including `/v1`. The response contains `file_id`. Save that ID as `FILE_ID`; it is scoped to this application. The upload cap is the operator-configured value, up to the hard 50 MiB maximum. The reverse proxy must also allow that request size. Retention is deployment-wide; expiry makes a file unavailable logically, while storage deletion follows cleanup. Do not assume a per-tenant retention policy.
+The examples use `BASE_URL` including `/v1`. The response contains `file_id`. Save that ID as `FILE_ID`. Use it in the same application and environment where you uploaded the file. Older files without an environment belong to Default. If you need a copy in Development, upload it there and use the new ID. The upload cap is the operator-configured value, up to the hard 50 MiB maximum. The reverse proxy must also allow that request size. Retention is deployment-wide; expiry makes a file unavailable logically, while storage deletion follows cleanup. Do not assume a per-tenant retention policy.
 
 ## List and retrieve files
 
@@ -21,7 +21,9 @@ curl -sS "$BASE_URL/files?limit=20&offset=0" \
 
 The response is `{"files": [], "total": 0}` when the application has no files, including before the installation's first upload. Listing does not create a file or index. `limit` defaults to 50 and is capped at 200; `offset` defaults to 0. Continue with the next offset while more rows remain. The dashboard's name/ID/MIME filter applies to the currently loaded page.
 
-`GET /v1/files/{file_id}` returns metadata, including `size`, `mime_type`, `sha256` and expiry. `GET /v1/files/{file_id}/content` streams the bytes with attachment disposition and `X-Content-Type-Options: nosniff`. Both require the application key; a dashboard session uses its authorized application context. Missing/invalid credentials return 401. Files belonging to another application return 404 for metadata, content and signed-link requests. Expired files are unavailable with 410. Unsupported upload MIME types return 415; oversized uploads return 413. Storage failures remain errors rather than empty-list successes.
+`GET /v1/files/{file_id}` returns metadata, including `size`, `mime_type`, `sha256` and expiry. `GET /v1/files/{file_id}/content` streams the bytes with attachment disposition and `X-Content-Type-Options: nosniff`. Both require the application key; a dashboard session uses its authorized application context. Missing/invalid credentials return 401. Files belonging to another application or environment return 404 for metadata, content and signed-link requests. Expired files are unavailable with 410. Unsupported upload MIME types return 415; oversized uploads return 413. Storage failures remain errors rather than empty-list successes.
+
+Treat a signed download link as private. Anyone who has the link can use it until it expires or the file becomes unavailable. Keep the entire URL, including the environment parameter when present.
 
 Each successful upload creates a new file ID. Repeating an upload is a new object, so clients should avoid blindly retrying an upload whose outcome is unknown. Store the returned ID and verify the metadata/content hash when reconciling a result. The API has no file version history or restore operation; delete only files that are no longer referenced.
 

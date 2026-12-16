@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	domainfile "github.com/the-monkeys/freerangenotify/internal/domain/file"
 )
 
@@ -206,14 +207,15 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*domainfile.F
 	}
 
 	obj := &domainfile.FileObject{
-		FileID:    fileID,
-		AppID:     in.AppID,
-		Name:      in.Name,
-		Size:      in.DeclaredSize,
-		MIMEType:  storedType,
-		SHA256:    hex.EncodeToString(hasher.Sum(nil)),
-		ExpiresAt: expires,
-		CreatedAt: now,
+		FileID:        fileID,
+		AppID:         in.AppID,
+		EnvironmentID: channelconnection.EnvironmentID(ctx),
+		Name:          in.Name,
+		Size:          in.DeclaredSize,
+		MIMEType:      storedType,
+		SHA256:        hex.EncodeToString(hasher.Sum(nil)),
+		ExpiresAt:     expires,
+		CreatedAt:     now,
 	}
 
 	if err := s.repo.Create(ctx, obj); err != nil {
@@ -233,13 +235,20 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*domainfile.F
 // Get returns metadata for (appID, fileID). Returns ErrFileNotFound for
 // missing or cross-tenant requests.
 func (s *FileService) Get(ctx context.Context, appID, fileID string) (*domainfile.FileObject, error) {
-	return s.repo.GetByID(ctx, appID, fileID)
+	obj, err := s.repo.GetByID(ctx, appID, fileID)
+	if err != nil {
+		return nil, err
+	}
+	if obj == nil || obj.AppID != appID || !channelconnection.MatchesEnvironment(ctx, obj.EnvironmentID) {
+		return nil, domainfile.ErrFileNotFound
+	}
+	return obj, nil
 }
 
 // OpenContent returns the file's metadata and a reader over its bytes. The
 // caller MUST Close the reader. Cross-tenant requests return ErrFileNotFound.
 func (s *FileService) OpenContent(ctx context.Context, appID, fileID string) (*domainfile.FileObject, io.ReadCloser, error) {
-	obj, err := s.repo.GetByID(ctx, appID, fileID)
+	obj, err := s.Get(ctx, appID, fileID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -260,6 +269,9 @@ func (s *FileService) SetCleanupEnqueuer(c CleanupEnqueuer) { s.cleanup = c }
 // ErrFileNotFound. If the metadata delete succeeds but the bytes delete fails,
 // the file_id is enqueued for async cleanup by the worker.
 func (s *FileService) Delete(ctx context.Context, appID, fileID string) error {
+	if _, err := s.Get(ctx, appID, fileID); err != nil {
+		return err
+	}
 	if err := s.repo.Delete(ctx, appID, fileID); err != nil {
 		return err
 	}

@@ -10,7 +10,6 @@ import (
 
 	"github.com/the-monkeys/freerangenotify/internal/config"
 	"github.com/the-monkeys/freerangenotify/internal/container"
-	"github.com/the-monkeys/freerangenotify/internal/infrastructure/filestore"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/limiter"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/orchestrator"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/providers"
@@ -353,12 +352,16 @@ func main() {
 
 	// Wire signed-URL generator so URL-only channels (Slack, Teams) can
 	// resolve file_id attachments to publicly downloadable links.
-	if c.FileSigner != nil && cfg.Server.PublicURL != "" {
+	if c.FileService != nil && c.FileSigner != nil && cfg.Server.PublicURL != "" {
 		signer := c.FileSigner
 		baseURL := cfg.Server.PublicURL
-		processor.SetFileDownloadURL(func(appID, fileID string) string {
-			exp, sig := signer.Sign(appID, fileID)
-			return filestore.BuildSignedDownloadURL(baseURL, appID, fileID, exp, sig)
+		processor.SetFileDownloadURL(func(ctx context.Context, appID, fileID string) string {
+			file, err := c.FileService.Get(ctx, appID, fileID)
+			if err != nil {
+				return ""
+			}
+			link, _ := signer.DownloadURL(baseURL, appID, fileID, file.EnvironmentID)
+			return link
 		})
 		logger.Info("File download URL signer wired into worker")
 	}

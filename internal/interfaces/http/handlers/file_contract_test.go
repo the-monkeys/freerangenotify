@@ -17,6 +17,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/stretchr/testify/require"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	domainfile "github.com/the-monkeys/freerangenotify/internal/domain/file"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/filestore"
 	"github.com/the-monkeys/freerangenotify/internal/interfaces/http/middleware"
@@ -146,4 +147,51 @@ func parseUnix(t *testing.T, s string) int64 {
 	v, err := strconv.ParseInt(s, 10, 64)
 	require.NoError(t, err)
 	return v
+}
+
+func TestFileEnvironmentContentAndSignedLink(t *testing.T) {
+	svc, signer := contractFiles(t, 1000)
+	ctx := channelconnection.WithEnvironment(context.Background(), "development")
+	obj, err := svc.Upload(ctx, services.UploadInput{AppID: "app-a", Name: "dispatch.txt", MIMEType: "text/plain", DeclaredSize: 5, Reader: strings.NewReader("hello")})
+	require.NoError(t, err)
+	h := NewFileHandler(svc, signer, "", nil)
+	app := fiber.New()
+	app.Get("/v1/files/download/:id", h.PublicDownload)
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("app_id", "app-a")
+		c.Locals("environment_id", c.Get("Fixture-Scope"))
+		return c.Next()
+	})
+	app.Get("/mint/:id", h.DownloadURL)
+	app.Get("/body/:id", h.Content)
+	app.Get("/info/:id", h.Get)
+	app.Delete("/info/:id", h.Delete)
+	request := func(method, path, env string, status int) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, nil)
+		req.Header.Set("Fixture-Scope", env)
+		res, err := app.Test(req)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		require.Equal(t, status, res.StatusCode)
+		return string(body)
+	}
+	for _, env := range []string{"", "staging"} {
+		for _, route := range []string{"/body/", "/info/", "/mint/"} {
+			request("GET", route+obj.FileID, env, 404)
+		}
+		request("DELETE", "/info/"+obj.FileID, env, 404)
+	}
+	require.Equal(t, "hello", request("GET", "/body/"+obj.FileID, "development", 200))
+	var link struct {
+		URL string `json:"url"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(request("GET", "/mint/"+obj.FileID, "development", 200)), &link))
+	require.Equal(t, "development", urlQuery(t, link.URL, "environment_id"))
+	require.Equal(t, "hello", request("GET", link.URL, "", 200))
+	request("GET", strings.Replace(link.URL, "development", "staging", 1), "", 404)
+	exp, sig := signer.Sign("app-a", obj.FileID)
+	request("GET", filestore.BuildSignedDownloadURL("", "app-a", obj.FileID, exp, sig), "", 404)
 }

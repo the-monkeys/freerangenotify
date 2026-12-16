@@ -83,7 +83,7 @@ type NotificationProcessor struct {
 
 	// fileDownloadURL generates signed download URLs for file_id attachments.
 	// Used by channels that can't accept binary uploads (Slack, Teams).
-	fileDownloadURL providers.FileDownloadURLFunc
+	fileDownloadURL func(context.Context, string, string) string
 
 	wg       sync.WaitGroup
 	stopChan chan struct{}
@@ -123,7 +123,7 @@ func (p *NotificationProcessor) SetAttachmentResolver(r *services.AttachmentReso
 }
 
 // SetFileDownloadURL injects the signed-URL generator for file_id attachments.
-func (p *NotificationProcessor) SetFileDownloadURL(fn providers.FileDownloadURLFunc) {
+func (p *NotificationProcessor) SetFileDownloadURL(fn func(context.Context, string, string) string) {
 	p.fileDownloadURL = fn
 }
 
@@ -136,13 +136,20 @@ func (p *NotificationProcessor) withAttachmentResolver(ctx context.Context, noti
 	if p.attachmentResolver == nil || notif == nil || len(notif.Content.Attachments) == 0 {
 		return ctx
 	}
-	appID := notif.AppID
+	appID, env := notif.AppID, notif.EnvironmentID
 	fn := providers.AttachmentResolveFunc(func(c context.Context, atts []notification.Attachment) ([]*attachment.Resolved, error) {
-		return p.attachmentResolver.ResolveAll(c, appID, atts)
+		return p.attachmentResolver.ResolveAll(channelconnection.WithEnvironment(c, env), appID, atts)
 	})
 	ctx = context.WithValue(ctx, providers.AttachmentResolverKey, fn)
 	if p.fileDownloadURL != nil {
-		ctx = context.WithValue(ctx, providers.FileDownloadURLKey, p.fileDownloadURL)
+		scoped := channelconnection.WithEnvironment(ctx, env)
+		sign := providers.FileDownloadURLFunc(func(app, fileID string) string {
+			if app != appID {
+				return ""
+			}
+			return p.fileDownloadURL(scoped, appID, fileID)
+		})
+		ctx = context.WithValue(ctx, providers.FileDownloadURLKey, sign)
 	}
 	return ctx
 }

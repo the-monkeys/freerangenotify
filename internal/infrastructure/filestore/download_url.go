@@ -26,3 +26,26 @@ func BuildSignedDownloadURL(baseURL, appID, fileID string, exp int64, sig string
 	query := url.Values{"app_id": {appID}, "exp": {strconv.FormatInt(exp, 10)}, "sig": {sig}}
 	return base + "/v1/files/download/" + url.PathEscape(fileID) + "?" + query.Encode()
 }
+
+// Keep the original signed tuple and URL for default files. Non-default
+// signatures use a versioned namespace outside the file ID alphabet.
+func scopedFileID(fileID, environmentID string) string {
+	if environmentID == "" || environmentID == "default" {
+		return fileID
+	}
+	return "v2:" + encode([]byte(environmentID)) + ":" + fileID
+}
+
+// DownloadURL binds a signed link to the environment that owns the file.
+func (s *Signer) DownloadURL(baseURL, appID, fileID, environmentID string) (string, int64) {
+	exp, sig := s.Sign(appID, scopedFileID(fileID, environmentID))
+	link := BuildSignedDownloadURL(baseURL, appID, fileID, exp, sig)
+	if environmentID != "" && environmentID != "default" {
+		link += "&environment_id=" + url.QueryEscape(environmentID)
+	}
+	return link, exp
+}
+
+func (s *Signer) VerifyDownload(appID, fileID, environmentID, exp, sig string) error {
+	return s.VerifyQuery(appID, scopedFileID(fileID, environmentID), exp, sig)
+}
