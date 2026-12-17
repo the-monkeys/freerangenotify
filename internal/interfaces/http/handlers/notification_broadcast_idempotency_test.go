@@ -160,3 +160,25 @@ func TestBroadcastPartialResponseIsCachedBeforeAKeyCanResendRecipients(t *testin
 	require.Equal(t, float64(6001), response["total"])
 	require.Equal(t, true, response["partial"])
 }
+
+func TestBroadcastScheduledWorkflowRejectedBeforeDelivery(t *testing.T) {
+	svc := &partialBroadcastService{}
+	h := NewNotificationHandler(svc, zap.NewNop())
+	app := fiber.New()
+	app.Post("/broadcast", func(c *fiber.Ctx) error { c.Locals("app_id", "lark"); return h.Broadcast(c) })
+	req := httptest.NewRequest("POST", "/broadcast", strings.NewReader(`{"workflow_trigger_id":"print","channel":"email","priority":"normal","scheduled_at":"2030-12-16T10:15:00Z"}`))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := app.Test(req)
+	require.NoError(t, err)
+	defer res.Body.Close()
+	require.Zero(t, svc.calls.Load())
+	require.Equal(t, 400, res.StatusCode)
+	r := notification.BroadcastRequest{AppID: "lark", Channel: "email", Priority: "normal", WorkflowTriggerID: "print"}
+	require.NoError(t, r.Validate())
+	later := time.Now().Add(time.Hour)
+	r.ScheduledAt = &later
+	require.Error(t, r.Validate())
+	r.WorkflowTriggerID = ""
+	r.TemplateID = "invitation"
+	require.NoError(t, r.Validate())
+}

@@ -544,6 +544,10 @@ func (r *BroadcastRequest) Validate() error {
 	if !r.Priority.Valid() {
 		return ErrInvalidPriority
 	}
+	// Workflow fan-out has no delayed start. Never run a scheduled request early.
+	if r.WorkflowTriggerID != "" && r.ScheduledAt != nil {
+		return ErrScheduledWorkflow
+	}
 	// TemplateID required only when NOT triggering a workflow AND NOT using a Twilio Content Template (content_sid)
 	// or an FRN WhatsApp rich template (whatsapp_rich.template_id).
 	if r.WorkflowTriggerID == "" && r.TemplateID == "" {

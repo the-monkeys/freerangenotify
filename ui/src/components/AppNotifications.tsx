@@ -1235,10 +1235,16 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
 
     const handleBroadcastSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (broadcastWorkflowTriggerId && broadcastScheduleEnabled) return;
         setConfirmingBroadcast(true);
     };
 
     const executeBroadcast = async () => {
+        if (broadcastWorkflowTriggerId && broadcastScheduleEnabled) {
+            toast.error('Workflow broadcasts run immediately. Turn off scheduling or remove the workflow.');
+            setConfirmingBroadcast(false);
+            return;
+        }
         const scheduledAt = broadcastScheduleEnabled ? broadcastScheduledAt : undefined;
         if (broadcastScheduleEnabled && !scheduledAt) {
             toast.error('Choose a send time before scheduling.');
@@ -3000,6 +3006,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                     <div className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${broadcastScheduleEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
                                                 </div>
                                             </button>
+                                            {broadcastScheduleEnabled && broadcastWorkflowTriggerId && (
+                                                <p role="alert" className="px-4 pb-3 text-sm text-destructive">
+                                                    Workflow broadcasts run immediately. Turn off scheduling to run now, or remove the workflow to schedule a notification.
+                                                </p>
+                                            )}
                                             {broadcastScheduleEnabled && (
                                                 <div className="px-2 sm:px-4 pb-4 pt-1 space-y-2">
                                                     <Label htmlFor="broadcastScheduled">Send at</Label>
@@ -3075,7 +3086,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 <Button
                                                     type="submit"
                                                     className="bg-orange-600 hover:bg-orange-700 text-white"
-                                                    disabled={isSubmitting}
+                                                    disabled={isSubmitting || (broadcastScheduleEnabled && !!broadcastWorkflowTriggerId)}
                                                 >
                                                     {isSubmitting ? 'Processing...' : broadcastScheduleEnabled ? 'Schedule Broadcast' : 'Send Broadcast'}
                                                 </Button>
@@ -3100,7 +3111,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                         className="bg-orange-600 hover:bg-orange-700"
                                                         onClick={executeBroadcast}
                                                         type="button"
-                                                        disabled={isSubmitting}
+                                                        disabled={isSubmitting || (broadcastScheduleEnabled && !!broadcastWorkflowTriggerId)}
                                                     >
                                                         {isSubmitting ? 'Sending...' : 'Yes, Broadcast'}
                                                     </Button>

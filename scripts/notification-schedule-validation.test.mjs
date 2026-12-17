@@ -3,7 +3,7 @@ import test from 'node:test';
 import {loadUI,loadUIHandler} from './ui-render-helper.mjs';
 const path='components/AppNotifications.tsx';
 const timezone=loadUI('lib/timezone.ts');
-function exercise(mode,enabled,time,bulkTime=time){
+function exercise(mode,enabled,time,bulkTime=time,workflow=''){
  const state={requests:[],errors:[],busy:[],resets:0};
  const capture=async(_key,payload)=>{state.requests.push(JSON.parse(JSON.stringify(payload)));throw Error('captured request');};
  const template={id:'owned-template',name:'owned-template',channel:'email'};
@@ -17,7 +17,7 @@ function exercise(mode,enabled,time,bulkTime=time){
   nowInTimezone:timezone.nowInTimezone,scheduleToISO:timezone.localInTimezoneToISO,
   setQuickSending:v=>state.busy.push(v),setAdvSending:v=>state.busy.push(v),setIsSubmitting:v=>state.busy.push(v),setConfirmingBroadcast(){},
   parseCustomData:JSON.parse,dataInput:'{}',quickDigestRuleId:'',advDigestRuleId:'',broadcastDigestRuleId:'',digestRules:[],
-  broadcastWorkflowTriggerId:'',broadcastTopicKey:'',broadcastAttempt:{current:{body:'',key:'owned-key'}},setBroadcastOutcome(){},
+  broadcastWorkflowTriggerId:workflow,broadcastTopicKey:'',broadcastAttempt:{current:{body:'',key:'owned-key'}},setBroadcastOutcome(){},
   advRichContent:{},quickRichContent:{},isRichContentEmpty:()=>true,quickMedia:null,
   notificationsAPI:{send:capture,sendBulk:capture,broadcast:capture},quickSendAPI:{send:capture},
   toast:{error:m=>state.errors.push(m)},extractErrorMessage:e=>e.message,console:{error(){}},
@@ -60,4 +60,17 @@ test('only the time selected in the broadcast form may schedule a broadcast',asy
  await missing.run();
  assert.equal(missing.requests.length,0);
  assert.match(missing.errors[0],/time/);
+});
+
+test('workflow broadcasts never silently run early',async()=>{
+ const scheduled=exercise('broadcast',true,'2030-12-16T10:15:00Z',undefined,'letterpress');
+ await scheduled.run();
+ assert.equal(scheduled.requests.length,0);
+ assert.deepEqual(scheduled.busy,[]);
+ assert.match(scheduled.errors[0],/workflow.*immediate/i);
+ const now=exercise('broadcast',false,undefined,undefined,'letterpress');
+ await now.run();
+ assert.equal(now.requests.length,1);
+ assert.equal(now.requests[0].workflow_trigger_id,'letterpress');
+ assert.equal(now.requests[0].scheduled_at,undefined);
 });
