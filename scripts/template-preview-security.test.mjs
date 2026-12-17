@@ -68,7 +68,7 @@ test('recipient summary renders as text only on send previews with touch sized t
 test('preview audience follows the active mode without exposing endpoint URLs',()=>{
  const describe=(overrides)=>loadUIHandler('components/AppNotifications.tsx','describePreviewAudience',{
   previewSource:'quick',users:[{user_id:'maya',full_name:'Maya Bennett',email:'maya@example.com'}],quickTo:'maya',quickToManual:false,
-  isQuickWebhookLike:false,quickWebhookTarget:'',quickSelectedTemplate:null,selectedUsers:['ravi','maya'],selectedTargets:[],
+  isQuickWebhookLike:false,unavailableOverride:false,quickWebhookTarget:'',quickSelectedTemplate:null,selectedUsers:['ravi','maya'],selectedTargets:[],
   formData:{channel:'in_app'},WEBHOOK_LIKE_CHANNELS:['webhook'],formSelectedTemplate:null,broadcastAudience:'subscribers of topic “workshop”',
   ...overrides,
  })();
@@ -79,6 +79,7 @@ test('preview audience follows the active mode without exposing endpoint URLs',(
  assert.match(describe({previewSource:'advanced',selectedUsers:['ravi']}),/ravi/);
  assert.match(describe({previewSource:'broadcast'}),/topic.*workshop/);
  const target='https://hooks.example.com/private';
+ assert.equal(describe({isQuickWebhookLike:true,quickWebhookTarget:target,unavailableOverride:true}),'No webhook endpoint selected');
  for(const data of [{isQuickWebhookLike:true,quickWebhookTarget:target},{previewSource:'advanced',formData:{channel:'webhook'},selectedTargets:[target]}]){
   const text=describe(data);assert.match(text,/webhook/i);assert.doesNotMatch(text,/private|maya|ravi/i);
  }
