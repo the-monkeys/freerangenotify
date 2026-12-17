@@ -39,7 +39,8 @@ See the [running record](2026-12-02-local-smoke-resume-context.md) for dates, fi
 
 ## Scope and next actions
 
-- Baseline on 17 December before the preview retest was 59 P, 2 F, 13 N and 2 B. Keep the denominator fixed and log status changes. Historical UI regression evidence includes 575 passes in output/dec17-post-fanout-ui.log. Automated test counts are tracked separately.
+- Baseline on 17 December before the preview retest was 59 P, 2 F, 13 N and 2 B. Keep the denominator fixed and log status changes. Latest full UI regression before the Files focus fix passed 585/585 (output/dec17-after-stream-and-verify-ui.log). Automated test counts are tracked separately.
+- A05 logical expiry and physical cleanup after explicit deletion passed, including a real worker retry on 17 December. Automatic physical expiry is unsupported. Its original checkpoint remains unverified.
 - A14 subscriber SSE passed with two local websites, two live apps and a restricted Viewer. Wider API behavior still needs verification. Preserve existing server clients and keep private credentials out of client examples. A permissive preflight alone does not establish access to data.
 - Billing evidence covers scratch mock payments only. Original mounts and 64 fingerprints were restored. Enabled role and metering tests need safe isolation. Keep the original data untouched. ENV concurrency across processes needs a controlled simulation on the existing machine.
 - G07 and G08 wait for Dave's test setup. Both mock paths passed. Push is on hold, WhatsApp is excluded, and Slack and Teams are deferred. Discord relay delivery passed. Native voting and direct worker delivery remain unverified. No live charge was attempted. Record any later scope change separately.

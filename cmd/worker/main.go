@@ -366,9 +366,8 @@ func main() {
 		logger.Info("File download URL signer wired into worker")
 	}
 
-	// File orphan cleanup: wire enqueuer into FileService + start drain loop.
+	// The shared FileService setup enqueues failures from the API and worker.
 	if c.FileService != nil && c.FileStore != nil {
-		c.FileService.SetCleanupEnqueuer(NewFileCleanupEnqueuer(c.RedisClient))
 		go StartFileCleanupLoop(processorCtx, c.RedisClient, c.FileStore, logger)
 		logger.Info("File cleanup loop started")
 	}

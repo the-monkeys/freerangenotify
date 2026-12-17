@@ -679,6 +679,8 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 			logger,
 		)
 
+		container.FileService.SetCleanupEnqueuer(filestore.NewCleanupQueue(container.RedisClient, logger))
+
 		if len(fsCfg.SigningKeys) > 0 {
 			ttl := time.Duration(fsCfg.SignedURLTTLSeconds) * time.Second
 			signer, sErr := filestore.NewSigner(ttl, fsCfg.SigningKeys...)
