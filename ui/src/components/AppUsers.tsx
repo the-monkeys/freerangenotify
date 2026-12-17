@@ -336,8 +336,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
             <CardContent>
                 {importProgress && <p role="status" aria-label="CSV import progress" className="mb-4 whitespace-pre-wrap text-sm">{importProgress}</p>}
                 <SearchInputWithClear
-                    className="mb-4 max-w-md [&>button]:right-0 [&>button]:grid [&>button]:size-11 [&>button]:place-items-center"
-                    inputClassName="min-h-11 pr-11 [&::-webkit-search-cancel-button]:hidden"
+                    className="mb-4 max-w-md"
                     type="search"
                     placeholder="Find subscribers"
                     ariaLabel="Search subscribers by email, name, ID or phone"

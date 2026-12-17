@@ -106,7 +106,7 @@ const UserSearchSelect: React.FC<UserSearchSelectProps> = ({
                         placeholder="Search by email, name, ID, phone..."
                         value={search}
                         onChange={changeSearch}
-                        inputClassName="min-h-11 text-sm"
+                        inputClassName="text-sm"
                         autoFocus
                     />
                 </div>

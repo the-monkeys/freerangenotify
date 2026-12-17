@@ -1425,3 +1425,10 @@ All rows refer to the same retained local project and fictional Cedar Parcel Dis
 
 - Original links measured 17–43 px high at 390 px, some split between lines. All four red regressions passed after giving each guide a separate wrapping target. 17 related tests and UI build passed. Applied only Notifications, Files, AppDetail and WorkspaceBilling to the running UI after matching baselines.
 - Inbuilt browser, 18 viewport settings per link. All 72 observations met 44 px both ways, with no clipped text or right edge. Enter at phone size opened Notifications and delivery lifecycle, Files and attachments, Getting started, and Pricing and credits at their respective hrefs. Browser Back restored the correct page in each case. Restored normal viewport, dark theme and the Lark & Finch app.
+
+### 17 December 2026 IST - Search controls and recipient preview
+
+- Serial run started at 16ba5d29 passed 624/624 in 102 files, 433.27 s, zero skips (output/dec17-ui-16ba5d29.log). The search edits began during the run. Treat this as an intermediate regression.
+- Inbuilt browser on Lark & Finch, 320 px. Status and Channel filters had 9 and 7 options respectively with 44 px rows and stayed in bounds. Escape retained All. The long In-App template did not overflow. Send stayed disabled until selecting Maya Bennett. Preview then displayed her name, address and the letterpress text. No send.
+- Both pickers had a 20x20 clear button. The bulk field measured 32 px high. Enter on Clear search left focus outside the field. Moved sizing from the subscriber page into SearchInput and focused the field before clearing. Three new tests failed before, then all 15 focused checks and the UI build passed. Deployed only three source files to the same UI with baseline checks.
+- Inbuilt retest at 320, 390, 768 and 1440 px in Quick Send, Bulk Send and Subscribers. All 12 returned an empty query and focus in the input after Enter with a 44x44 button, 44 px input and 44 px right padding. Both subscribers visible afterward. Bulk dialog width and row labeling remain separate work.
