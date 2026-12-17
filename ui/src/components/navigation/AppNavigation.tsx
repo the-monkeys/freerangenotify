@@ -17,7 +17,7 @@ export function AppBottomNavigation() {
   const tabParam = params.get('tab') as TabId | null;
   const selected = tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'overview';
   const style = 'flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] text-muted-foreground aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground aria-[current=page]:font-semibold';
-  return <nav aria-label="Application navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-background px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] lg:hidden">
+  return <nav aria-label="Application navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-[1fr_minmax(max-content,1fr)_minmax(max-content,1fr)_1fr_1fr] border-t border-border bg-background px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] lg:hidden">
     {primary.map(id => {
       const tab = ALL_TABS.find(item => item.id === id)!;
       return <GuardedLink key={id} to={navigation.tabHref(id)} aria-label={label(tab)} aria-current={!navigation.more && selected === id ? 'page' : undefined} className={style}>{tab.icon}<span>{id === 'biz-billing' ? 'Billing' : label(tab)}</span></GuardedLink>;

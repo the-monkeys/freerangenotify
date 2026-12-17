@@ -1555,12 +1555,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
             <CardHeader>
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
                     <CardTitle>Notifications</CardTitle>
-                    {canWrite && <div className="flex items-center gap-2 flex-wrap">
+                    {canWrite && <div className="grid grid-cols-1 min-[390px]:grid-cols-2 gap-2 max-sm:[&>button:last-child]:col-span-full sm:flex sm:flex-wrap sm:items-center sm:justify-end">
                         <Button variant="outline" size="sm" className="min-h-11" onClick={handleMarkPageRead} disabled={bulkActing || !notifications.some(item => item.user_id && (item.status === 'sent' || item.status === 'delivered'))} title="Mark unread sent or delivered notifications on this page as read">
-                            <CheckSquare className="h-3.5 w-3.5 mr-1.5" />Mark page read
+                            <CheckSquare className="h-3.5 w-3.5 sm:mr-1.5" />Mark page read
                         </Button>
                         <Button variant="outline" size="sm" className="min-h-11" onClick={() => setShowBatchSend(true)} title="Upload CSV to send batch notifications">
-                            <Send className="h-3.5 w-3.5 mr-1.5" />Batch CSV Upload
+                            <Send className="h-3.5 w-3.5 sm:mr-1.5" />Batch CSV Upload
                         </Button>
                         <Button
                             size="sm"
