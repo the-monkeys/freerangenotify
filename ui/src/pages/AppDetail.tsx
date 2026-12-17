@@ -1008,7 +1008,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                     </div>
                                 </Accordion>
                                 <div className="flex justify-end pt-4">
-                                    <Button type="submit">Save Configuration</Button>
+                                    <Button type="submit" className="min-h-11">Save Configuration</Button>
                                 </div>
                             </form>
                             <Accordion type="multiple" defaultValue={["sms-channel"]} className="w-full">

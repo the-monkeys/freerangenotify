@@ -44,6 +44,14 @@ test('Library loading and return navigation retain the selected environment',asy
 });
 
 
+test('Save Configuration remains a full height action at desktop widths', () => {
+ const nodes = [];
+ panelKeys('settings', '', node => nodes.push(node));
+ const save = nodes.find(node => node.props.type === 'submit' && node.props.children === 'Save Configuration');
+ assert.ok(save);
+ assert.match(save.props.className || '', /(?:^| )min-h-11(?: |$)/);
+});
+
 test('settings save, fields and toggle labels provide large targets on small screens', () => {
  const nodes = [];
  panelKeys('settings', '', node => nodes.push(node));
