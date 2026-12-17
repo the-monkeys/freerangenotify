@@ -39,3 +39,10 @@ test('removed or absent opener leaves default focus behavior available',()=>{
 test('both delete confirmation actions retain the requested touch target',()=>{
  const f=fixture();for(const button of f.buttons)assert.match(button.props.className,/\bmin-h-11\b/);
 });
+
+test('long IDs can wrap inside a constrained confirmation without widening its action row',()=>{
+ const {content}=fixture();
+ assert.match(content.props.className,/grid-cols-1/);
+ assert.match(content.props.className,/overflow-wrap:anywhere/);
+ assert.match(content.props.className,/overflow-y-auto/);
+});
