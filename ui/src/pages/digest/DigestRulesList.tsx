@@ -180,6 +180,11 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
     // Run history (digested notifications)
     const [viewingRule, setViewingRule] = useState<DigestRule | null>(null);
 
+    const [showRequiredErrors, setShowRequiredErrors] = useState(false);
+    const missingName = showRequiredErrors && !formName.trim();
+    const missingKey = showRequiredErrors && !formKey.trim();
+    const missingTemplate = showRequiredErrors && !formTemplateId;
+
     const handleAppSelect = async (appId: string | null) => {
         if (!appId) return;
         try {
@@ -203,6 +208,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
         setFormChannel('email');
         setFormTemplateId('');
         setFormMaxBatch(50);
+        setShowRequiredErrors(false);
         setShowEditor(true);
     };
 
@@ -214,6 +220,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
         setFormChannel(rule.channel);
         setFormTemplateId(rule.template_id);
         setFormMaxBatch(rule.max_batch);
+        setShowRequiredErrors(false);
         setShowEditor(true);
     };
 
@@ -231,8 +238,16 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
 
     const handleSave = async () => {
         if (!canWrite) return;
-        if (!apiKey || !formName.trim() || !formKey.trim() || !formTemplateId) {
-            toast.error('Name, Digest Key, and Template are required');
+        if (!apiKey) {
+            toast.error('Select an application before saving a rule.');
+            return;
+        }
+        const missing = !formName.trim() ? 'name' : !formKey.trim() ? 'key' : !formTemplateId ? 'template' : null;
+        if (missing) {
+            setShowRequiredErrors(true);
+            const field = document.getElementById(`${formId}-${missing}`);
+            field?.focus({ preventScroll: true });
+            field?.scrollIntoView({ block: 'center', inline: 'nearest' });
             return;
         }
         setSaving(true);
@@ -526,11 +541,13 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
                 <div className="space-y-4">
                     <div className="space-y-2">
                         <Label htmlFor={`${formId}-name`}> Name <span className="text-destructive">*</span></Label>
-                        <Input id={`${formId}-name`} value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="e.g., Comment Digest" className="min-h-11" aria-required="true" />
+                        <Input id={`${formId}-name`} value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="e.g., Comment Digest" className="min-h-11" aria-required="true" aria-invalid={missingName || undefined} aria-describedby={missingName ? `${formId}-name-error` : undefined} />
+                        {missingName && <p id={`${formId}-name-error`} className="text-sm text-destructive">Enter a name for this rule.</p>}
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor={`${formId}-key`}> Digest Key <span className="text-destructive">*</span></Label>
-                        <Input id={`${formId}-key`} value={formKey} onChange={(e) => setFormKey(e.target.value)} placeholder="e.g., comments" className="font-mono min-h-11" aria-required="true" />
+                        <Input id={`${formId}-key`} value={formKey} onChange={(e) => setFormKey(e.target.value)} placeholder="e.g., comments" className="font-mono min-h-11" aria-required="true" aria-invalid={missingKey || undefined} aria-describedby={missingKey ? `${formId}-key-error` : undefined} />
+                        {missingKey && <p id={`${formId}-key-error`} className="text-sm text-destructive">Enter a digest key to group notifications.</p>}
                         <p className="text-xs text-muted-foreground">Notifications with this key will be grouped together</p>
                     </div>
                     <div className="space-y-2">
@@ -557,7 +574,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
                     <div className="space-y-2">
                         <Label htmlFor={`${formId}-template`}> Template <span className="text-destructive">*</span></Label>
                         <Select value={formTemplateId} onValueChange={setFormTemplateId} disabled={loadingTemplates}>
-                            <SelectTrigger id={`${formId}-template`} className={automationTriggerClass} aria-required="true">
+                            <SelectTrigger id={`${formId}-template`} className={automationTriggerClass} aria-required="true" aria-invalid={missingTemplate || undefined} aria-describedby={missingTemplate ? `${formId}-template-error` : undefined}>
                                 <SelectValue placeholder="Select a template" />
                             </SelectTrigger>
                             <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
@@ -574,6 +591,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
                             </SelectContent>
                         </Select>
                         <p className="text-xs text-muted-foreground">Templates are filtered by the selected channel.</p>
+                        {missingTemplate && <p id={`${formId}-template-error`} className="text-sm text-destructive">Choose a template for this channel.</p>}
                         {formTemplateId && !templates.find(t => t.id === formTemplateId) && (
                             <p className="text-xs text-amber-600">Using custom template ID: {formTemplateId}</p>
                         )}
@@ -583,7 +601,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
                         <Input id={`${formId}-max-batch`} className="min-h-11" type="number" value={formMaxBatch} onChange={(e) => setFormMaxBatch(Number(e.target.value))} min={1} max={1000} />
                     </div>
                     <div className="flex items-center gap-2 pt-2">
-                        <Button type="button" className="min-h-11" onClick={handleSave} disabled={saving}>
+                        <Button type="button" className="min-h-11" onClick={handleSave} disabled={saving || loadingTemplates}>
                             {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                             {editingRule ? 'Update' : 'Create'}
                         </Button>

@@ -42,3 +42,24 @@ test('read-only membership exits before any digest save effects', async () => {
   const save = loadUIHandler('pages/digest/DigestRulesList.tsx', 'handleSave', { canWrite:false });
   assert.equal(await save(), undefined);
 });
+
+for (const [formName, formKey, expectedField] of [
+  ['  ', '', 'name'],
+  ['Workshop updates', '  ', 'key'],
+  ['Workshop updates', 'workshop', 'template'],
+]) {
+  test('missing digest ' + expectedField + ' focuses the first invalid control without sending', async () => {
+    const events = [];
+    const save = loadUIHandler('pages/digest/DigestRulesList.tsx', 'handleSave', {
+      canWrite: true, apiKey: 'dashboard:owned-app', formId: 'rule', formName, formKey, formTemplateId: '',
+      setShowRequiredErrors: value => events.push(value),
+      document: { getElementById: id => ({
+        focus: () => events.push(id),
+        scrollIntoView: options => events.push(options.block),
+      }) },
+      toast: { error: () => assert.fail('Keep field errors visible beside the control') },
+    });
+    await save();
+    assert.deepEqual(events, [true, 'rule-' + expectedField, 'center']);
+  });
+}
