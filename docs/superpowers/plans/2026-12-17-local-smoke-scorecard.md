@@ -1,0 +1,46 @@
+# FreeRange Notify local release checks, 17 December 2026 IST
+
+**59/76 passed (77.6%). 61/76 executed (80.3%).** 2 failed, 13 unverified and 2 awaiting external access. Release sign-off remains open.
+
+The 5 December count of 3/16 measured checkpointed areas. It predates the return of Environments to scope. This new fixed sample tracks four named checkpoints per area plus eight release checks. Each has equal weight regardless of effort. The percentages apply only to these checkpoints. Full case inventory across controls, roles, states and viewports is unfinished. Earlier passes still belong to their original builds. Recheck affected paths on the final candidate.
+
+See the [running record](2026-12-02-local-smoke-resume-context.md) for dates, fixtures, builds, outcomes and evidence paths. Numbers refer to its lines on 17 December. The [completion plan](2026-12-05-local-smoke-completion-plan.md) defines the wider scope. P means passed, F means failed, N means unverified or inconclusive, B means blocked. Count P and F as executed. Use area ID plus column to track each result. L means the main page had no document overflow at 390, 768 and 1440 CSS pixels in the inbuilt browser (line 414). It says nothing about individual popovers or devices.
+
+| Area | Core | L | Access | Additional outcome | Record |
+| --- | --- | --- | --- | --- | --- |
+| A01 Overview | P Edit description and reload | P | P Viewer cannot save | P Switch apps and retain correct identity | 391, 502–527, 556 |
+| A02 Subscribers | P Edit and preserve ID | P | P Viewer can search without write actions | P Invalid CSV rejected and repeat import skips duplicates | 392, 502–527, 556 |
+| A03 Templates and Library | P Save two versions then roll back to v3 | P | P Viewer can preview without editing | P 85 reference templates retain IDs and versions | 393, 502–527, 556, legacy hash 9319d799a295 |
+| A04 Notifications | P Mailpit attachment matches sent content | P | P Viewer has read-only history | F Show intended recipient before sending from a template | 495–558, missing audience reproduced in output/audience-red.log |
+| A05 Files | P Upload then download matching bytes | P | P Viewer can read without uploading | N Physical cleanup of expired files beyond the 410 response | 395, 502–527, 556 |
+| A06 Digest Rules | P Batch per recipient | P | P Viewer history and Editor edit | P Disable queued In-App digest and confirm suppression | 598–660 |
+| A07 Workflows | P Trigger once per reader for 16 topic members | P | P Viewer cannot cancel, Editor can | P Waiting Digest survives worker restart | 665–710, 869, 953 |
+| A08 Schedules | P Observe live scheduled execution | P | P Viewer has read-only history | N Daylight-saving gap and repeat behavior on live worker | 398, 873, 886–887 |
+| A09 Topics | P Add, reload, remove member | P | P Viewer can only read audience | P Search and clear selection across 15 + 1 entries | 399, 874, 941 |
+| A10 Team | P Join with fresh invitation code | P | P Revoked viewer loses access | N Reproduce first-code entry consistently after inconclusive run | 870–872, 878 |
+| A11 Providers | P Register and select configured provider | P | P Viewer has no register or remove action | P Discord readback through relay with PNG, file, link and poll text | 550–558, 595–596 |
+| A12 Import | P Link templates and verify after reload | P | P Restricted roles cannot change resource links | P Unlink and recheck source and target | 875, 961–975 |
+| A13 Settings | P Save retry configuration and reload | P | P Restrict changes to Owner and Admin | P Keyboard operate SMS and OTP sections independently | 281, 405, 875, 1008–1012 |
+| A14 Integration | P Owner key rotation invalidates earlier key | P | P Viewer cannot reveal key | F Per-app browser origin control and proxy consistency | 294–297, 364, 875–876 |
+| A15 Billing Setup | P Mock INR 147.50 checkout | P | N Restricted role in enabled billing fixture | P Partial and full refund with replay protection | 490–494 |
+| A16 Billing & Licensing | P Filter by app and return to All | P | N Restricted role on enabled account | N End-to-end usage metering and balance reconciliation | 403, 494 |
+| ENV Environments | P Promote resources with linked references | P | P Only Owner sees management | N Partial promotion under contention across separate processes | 860–865, 954 |
+
+## Shared release checks
+
+- G01 N Final candidate compatibility and rollback with legacy template, workflow and digest data
+- G02 N Final candidate cross-application access regression across all affected routes
+- G03 N All remaining dialogs, dropdowns, long labels and error states across planned breakpoints
+- G04 N Keyboard and focus order, contrast, zoom, landscape and reduced motion across critical paths
+- G05 N Built asset timings, 20 samples and concurrency 1/5/10
+- G06 N Final candidate full automation and live browser regression
+- G07 B Live MSG91 normal SMS with approved test credentials and handset
+- G08 B Live MSG91 OTP with approved test credentials and handset
+
+## Scope and next actions
+
+- Baseline on 17 December before the preview retest was 59 P, 2 F, 13 N and 2 B. Keep the denominator fixed and log status changes. Historical UI regression evidence includes 575 passes in output/dec17-post-fanout-ui.log. Automated test counts are tracked separately.
+- A14 needs implementation and a two-application browser test. Preserve existing server clients and keep private credentials out of client examples. A permissive preflight alone does not establish access to data.
+- Billing evidence covers scratch mock payments only. Original mounts and 64 fingerprints were restored. Enabled role and metering tests need safe isolation. Keep the original data untouched. ENV concurrency across processes needs a controlled simulation on the existing machine.
+- G07 and G08 wait for Dave's test setup. Both mock paths passed. Push is on hold, WhatsApp is excluded, and Slack and Teams are deferred. Discord relay delivery passed. Native voting and direct worker delivery remain unverified. No live charge was attempted. Record any later scope change separately.
+- Local estimate of 3–5 focused working days assumes a stable shared machine, safe fixture access and no major new defect. No date for externally dependent checks. No CI, push, deployment or production measurement. Fictional users, messages and invoices are excluded from growth and revenue figures.

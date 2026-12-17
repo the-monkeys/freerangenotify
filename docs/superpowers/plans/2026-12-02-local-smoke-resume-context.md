@@ -1196,3 +1196,8 @@ All rows refer to the same retained local project and fictional Cedar Parcel Dis
 - Refined phone button grid passed 95 tests and build. Verified both columns measured 129 by 44 at 320 and 163 by 44 at 390. Archive, Mark Read, Snooze 1h and Snooze 24h each measured 44 px high at 768 and 1440 as well. No additional message or archive request. CSS text balancing alone still left single letters, so added optional breaks at word separators. Evidence output/deliveryfit*, output/deliveryfit2*, output/deliveryfit3*.
 
 - Final deliveryfit3 build passed TypeScript/Vite and 96/96 focused tests. After reload at 320, 390, 768 and 1440 the inbuilt browser measured zero page and history table overflow and at least 44 by 44 for both selection labels. Dark phone view wrapped the template and address at separators with no stray last letters. Row text retained the exact identifier and address. No send or change to the receipt.
+
+### 17 December 2026 IST — Fixed local progress sample
+
+- [Scorecard](2026-12-17-local-smoke-scorecard.md) records 68 area checks and eight release checks. Initial count 59 passed, two failed, 13 unverified and two blocked. Preserve the same denominator for comparisons and update the status when supported by a retest. This replaces use of the old 3/16 checkpoint figure in updates. The exhaustive case count is still unknown.
+- History layout commit bcd8fb0e. Next open A04 issue is the missing audience in the preview. A14 origin configuration remains open. Billing evidence is mock only. No production users or distribution metrics measured.
