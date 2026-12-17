@@ -3,9 +3,11 @@ package services
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/schedule"
 	"github.com/the-monkeys/freerangenotify/internal/domain/topic"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
@@ -80,7 +82,7 @@ func (s *scheduleService) Get(ctx context.Context, id, appID string) (*schedule.
 	if err != nil {
 		return nil, errors.NotFound("schedule", id)
 	}
-	if sch.AppID != appID {
+	if sch == nil || sch.AppID != appID || !channelconnection.MatchesEnvironment(ctx, sch.EnvironmentID) {
 		return nil, errors.NotFound("schedule", id)
 	}
 	return sch, nil
@@ -101,7 +103,7 @@ func (s *scheduleService) Update(ctx context.Context, id, appID string, req *sch
 	if err != nil {
 		return nil, errors.NotFound("schedule", id)
 	}
-	if sch.AppID != appID {
+	if sch == nil || sch.AppID != appID || !channelconnection.MatchesEnvironment(ctx, sch.EnvironmentID) {
 		return nil, errors.NotFound("schedule", id)
 	}
 
@@ -130,6 +132,10 @@ func (s *scheduleService) Update(ctx context.Context, id, appID string, req *sch
 		sch.Payload = req.Payload
 	}
 	if req.Status != nil {
+		if sch.Status == "inactive" && *req.Status == "active" {
+			resumed := time.Now().UTC()
+			sch.ResumedAt = &resumed
+		}
 		sch.Status = *req.Status
 	}
 
@@ -144,7 +150,7 @@ func (s *scheduleService) Delete(ctx context.Context, id, appID string) error {
 	if err != nil {
 		return errors.NotFound("schedule", id)
 	}
-	if sch.AppID != appID {
+	if sch == nil || sch.AppID != appID || !channelconnection.MatchesEnvironment(ctx, sch.EnvironmentID) {
 		return errors.NotFound("schedule", id)
 	}
 	return s.repo.Delete(ctx, id)

@@ -95,6 +95,7 @@ type BulkSendNotificationRequest struct {
 	TemplateID  string                 `json:"template_id,omitempty"`
 	Category    string                 `json:"category,omitempty"`
 	ScheduledAt *time.Time             `json:"scheduled_at,omitempty"`
+	Recurrence  *RecurrenceRequest     `json:"recurrence,omitempty"`
 	Metadata    map[string]interface{} `json:"metadata,omitempty"` // Digest: {"digest_key": "rule_key"}
 	MediaURL    string                 `json:"media_url,omitempty" validate:"omitempty,url"`
 
@@ -109,6 +110,14 @@ type BulkSendNotificationRequest struct {
 
 // ToBulkSendRequest converts DTO to domain BulkSendRequest
 func (r *BulkSendNotificationRequest) ToBulkSendRequest(appID string) notification.BulkSendRequest {
+	var recurrence *notification.Recurrence
+	if r.Recurrence != nil {
+		recurrence = &notification.Recurrence{
+			CronExpression: r.Recurrence.CronExpression,
+			EndDate:        r.Recurrence.EndDate,
+			Count:          r.Recurrence.Count,
+		}
+	}
 	return notification.BulkSendRequest{
 		AppID:       appID,
 		UserIDs:     r.UserIDs,
@@ -120,6 +129,7 @@ func (r *BulkSendNotificationRequest) ToBulkSendRequest(appID string) notificati
 		TemplateID:  r.TemplateID,
 		Category:    r.Category,
 		ScheduledAt: r.ScheduledAt,
+		Recurrence:  recurrence,
 		Metadata:    r.Metadata,
 		MediaURL:    r.MediaURL,
 		Attachments: r.Attachments,
@@ -165,6 +175,7 @@ type NotificationResponse struct {
 	Content        *NotificationContentResponse `json:"content"`
 	TemplateID     string                       `json:"template_id,omitempty"`
 	ScheduledAt    *time.Time                   `json:"scheduled_at,omitempty"`
+	Recurrence     *notification.Recurrence     `json:"recurrence,omitempty"`
 	SentAt         *time.Time                   `json:"sent_at,omitempty"`
 	DeliveredAt    *time.Time                   `json:"delivered_at,omitempty"`
 	ReadAt         *time.Time                   `json:"read_at,omitempty"`
@@ -177,7 +188,7 @@ type NotificationResponse struct {
 
 // FromNotification converts domain Notification to response DTO
 func FromNotification(n *notification.Notification) *NotificationResponse {
-	return &NotificationResponse{
+	out := &NotificationResponse{
 		NotificationID: n.NotificationID,
 		AppID:          n.AppID,
 		UserID:         n.UserID,
@@ -198,6 +209,7 @@ func FromNotification(n *notification.Notification) *NotificationResponse {
 		},
 		TemplateID:   n.TemplateID,
 		ScheduledAt:  n.ScheduledAt,
+		Recurrence:   n.Recurrence,
 		SentAt:       n.SentAt,
 		DeliveredAt:  n.DeliveredAt,
 		ReadAt:       n.ReadAt,
@@ -207,6 +219,13 @@ func FromNotification(n *notification.Notification) *NotificationResponse {
 		CreatedAt:    n.CreatedAt,
 		UpdatedAt:    n.UpdatedAt,
 	}
+	if n.Metadata["otp_request_id"] != nil {
+		out.Content = &NotificationContentResponse{Title: "Verification code", Body: "[Verification code hidden]"}
+		if out.ErrorMessage != "" {
+			out.ErrorMessage = "OTP delivery failed"
+		}
+	}
+	return out
 }
 
 // NotificationListResponse represents the API response for a list of notifications

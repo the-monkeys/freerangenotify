@@ -544,6 +544,10 @@ func (r *BroadcastRequest) Validate() error {
 	if !r.Priority.Valid() {
 		return ErrInvalidPriority
 	}
+	// Workflow fan-out has no delayed start. Never run a scheduled request early.
+	if r.WorkflowTriggerID != "" && r.ScheduledAt != nil {
+		return ErrScheduledWorkflow
+	}
 	// TemplateID required only when NOT triggering a workflow AND NOT using a Twilio Content Template (content_sid)
 	// or an FRN WhatsApp rich template (whatsapp_rich.template_id).
 	if r.WorkflowTriggerID == "" && r.TemplateID == "" {
@@ -722,8 +726,15 @@ func (r *SendRequest) Validate() error {
 			return ErrTemplateRequired
 		}
 	}
+	// After-send triggers run on initial enqueue, before any deferred delivery.
+	if r.WorkflowTriggerID != "" && (r.ScheduledAt != nil || r.Recurrence != nil) {
+		return ErrWorkflowTiming
+	}
 	if r.ScheduledAt != nil && r.ScheduledAt.Before(time.Now()) {
 		return ErrInvalidScheduleTime
+	}
+	if err := validateRecurrence(r.Recurrence, r.ScheduledAt); err != nil {
+		return err
 	}
 	if err := ValidateAttachments(r.Attachments); err != nil {
 		return err
@@ -779,6 +790,9 @@ func (r *BulkSendRequest) Validate() error {
 	}
 	if r.ScheduledAt != nil && r.ScheduledAt.Before(time.Now()) {
 		return ErrInvalidScheduleTime
+	}
+	if err := validateRecurrence(r.Recurrence, r.ScheduledAt); err != nil {
+		return err
 	}
 	if err := ValidateAttachments(r.Attachments); err != nil {
 		return err

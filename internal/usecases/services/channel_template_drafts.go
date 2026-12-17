@@ -135,6 +135,9 @@ func (s *whatsappRichTemplateService) SubmitDraft(ctx context.Context, appID, id
 			snap.AccountID = wa.AccountSID
 		}
 	}
+	if snap.Provider != "meta" || channelconnection.IsRetiredProvider(old.ProviderType) {
+		return nil, channelconnection.ErrProviderRetired
+	}
 	if err = EnsureExclusiveTemplateAccount(ctx, s.appRepo, s.connections, appID, channelconnection.EnvironmentID(ctx), snap.Provider, snap.AccountID, ""); err != nil {
 		return nil, err
 	}
@@ -172,7 +175,7 @@ func (s *whatsappRichTemplateService) SubmitDraft(ctx context.Context, appID, id
 			next.Providers.Meta, err = s.submitToMeta(ctx, submit, wa)
 		}
 	} else {
-		next.Providers.Twilio, err = s.submitToTwilio(ctx, &next, wa)
+		return nil, channelconnection.ErrProviderRetired
 	}
 	if err != nil {
 		next.ApprovalState = "submission_unknown"

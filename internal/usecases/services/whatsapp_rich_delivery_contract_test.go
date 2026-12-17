@@ -72,12 +72,12 @@ func TestStoredWhatsAppRichDeliveryContract(t *testing.T) {
 			defer client.Del(ctx, key)
 			require.NoError(t, client.Del(ctx, key).Err())
 			if kind == whatsapp.KindList {
-				_, err = dispatch.PrepareChannelDelivery(ctx, makeNotification(), recipient)
+				_, err = dispatch.PrepareChannelDelivery(channelconnection.WithMSG91Admission(ctx), makeNotification(), recipient)
 				require.Error(t, err)
 				require.NoError(t, client.Set(ctx, key, "1", time.Minute).Err())
 			}
 			n := makeNotification()
-			prepared, err := dispatch.PrepareChannelDelivery(ctx, n, recipient)
+			prepared, err := dispatch.PrepareChannelDelivery(channelconnection.WithMSG91Admission(ctx), n, recipient)
 			require.NoError(t, err)
 			expected := "template"
 			if kind == whatsapp.KindList {
@@ -110,7 +110,7 @@ func TestStoredWhatsAppRichDeliveryContract(t *testing.T) {
 					raw.Content.Data[k] = v
 				}
 			}
-			rawPrepared, err := dispatch.PrepareChannelDelivery(ctx, raw, recipient)
+			rawPrepared, err := dispatch.PrepareChannelDelivery(channelconnection.WithMSG91Admission(ctx), raw, recipient)
 			require.NoError(t, err)
 			require.Equal(t, prepared.PayloadKind, rawPrepared.PayloadKind)
 			require.Equal(t, prepared.Snapshot.AccountID, rawPrepared.Snapshot.AccountID)

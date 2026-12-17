@@ -80,6 +80,16 @@ func redactSettings(fields map[string]interface{}, prefix string, configured map
 // PreserveSettingsSecrets accepts old request shapes but does not turn blank or
 // masked display fields into replacement credentials. Clear is a separate action.
 func PreserveSettingsSecrets(current, incoming application.Settings, clear []string) (application.Settings, error) {
+	if incoming.APIOrigins == nil {
+		incoming.APIOrigins = current.APIOrigins
+	} else if err := incoming.NormalizeAPIOrigins(); err != nil {
+		return current, err
+	}
+	if incoming.StreamOrigins == nil {
+		incoming.StreamOrigins = current.StreamOrigins
+	} else if err := incoming.NormalizeStreamOrigins(); err != nil {
+		return current, err
+	}
 	oldRaw, _ := json.Marshal(current)
 	newRaw, _ := json.Marshal(incoming)
 	var oldFields, newFields map[string]interface{}
@@ -126,6 +136,12 @@ func MergeSettingsPatch(current application.Settings, raw []byte, clear []string
 	if err := json.Unmarshal(raw, &patch); err != nil {
 		return current, err
 	}
+	if origins, ok := patch["api_origins"]; ok && origins == nil {
+		return current, application.ErrStreamOrigin
+	}
+	if origins, ok := patch["stream_origins"]; ok && origins == nil {
+		return current, application.ErrStreamOrigin
+	}
 	mergePresentFields(merged, patch)
 	encoded, err := json.Marshal(merged)
 	if err != nil {
@@ -138,7 +154,22 @@ func MergeSettingsPatch(current application.Settings, raw []byte, clear []string
 	if incoming.EmailConfig != nil && incoming.EmailConfig.SMTP != nil && incoming.EmailConfig.SMTP.Port == 0 {
 		incoming.EmailConfig.SMTP.Port = 587
 	}
-	return PreserveSettingsSecrets(current, incoming, clear)
+	next, err := PreserveSettingsSecrets(current, incoming, clear)
+	if err != nil {
+		return current, err
+	}
+	// A missing event is an unchanged partial update. An explicit null removes
+	// only that event, even when the last entry disappears from the stored map.
+	inbound, _ := patch["inbound_webhook_config"].(map[string]interface{})
+	events, _ := inbound["event_mapping"].(map[string]interface{})
+	if next.InboundWebhookConfig != nil {
+		for name, trigger := range events {
+			if trigger == nil {
+				delete(next.InboundWebhookConfig.EventMapping, name)
+			}
+		}
+	}
+	return next, nil
 }
 func mergePresentFields(current, patch map[string]interface{}) {
 	for key, value := range patch {

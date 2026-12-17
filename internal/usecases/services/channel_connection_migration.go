@@ -40,6 +40,10 @@ func (s *ChannelConnectionService) MigrateLegacyConnection(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
+	if channelconnection.IsRetiredProvider(snap.Provider) {
+		result.Action = "retired"
+		return result, nil
+	}
 	if !apply {
 		return result, nil
 	}

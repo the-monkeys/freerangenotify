@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { applicationsAPI } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import type { Application } from '../../types';
+import { useApiQuery } from '../../hooks/use-api-query';
 import { extractErrorMessage } from '../../lib/utils';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
@@ -10,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Badge } from '../ui/badge';
 import ConfirmDeleteDialog from '../ConfirmDeleteDialog';
 import { toast } from 'sonner';
-import { Link2, Unlink, Loader2, ArrowRight, Trash2, ShieldAlert } from 'lucide-react';
+import { Link2, Unlink, Loader2, Trash2, ShieldAlert } from 'lucide-react';
 
 const RESOURCE_TYPES = [
     { id: 'users', label: 'Users', description: 'Subscriber users and their preferences' },
@@ -36,7 +37,16 @@ interface LinkRecord {
 
 const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
     const { user } = useAuth();
-    const [apps, setApps] = useState<Application[]>([]);
+    const sourceFieldId = useId();
+    const ownerId = user?.user_id;
+    const { data: listedApps, loading: loadingApps, error: appsError, refetch: loadApps } = useApiQuery(
+        () => applicationsAPI.list(),
+        [ownerId],
+        { enabled: !!ownerId }
+    );
+    const apps = (listedApps ?? []).filter((app: Application) =>
+        app.app_id !== appId && app.admin_user_id === ownerId
+    );
     const [sourceAppId, setSourceAppId] = useState('');
     const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
     const [importing, setImporting] = useState(false);
@@ -44,31 +54,29 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
     const [loadingLinks, setLoadingLinks] = useState(true);
     const [removeAllOpen, setRemoveAllOpen] = useState(false);
     const [removeAllLoading, setRemoveAllLoading] = useState(false);
+    const [linksError, setLinksError] = useState(false);
+    const canManageLinks = !loadingLinks && !linksError && !importing && !removeAllLoading;
 
     useEffect(() => {
-        loadApps();
         loadLinks();
     }, [appId]);
 
-    const loadApps = async () => {
-        try {
-            const allApps = await applicationsAPI.list();
-            // Only show apps the current user owns (admin_user_id matches)
-            // to prevent unauthorized cross-app access attempts
-            const ownedApps = allApps.filter((a: Application) =>
-                a.app_id !== appId && a.admin_user_id === user?.user_id
-            );
-            setApps(ownedApps);
-        } catch { /* ignore */ }
-    };
-
     const loadLinks = async () => {
         setLoadingLinks(true);
+        setLinksError(false);
         try {
             const result = await applicationsAPI.listLinks(appId);
-            setLinks(result.links || []);
-        } catch { /* ignore */ }
-        finally { setLoadingLinks(false); }
+            const rows = result.links === null && result.total_count === 0 ? [] : result.links;
+            if (!Array.isArray(rows) || (result.total_count != null && result.total_count !== rows.length)) {
+                throw new Error('Incomplete link list');
+            }
+            setLinks(rows);
+        } catch {
+            setLinks([]);
+            setLinksError(true);
+        } finally {
+            setLoadingLinks(false);
+        }
     };
 
     const toggleType = (id: string) => {
@@ -78,7 +86,7 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
     };
 
     const handleImport = async () => {
-        if (!sourceAppId || selectedTypes.length === 0) {
+        if (!sourceApp || selectedTypes.length === 0) {
             toast.error('Select a source app and at least one resource type');
             return;
         }
@@ -89,10 +97,11 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
             const skippedTotal = Object.values(result.skipped).reduce((a, b) => a + b, 0);
             toast.success(`Linked ${linkedTotal} resource(s)${skippedTotal > 0 ? `, ${skippedTotal} already linked` : ''}`);
             setSelectedTypes([]);
-            loadLinks();
         } catch (err) {
-            toast.error(extractErrorMessage(err, 'Import failed'));
+            toast.error(extractErrorMessage(err, 'Could not confirm the import. Check active links before retrying.'));
         } finally {
+            // Some links can persist even if the bulk write or its response fails.
+            await loadLinks();
             setImporting(false);
         }
     };
@@ -158,12 +167,19 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
 
                     {/* Source App Selector */}
                     <div>
-                        <label className="text-sm font-medium mb-1.5 block">Source Application</label>
-                        {apps.length === 0 ? (
+                        <label htmlFor={sourceFieldId} className="text-sm font-medium mb-1.5 block">Source Application</label>
+                        {loadingApps ? (
+                            <p role="status" className="text-sm text-muted-foreground">Loading source applications…</p>
+                        ) : appsError ? (
+                            <div role="alert" className="space-y-2 text-sm text-muted-foreground">
+                                <p>Could not load source applications.</p>
+                                <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => void loadApps()}>Retry source applications</Button>
+                            </div>
+                        ) : apps.length === 0 ? (
                             <p className="text-sm text-muted-foreground">No other apps found. Create another app first to link resources.</p>
                         ) : (
                             <Select value={sourceAppId} onValueChange={setSourceAppId}>
-                                <SelectTrigger className="w-full max-w-md">
+                                <SelectTrigger id={sourceFieldId} className="min-h-11 w-full max-w-md">
                                     <SelectValue placeholder="Select an app to import from..." />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -176,7 +192,7 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                     </div>
 
                     {/* Resource Type Checkboxes */}
-                    {sourceAppId && (
+                    {sourceApp && !loadingApps && !appsError && (
                         <div>
                             <label className="text-sm font-medium mb-2 block">Resource Types to Link</label>
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -201,17 +217,16 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                     )}
 
                     {/* Import Button */}
-                    {sourceAppId && selectedTypes.length > 0 && (
+                    {sourceApp && !loadingApps && !appsError && selectedTypes.length > 0 && (
                         <div className="flex items-center gap-3 pt-2">
-                            <Button onClick={handleImport} disabled={importing}>
+                            <Button onClick={handleImport} disabled={!canManageLinks} className="min-h-11 h-auto max-w-full whitespace-normal text-left">
                                 {importing ? (
                                     <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Linking...</>
                                 ) : (
-                                    <><span className="font-semibold">{sourceApp?.app_name}</span>
-                                        <ArrowRight className="h-4 w-4 mx-1" />
-                                        <span className="font-semibold">{appName}</span>
-                                        <span className="ml-2">({selectedTypes.length} type{selectedTypes.length > 1 ? 's' : ''})</span>
-                                    </>
+                                    <span className="min-w-0 break-words">
+                                        Link from <strong>{sourceApp.app_name}</strong> to <strong>{appName}</strong>
+                                        {' '}({selectedTypes.length} type{selectedTypes.length > 1 ? 's' : ''})
+                                    </span>
                                 )}
                             </Button>
                         </div>
@@ -225,14 +240,14 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                     <div>
                         <CardTitle className="flex items-center gap-2">
                             Active Links
-                            {links.length > 0 && <Badge variant="secondary">{links.length}</Badge>}
+                            {canManageLinks && links.length > 0 && <Badge variant="secondary">{links.length}</Badge>}
                         </CardTitle>
                         <p className="text-sm text-muted-foreground mt-1">
                             Resources currently linked into this app from other apps.
                         </p>
                     </div>
-                    {links.length > 0 && (
-                        <Button variant="outline" size="sm" onClick={handleUnlinkAll} className="text-destructive hover:text-destructive">
+                    {canManageLinks && links.length > 0 && (
+                        <Button variant="outline" size="sm" onClick={handleUnlinkAll} className="min-h-11 text-destructive hover:text-destructive">
                             <Trash2 className="h-3.5 w-3.5 mr-1" /> Remove All
                         </Button>
                     )}
@@ -241,6 +256,13 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                     {loadingLinks ? (
                         <div className="flex items-center gap-2 text-muted-foreground py-4">
                             <Loader2 className="h-4 w-4 animate-spin" /> Loading links...
+                        </div>
+                    ) : linksError ? (
+                        <div role="alert" className="space-y-2 py-4 text-sm">
+                            <p>Could not load all linked resources. Check the list before making changes.</p>
+                            <Button type="button" variant="outline" className="min-h-11" onClick={() => void loadLinks()}>
+                                Retry linked resources
+                            </Button>
                         </div>
                     ) : links.length === 0 ? (
                         <p className="text-muted-foreground py-4">No linked resources yet. Use the import section above to link resources from another app.</p>
@@ -280,20 +302,22 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                                             ))}
                                         </div>
                                         <details className="text-sm">
-                                            <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+                                            <summary className="min-h-11 py-3 cursor-pointer text-muted-foreground hover:text-foreground">
                                                 Show individual links
                                             </summary>
                                             <div className="mt-2 max-h-48 overflow-y-auto space-y-1">
                                                 {srcLinks.map(link => (
-                                                    <div key={link.link_id} className="flex items-center justify-between py-1 px-2 rounded hover:bg-muted/50">
-                                                        <div className="flex items-center gap-2 text-xs">
+                                                    <div key={link.link_id} className="flex flex-wrap items-center justify-between gap-x-2 rounded px-2 py-1 hover:bg-muted/50">
+                                                        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
                                                             <Badge variant="outline" className="text-[10px]">{link.resource_type}</Badge>
                                                             <span className="font-mono text-muted-foreground">{link.resource_id.slice(0, 12)}...</span>
                                                         </div>
                                                         <Button
                                                             variant="ghost"
-                                                            size="sm"
-                                                            className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+                                                            size="icon"
+                                                            className="h-11 w-11 shrink-0 p-0 text-muted-foreground hover:text-destructive"
+                                                            aria-label={`Remove ${link.resource_type.replace(/_/g, ' ')} link for ${link.resource_id.slice(0, 12)}`}
+                                                            disabled={!canManageLinks}
                                                             onClick={() => handleUnlink(link.link_id)}
                                                         >
                                                             <Unlink className="h-3 w-3" />

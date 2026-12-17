@@ -22,13 +22,13 @@ import (
 
 func TestPhase3ReviewDestinationWithoutBilling(t *testing.T) {
 	c := connectionTestService()
-	c.Apps.(*connectionApps).app.Settings.SMS = &application.SMSAppConfig{AccountSID: "account", AuthToken: "fixture", FromNumber: "+123"}
-	s := &ChannelDispatchService{Connections: c}
+	c.System = map[notification.Channel]*channelconnection.Snapshot{notification.ChannelSMS: {Provider: "vonage", AccountID: "account", SenderID: "sender", Credentials: map[string]string{"api_secret": "fixture"}}}
+	s := &ChannelDispatchService{Connections: c, VerifySystemOwner: func(context.Context, string) error { return nil }}
 	n := &notification.Notification{AppID: "a", Channel: notification.ChannelSMS, Content: notification.Content{Body: "hello"}}
-	if _, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"}); err != nil {
+	if _, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+789"}); err == nil {
+	if _, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+789"}); err == nil {
 		t.Fatal("queued destination changed with billing disabled")
 	}
 }
@@ -38,7 +38,7 @@ func TestPhase3ReviewLegacyPending(t *testing.T) {
 	c.Apps.(*connectionApps).app.Settings.WhatsApp.ConnectionStatus = "pending"
 	s := &ChannelDispatchService{Connections: c}
 	n := &notification.Notification{AppID: "a", Channel: notification.ChannelWhatsApp, Content: notification.Content{Data: map[string]interface{}{"content_sid": "HXfixture"}}}
-	if _, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"}); err == nil {
+	if _, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"}); err == nil {
 		t.Fatal("explicit pending onboarding sent before validation")
 	}
 }
@@ -47,13 +47,13 @@ func TestPhase3ReviewPlatformMetaRoute(t *testing.T) {
 	c := connectionTestService()
 	c.Apps.(*connectionApps).app.Settings.WhatsApp = nil
 	c.System = map[notification.Channel]*channelconnection.Snapshot{
-		notification.ChannelWhatsApp:          {Provider: "twilio"},
+		notification.ChannelWhatsApp:          {Provider: "meta", AccountID: "waba", SenderID: "phone", Credentials: map[string]string{"access_token": "fixture"}},
 		notification.Channel("meta_whatsapp"): {Provider: "meta", AccountID: "waba", SenderID: "phone", Credentials: map[string]string{"access_token": "fixture"}},
 	}
 	s := &ChannelDispatchService{Connections: c}
 	n := &notification.Notification{AppID: "a", Channel: notification.ChannelWhatsApp, Content: notification.Content{Data: map[string]interface{}{"whatsapp_template": map[string]interface{}{"name": "hello"}}}}
 	for i := 0; i < 2; i++ {
-		d, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"})
+		d, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,7 +69,7 @@ func TestPhase3ReviewEmptyMetaSettingsRetainPlatformRoute(t *testing.T) {
 	c.System = map[notification.Channel]*channelconnection.Snapshot{notification.Channel("meta_whatsapp"): {Provider: "meta", AccountID: "waba", SenderID: "phone", Credentials: map[string]string{"access_token": "fixture"}}}
 	s := &ChannelDispatchService{Connections: c}
 	n := &notification.Notification{AppID: "a", Channel: notification.ChannelWhatsApp, Content: notification.Content{Data: map[string]interface{}{"whatsapp_template": map[string]interface{}{"name": "hello"}}}}
-	d, e := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"})
+	d, e := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"})
 	if e != nil || d.Snapshot.CredentialSource != "system" {
 		t.Fatalf("empty app fields prevented explicit system Meta route: %+v %v", d, e)
 	}
@@ -124,7 +124,7 @@ func TestPhase3ReviewResolvedCarouselAdmission(t *testing.T) {
 	c.Apps.(*connectionApps).app = &application.Application{AppID: "app-1", Settings: application.Settings{WhatsApp: &application.WhatsAppAppConfig{Provider: "meta", MetaWABAID: "waba", MetaPhoneNumberID: "phone", MetaAccessToken: "fixture"}}}
 	s := &ChannelDispatchService{Connections: c, RichTemplates: svc}
 	n := &notification.Notification{AppID: "app-1", Channel: notification.ChannelWhatsApp, Content: notification.Content{Data: map[string]interface{}{"whatsapp_rich": map[string]interface{}{"template_id": tpl.ID}}}}
-	d, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+456"})
+	d, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+456"})
 	if err != nil {
 		t.Fatal(err)
 	}

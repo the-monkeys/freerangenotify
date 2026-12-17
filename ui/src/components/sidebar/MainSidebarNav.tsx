@@ -1,6 +1,7 @@
 import React from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
-import { LayoutGrid, BarChart3, Workflow, Timer, Tag, ScrollText, BookOpen, CreditCard } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
+import { GuardedLink as NavLink } from '../navigation/NavigationProvider';
+import { LayoutGrid, BarChart3, Workflow, Timer, Tag, ScrollText, BookOpen } from 'lucide-react';
 import { SidebarMenu, SidebarMenuItem, SidebarSeparator } from '../ui/sidebar';
 import { useSidebar } from '../ui/sidebar';
 
@@ -21,7 +22,6 @@ const adminItems: NavItem[] = [
     { label: 'Dashboard', icon: <BarChart3 className="h-4 w-4" />, to: '/dashboard' },
     { label: 'Audit Logs', icon: <ScrollText className="h-4 w-4" />, to: '/audit' },
     { label: 'Documentation', icon: <BookOpen className="h-4 w-4" />, to: '/docs' },
-    { label: 'Billing & Licensing', icon: <CreditCard className="h-4 w-4" />, to: '/billing' },
 ];
 
 const isNavItemActive = (pathname: string, to: string): boolean => {
@@ -58,7 +58,9 @@ const MainSidebarNav: React.FC = () => {
                 <SidebarMenuItem key={item.to} className="px-1">
                     <NavLink
                         to={item.to}
-                        className={() => linkClass(isNavItemActive(location.pathname, item.to))}
+                        className={linkClass(isNavItemActive(location.pathname, item.to))}
+                        aria-label={item.label}
+                        aria-current={isNavItemActive(location.pathname, item.to) ? 'page' : undefined}
                         onClick={handleItemNavigate}
                     >
                         {item.icon}
@@ -71,7 +73,9 @@ const MainSidebarNav: React.FC = () => {
                 <SidebarMenuItem key={item.to} className="px-1">
                     <NavLink
                         to={item.to}
-                        className={() => linkClass(isNavItemActive(location.pathname, item.to))}
+                        className={linkClass(isNavItemActive(location.pathname, item.to))}
+                        aria-label={item.label}
+                        aria-current={isNavItemActive(location.pathname, item.to) ? 'page' : undefined}
                         onClick={handleItemNavigate}
                     >
                         {item.icon}

@@ -99,7 +99,7 @@ func APIKeyAuth(appService usecases.ApplicationService, logger *zap.Logger, opts
 
 		// Phase 1: Try to resolve by application API key
 		app, err := appService.ValidateAPIKey(c.Context(), apiKey)
-		if err == nil {
+		if err == nil && app != nil {
 			c.Locals("app_id", app.AppID)
 			c.Locals("app_name", app.AppName)
 			c.Locals("app", app)
@@ -114,7 +114,7 @@ func APIKeyAuth(appService usecases.ApplicationService, logger *zap.Logger, opts
 			env, envErr := cfg.envService.GetByAPIKey(c.Context(), apiKey)
 			if envErr == nil && env != nil {
 				parentApp, appErr := appService.GetByID(c.Context(), env.AppID)
-				if appErr != nil {
+				if appErr != nil || parentApp == nil || parentApp.AppID != env.AppID {
 					logger.Warn("Environment key valid but parent app not found",
 						zap.String("env_id", env.ID),
 						zap.String("app_id", env.AppID),
@@ -122,6 +122,7 @@ func APIKeyAuth(appService usecases.ApplicationService, logger *zap.Logger, opts
 					return errors.New(errors.ErrCodeInvalidAPIKey, "Invalid API key")
 				}
 
+				app = parentApp
 				c.Locals("app_id", parentApp.AppID)
 				c.Locals("app_name", parentApp.AppName)
 				c.Locals("app", parentApp)
@@ -136,6 +137,10 @@ func APIKeyAuth(appService usecases.ApplicationService, logger *zap.Logger, opts
 				zap.String("path", c.Path()),
 			)
 			return errors.New(errors.ErrCodeInvalidAPIKey, "Invalid API key")
+		}
+
+		if err := checkAPIOrigin(c, app); err != nil {
+			return err
 		}
 
 		// Dashboard flow: also extract JWT identity from Authorization header

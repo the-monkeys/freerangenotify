@@ -35,6 +35,11 @@ func (h *TeamHandler) extractTeamContext(c *fiber.Ctx) (appID, userID string, er
 		return "", "", errors.Unauthorized("authentication required")
 	}
 
+	role, _ := c.Locals("role").(auth.Role)
+	if !auth.HasPermission(role, auth.PermManageMembers) {
+		return "", "", errors.Forbidden("insufficient permissions")
+	}
+	c.SetUserContext(auth.WithTeamRole(c.UserContext(), appID, role))
 	return appID, userID, nil
 }
 
@@ -72,7 +77,7 @@ func (h *TeamHandler) InviteMember(c *fiber.Ctx) error {
 		}
 	}
 
-	membership, err := h.service.InviteMember(c.Context(), appID, &req, userID, appName)
+	membership, err := h.service.InviteMember(c.UserContext(), appID, &req, userID, appName)
 	if err != nil {
 		return errors.BadRequest(err.Error())
 	}
@@ -99,7 +104,7 @@ func (h *TeamHandler) ListMembers(c *fiber.Ctx) error {
 		return err
 	}
 
-	members, err := h.service.ListMembers(c.Context(), appID)
+	members, err := h.service.ListMembers(c.UserContext(), appID)
 	if err != nil {
 		return errors.Internal("failed to list team members", err)
 	}
@@ -142,7 +147,7 @@ func (h *TeamHandler) UpdateRole(c *fiber.Ctx) error {
 		return errors.BadRequest("invalid request body")
 	}
 
-	membership, err := h.service.UpdateRole(c.Context(), appID, membershipID, &req)
+	membership, err := h.service.UpdateRole(c.UserContext(), appID, membershipID, &req)
 	if err != nil {
 		return errors.BadRequest(err.Error())
 	}
@@ -174,7 +179,7 @@ func (h *TeamHandler) RemoveMember(c *fiber.Ctx) error {
 		return errors.BadRequest("membership_id is required")
 	}
 
-	if err := h.service.RemoveMember(c.Context(), appID, membershipID); err != nil {
+	if err := h.service.RemoveMember(c.UserContext(), appID, membershipID); err != nil {
 		return errors.BadRequest(err.Error())
 	}
 

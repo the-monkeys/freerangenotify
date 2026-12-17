@@ -23,6 +23,6 @@ func (h *ChannelCapabilitiesHandler) Get(c *fiber.Ctx) error {
 	c.Set("Cache-Control", "no-store")
 	return c.JSON(fiber.Map{"data": fiber.Map{
 		"meta": fiber.Map{"delivery": meta.Enabled, "manual": cfg.Features.WhatsAppMetaEnabled, "embedded": cfg.Features.WhatsAppMetaEnabled && meta.MetaAppID != "" && meta.MetaAppSecret != "", "app_id": meta.MetaAppID, "signup_config_id": cfg.Messaging.MetaSignupConfigID, "graph_version": meta.APIVersion},
-		"sms":  fiber.Map{"providers": []string{"twilio", "vonage"}, "exotel": cfg.Providers.Exotel.Enabled},
+		"sms":  fiber.Map{"providers": []string{"msg91", "vonage"}, "exotel": cfg.Providers.Exotel.Enabled},
 	}})
 }

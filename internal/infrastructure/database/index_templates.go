@@ -683,6 +683,7 @@ func (it *IndexTemplates) GetWorkflowSchedulesTemplate() map[string]interface{} 
 				"payload":             map[string]interface{}{"type": "object", "enabled": false},
 				"status":              map[string]interface{}{"type": "keyword"},
 				"last_run_at":         map[string]interface{}{"type": "date"},
+				"resumed_at":          map[string]interface{}{"type": "date"},
 				"created_at":          map[string]interface{}{"type": "date"},
 				"updated_at":          map[string]interface{}{"type": "date"},
 			},

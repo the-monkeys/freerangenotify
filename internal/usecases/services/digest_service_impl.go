@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/digest"
 	"github.com/the-monkeys/freerangenotify/pkg/errors"
 	"go.uber.org/zap"
@@ -30,9 +31,8 @@ func (s *digestService) Create(ctx context.Context, appID string, req *digest.Cr
 		zap.String("name", req.Name),
 		zap.String("digest_key", req.DigestKey))
 
-	// Validate window duration
-	if _, err := time.ParseDuration(req.Window); err != nil {
-		return nil, errors.BadRequest(fmt.Sprintf("invalid window duration '%s': must be a valid Go duration (e.g. 1h, 30m, 24h)", req.Window))
+	if err := validateDigestWindow(req.Window); err != nil {
+		return nil, err
 	}
 
 	rule := &digest.DigestRule{
@@ -62,7 +62,7 @@ func (s *digestService) Get(ctx context.Context, id, appID string) (*digest.Dige
 	if err != nil {
 		return nil, errors.NotFound("digest_rule", id)
 	}
-	if rule.AppID != appID {
+	if rule == nil || rule.AppID != appID || !channelconnection.MatchesEnvironment(ctx, rule.EnvironmentID) {
 		return nil, errors.NotFound("digest_rule", id)
 	}
 	return rule, nil
@@ -83,10 +83,16 @@ func (s *digestService) Update(ctx context.Context, id, appID string, req *diges
 	if err != nil {
 		return nil, errors.NotFound("digest_rule", id)
 	}
-	if rule.AppID != appID {
+	if rule == nil || rule.AppID != appID || !channelconnection.MatchesEnvironment(ctx, rule.EnvironmentID) {
 		return nil, errors.NotFound("digest_rule", id)
 	}
 
+	// Validate before changing any fields on the retrieved rule.
+	if req.Window != nil {
+		if err := validateDigestWindow(*req.Window); err != nil {
+			return nil, err
+		}
+	}
 	if req.Name != nil {
 		rule.Name = *req.Name
 	}
@@ -94,9 +100,6 @@ func (s *digestService) Update(ctx context.Context, id, appID string, req *diges
 		rule.DigestKey = *req.DigestKey
 	}
 	if req.Window != nil {
-		if _, err := time.ParseDuration(*req.Window); err != nil {
-			return nil, errors.BadRequest(fmt.Sprintf("invalid window duration '%s'", *req.Window))
-		}
 		rule.Window = *req.Window
 	}
 	if req.Channel != nil {
@@ -109,6 +112,9 @@ func (s *digestService) Update(ctx context.Context, id, appID string, req *diges
 		rule.MaxBatch = *req.MaxBatch
 	}
 	if req.Status != nil {
+		if rule.Status == "active" && *req.Status == "inactive" {
+			rule.QueueGeneration = uuid.NewString()
+		}
 		rule.Status = *req.Status
 	}
 
@@ -121,12 +127,20 @@ func (s *digestService) Update(ctx context.Context, id, appID string, req *diges
 	return rule, nil
 }
 
+func validateDigestWindow(window string) error {
+	duration, err := time.ParseDuration(window)
+	if err != nil || duration <= 0 {
+		return errors.BadRequest(fmt.Sprintf("invalid window duration '%s': must be a positive duration (e.g. 1h, 30m, 24h)", window))
+	}
+	return nil
+}
+
 func (s *digestService) Delete(ctx context.Context, id, appID string) error {
 	rule, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return errors.NotFound("digest_rule", id)
 	}
-	if rule.AppID != appID {
+	if rule == nil || rule.AppID != appID || !channelconnection.MatchesEnvironment(ctx, rule.EnvironmentID) {
 		return errors.NotFound("digest_rule", id)
 	}
 

@@ -489,35 +489,9 @@ func TestApplyMetaStatus_UpdatesBindingAndAggregate(t *testing.T) {
 func TestCreate_AlsoSubmitsToTwilio(t *testing.T) {
 	svc, _, metaCap, twilioCap, cleanup := newServiceWithMockProviders(t)
 	defer cleanup()
-
-	tpl, err := svc.Create(context.Background(), &whatsapp.RichTemplate{
-		Name: "dual_promo", AppID: "app-1", Language: "en_US", Category: "MARKETING",
-		Kind: whatsapp.KindCTAURL, Body: "Tap below",
-		Buttons: []whatsapp.Button{{Type: whatsapp.ButtonURL, Text: "Visit", URL: "https://x"}},
-	})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if tpl.Providers.Meta == nil || tpl.Providers.Meta.TemplateID != "meta-tpl-001" {
-		t.Errorf("Meta binding missing: %+v", tpl.Providers.Meta)
-	}
-	if tpl.Providers.Twilio == nil || tpl.Providers.Twilio.ContentSid != "HXcontent123" {
-		t.Errorf("Twilio binding missing: %+v", tpl.Providers.Twilio)
-	}
-	if tpl.Providers.Twilio.ApprovalSid != "HXapproval456" {
-		t.Errorf("Twilio approval_sid missing: %+v", tpl.Providers.Twilio)
-	}
-	if len(metaCap.all()) != 1 {
-		t.Errorf("expected 1 Meta call, got %d", len(metaCap.all()))
-	}
-	if len(twilioCap.all()) != 2 {
-		t.Errorf("expected 2 Twilio calls (create+approval), got %d", len(twilioCap.all()))
-	}
-	createCall := twilioCap.all()[0]
-	for _, needle := range []string{`"twilio/call-to-action"`, `"body":"Tap below"`, `"url":"https://x"`} {
-		if !strings.Contains(createCall.Body, needle) {
-			t.Errorf("Twilio body missing %q\nbody=%s", needle, createCall.Body)
-		}
+	tpl, err := svc.Create(context.Background(), &whatsapp.RichTemplate{Name: "dual_promo", AppID: "app-1", Language: "en_US", Category: "MARKETING", Kind: whatsapp.KindCTAURL, Body: "Tap", Buttons: []whatsapp.Button{{Type: whatsapp.ButtonURL, Text: "Open", URL: "https://example.test"}}})
+	if err != nil || tpl.Providers.Meta == nil || tpl.Providers.Twilio != nil || len(metaCap.all()) != 1 || len(twilioCap.all()) != 0 {
+		t.Fatal("Meta template submission used retired provider", err)
 	}
 }
 
@@ -527,25 +501,15 @@ func TestCreate_AlsoSubmitsToTwilio(t *testing.T) {
 func TestApplyTwilioStatus_UpdatesBindingAndAggregate(t *testing.T) {
 	svc, repo, _, _, cleanup := newServiceWithMockProviders(t)
 	defer cleanup()
-
-	tpl, err := svc.Create(context.Background(), &whatsapp.RichTemplate{
-		Name: "twilio_promo", AppID: "app-1", Language: "en_US", Category: "MARKETING",
-		Kind: whatsapp.KindCTAURL, Body: "x",
-		Buttons: []whatsapp.Button{{Type: whatsapp.ButtonURL, Text: "Go", URL: "https://x"}},
-	})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
+	tpl := &whatsapp.RichTemplate{ID: "historical", AppID: "app-1", Providers: whatsapp.ProviderBindings{Twilio: &whatsapp.TwilioBinding{ContentSid: "HXcontent123", Status: "pending"}}}
+	repo.Create(context.Background(), tpl)
+	before, _ := json.Marshal(tpl)
+	if err := svc.ApplyTwilioStatus(context.Background(), "HXcontent123", "approved", ""); err == nil {
+		t.Fatal("retired callback accepted")
 	}
-
-	if err := svc.ApplyTwilioStatus(context.Background(), "HXcontent123", "approved", ""); err != nil {
-		t.Fatalf("ApplyTwilioStatus: %v", err)
-	}
-	got, _ := repo.GetByID(context.Background(), tpl.ID)
-	if got.Providers.Twilio.Status != "approved" {
-		t.Errorf("Twilio status: got %q", got.Providers.Twilio.Status)
-	}
-	if got.ApprovalState != whatsapp.ApprovalApproved {
-		t.Errorf("aggregate: got %q, want approved", got.ApprovalState)
+	after, _ := json.Marshal(tpl)
+	if string(before) != string(after) {
+		t.Fatal("historical template changed")
 	}
 }
 

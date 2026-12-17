@@ -35,14 +35,25 @@ func (s *ApplicationServiceImpl) SetCascadeDeleter(cd *CascadeDeleter) {
 // Create creates a new application
 func (s *ApplicationServiceImpl) Create(ctx context.Context, app *application.Application) error {
 	s.logger.Info("Creating application", zap.String("app_name", app.AppName))
+	if err := s.prepareApplicationCreation(app, uuid.New().String()); err != nil {
+		return err
+	}
+	if err := s.repo.Create(ctx, app); err != nil {
+		s.logger.Error("Failed to create application", zap.Error(err))
+		return errors.DatabaseError("create application", err)
+	}
+	s.logger.Info("Application created successfully", zap.String("app_id", app.AppID))
+	return nil
+}
 
+func (s *ApplicationServiceImpl) prepareApplicationCreation(app *application.Application, appID string) error {
 	// Validate required fields
 	if app.AppName == "" {
 		return errors.BadRequest("app_name is required")
 	}
 
 	// Generate UUID for app ID
-	app.AppID = uuid.New().String()
+	app.AppID = appID
 
 	// Generate API key
 	apiKey, err := generateAPIKey()
@@ -65,12 +76,6 @@ func (s *ApplicationServiceImpl) Create(ctx context.Context, app *application.Ap
 		app.Settings.RetryAttempts = 3 // Default: 3 retry attempts
 	}
 
-	if err := s.repo.Create(ctx, app); err != nil {
-		s.logger.Error("Failed to create application", zap.Error(err))
-		return errors.DatabaseError("create application", err)
-	}
-
-	s.logger.Info("Application created successfully", zap.String("app_id", app.AppID))
 	return nil
 }
 

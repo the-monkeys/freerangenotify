@@ -86,6 +86,7 @@ type ListTemplatesRequest struct {
 	AppID    string `query:"app_id"`
 	Channel  string `query:"channel" validate:"omitempty,oneof=push email sms webhook in_app sse slack discord whatsapp"`
 	Name     string `query:"name"`
+	Search   string `query:"search" json:"search,omitempty" validate:"omitempty,max=128"`
 	Status   string `query:"status" validate:"omitempty,oneof=active inactive archived"`
 	Locale   string `query:"locale"`
 	FromDate string `query:"from_date"` // RFC3339 format

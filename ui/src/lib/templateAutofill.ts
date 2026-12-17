@@ -3,8 +3,7 @@ import type { User } from '../types';
 /**
  * Variable keys that the UI knows how to auto-fill from a user record.
  * Mirrors the backend helper at internal/usecases/template/autofill.go so
- * the Twilio Content API path (rendered by Twilio, not our worker) gets the
- * same personalization as templates we render ourselves.
+ * client previews use the same personalization as server-rendered templates.
  */
 const NAME_VAR_KEYS = ['name', 'user_name', 'full_name', 'first_name', 'last_name'] as const;
 

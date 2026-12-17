@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"go.uber.org/zap"
 
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	domainfile "github.com/the-monkeys/freerangenotify/internal/domain/file"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/filestore"
 	"github.com/the-monkeys/freerangenotify/internal/interfaces/http/dto"
@@ -41,6 +43,10 @@ func NewFileHandler(svc *services.FileService, signer *filestore.Signer, publicU
 		publicURL: strings.TrimRight(publicURL, "/"),
 		logger:    logger,
 	}
+}
+
+func fileContext(c *fiber.Ctx) context.Context {
+	return channelconnection.WithEnvironment(c.UserContext(), resourceEnvironment(c))
 }
 
 // Upload accepts a multipart form with a single "file" field and persists it
@@ -83,7 +89,7 @@ func (h *FileHandler) Upload(c *fiber.Ctx) error {
 		mime = "application/octet-stream"
 	}
 
-	obj, err := h.svc.Upload(c.UserContext(), services.UploadInput{
+	obj, err := h.svc.Upload(fileContext(c), services.UploadInput{
 		AppID:        appID,
 		Name:         fileHeader.Filename,
 		MIMEType:     mime,
@@ -115,7 +121,7 @@ func (h *FileHandler) Get(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusUnauthorized, "missing app context")
 	}
 	id := c.Params("id")
-	obj, err := h.svc.Get(c.UserContext(), appID, id)
+	obj, err := h.svc.Get(fileContext(c), appID, id)
 	if err != nil {
 		return h.mapServiceError(c, err, "get")
 	}
@@ -141,7 +147,7 @@ func (h *FileHandler) List(c *fiber.Ctx) error {
 	}
 	limit, _ := strconv.Atoi(c.Query("limit"))
 	offset, _ := strconv.Atoi(c.Query("offset"))
-	files, total, err := h.svc.List(c.UserContext(), appID, limit, offset)
+	files, total, err := h.svc.List(fileContext(c), appID, limit, offset)
 	if err != nil {
 		return h.mapServiceError(c, err, "list")
 	}
@@ -168,7 +174,7 @@ func (h *FileHandler) Delete(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusUnauthorized, "missing app context")
 	}
 	id := c.Params("id")
-	if err := h.svc.Delete(c.UserContext(), appID, id); err != nil {
+	if err := h.svc.Delete(fileContext(c), appID, id); err != nil {
 		return h.mapServiceError(c, err, "delete")
 	}
 	return c.SendStatus(fiber.StatusNoContent)
@@ -194,7 +200,7 @@ func (h *FileHandler) Content(c *fiber.Ctx) error {
 	if !ok || appID == "" {
 		return fiber.NewError(fiber.StatusUnauthorized, "missing app context")
 	}
-	return h.streamContent(c, appID, c.Params("id"))
+	return h.streamContent(c, fileContext(c), appID, c.Params("id"))
 }
 
 // DownloadURL mints a short-lived signed URL for off-platform consumers. The
@@ -222,11 +228,10 @@ func (h *FileHandler) DownloadURL(c *fiber.Ctx) error {
 	}
 	id := c.Params("id")
 	// Existence + tenancy check before issuing a URL.
-	if _, err := h.svc.Get(c.UserContext(), appID, id); err != nil {
+	if _, err := h.svc.Get(fileContext(c), appID, id); err != nil {
 		return h.mapServiceError(c, err, "download-url")
 	}
-	exp, sig := h.signer.Sign(appID, id)
-	url := filestore.BuildSignedDownloadURL(h.publicURL, appID, id, exp, sig)
+	url, exp := h.signer.DownloadURL(h.publicURL, appID, id, resourceEnvironment(c))
 	return c.JSON(dto.SignedURLResponse{
 		URL:       url,
 		ExpiresAt: time.Unix(exp, 0).UTC(),
@@ -242,6 +247,7 @@ func (h *FileHandler) DownloadURL(c *fiber.Ctx) error {
 // @Produce octet-stream
 // @Param id     path  string true "File ID"
 // @Param app_id query string true "Application ID embedded in the signed URL"
+// @Param environment_id query string false "Signed file environment (default if absent)"
 // @Param exp    query int    true "Unix expiry timestamp embedded in the signed URL"
 // @Param sig    query string true "HMAC-SHA256 signature"
 // @Success 200 {string} binary
@@ -260,7 +266,8 @@ func (h *FileHandler) PublicDownload(c *fiber.Ctx) error {
 	if appID == "" || expStr == "" || sig == "" {
 		return fiber.NewError(fiber.StatusBadRequest, "missing required query parameters: app_id, exp, sig")
 	}
-	if err := h.signer.VerifyQuery(appID, id, expStr, sig); err != nil {
+	env := c.Query("environment_id")
+	if err := h.signer.VerifyDownload(appID, id, env, expStr, sig); err != nil {
 		switch {
 		case errors.Is(err, filestore.ErrSignatureExpired):
 			return fiber.NewError(fiber.StatusGone, "download link has expired")
@@ -272,13 +279,13 @@ func (h *FileHandler) PublicDownload(c *fiber.Ctx) error {
 			return fiber.NewError(fiber.StatusNotFound, "file not found")
 		}
 	}
-	return h.streamContent(c, appID, id)
+	return h.streamContent(c, channelconnection.WithEnvironment(c.UserContext(), env), appID, id)
 }
 
 // streamContent is the shared body-streaming path for authenticated and
 // signed-URL downloads.
-func (h *FileHandler) streamContent(c *fiber.Ctx, appID, id string) error {
-	obj, rc, err := h.svc.OpenContent(c.UserContext(), appID, id)
+func (h *FileHandler) streamContent(c *fiber.Ctx, ctx context.Context, appID, id string) error {
+	obj, rc, err := h.svc.OpenContent(ctx, appID, id)
 	if err != nil {
 		return h.mapServiceError(c, err, "content")
 	}

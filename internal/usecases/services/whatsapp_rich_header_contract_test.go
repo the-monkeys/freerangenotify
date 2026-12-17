@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/stretchr/testify/require"
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/domain/whatsapp"
@@ -49,7 +50,7 @@ func TestStoredMetaApprovedHeaderWire(t *testing.T) {
 				connections.Apps = apps
 				dispatch := &ChannelDispatchService{Connections: connections, Client: client, RichTemplates: rich, Logger: zap.NewNop(), GraphVersion: "v23.0"}
 				n := &notification.Notification{NotificationID: "n", AppID: "app-1", Channel: notification.ChannelWhatsApp, Content: notification.Content{Data: map[string]interface{}{"whatsapp_rich": map[string]interface{}{"template_id": "approved", "variables": map[string]interface{}{"1": "Alice", "2": "World"}}}}}
-				prepared, e := dispatch.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+14155551234"})
+				prepared, e := dispatch.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+14155551234"})
 				require.NoError(t, e)
 				result, e := dispatch.DispatchPrepared(context.Background(), prepared)
 				require.NoError(t, e)

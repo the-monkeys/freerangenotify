@@ -92,9 +92,16 @@ func (*onboardingBrokenApps) GetByID(context.Context, string) (*application.Appl
 	return nil, fmt.Errorf("database unavailable")
 }
 func TestChannelConnectionOnboardingNoSystemFallback(t *testing.T) {
-	h := NewTwilioTemplateHandler(&onboardingBrokenApps{}, nil, "global-account", "fixture-global-token", zap.NewNop())
-	if _, _, err := h.resolveTwilioConfig(context.Background(), "a"); err == nil {
-		t.Fatal("database error borrowed system credentials")
+	h := &TwilioTemplateHandler{}
+	f := fiber.New()
+	f.Get("/", h.ListTemplates)
+	res, err := f.Test(httptest.NewRequest("GET", "/", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 410 {
+		t.Fatalf("retired provider remained active: %d", res.StatusCode)
 	}
 }
 func TestChannelConnectionOnboardingProviderErrorsRedactToken(t *testing.T) {
@@ -117,13 +124,16 @@ func TestChannelConnectionOnboardingProviderErrorsRedactToken(t *testing.T) {
 	}
 }
 func TestChannelConnectionOnboardingLegacyTwilioAlongsideMeta(t *testing.T) {
-	app := &application.Application{AppID: "a", Settings: application.Settings{WhatsApp: &application.WhatsAppAppConfig{Provider: "meta", MetaWABAID: "waba", MetaAccessToken: "fixture-meta", AccountSID: "legacy-customer", AuthToken: "fixture-twilio"}}}
-	apps := &channelAppRepo{apps: []*application.Application{app}}
-	h := NewTwilioTemplateHandler(apps, nil, "wrong-system", "fixture-wrong", zap.NewNop())
-	h.Connections = &services.ChannelConnectionService{Apps: apps, Repo: &onboardingConnections{}}
-	account, token, err := h.resolveTwilioConfig(context.Background(), "a")
-	if err != nil || account != "legacy-customer" || token != "fixture-twilio" {
-		t.Fatal("legacy Twilio management broken by Meta delivery selection", err)
+	h := &TwilioTemplateHandler{}
+	f := fiber.New()
+	f.Get("/", h.ListTemplates)
+	res, err := f.Test(httptest.NewRequest("GET", "/", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 410 {
+		t.Fatalf("retired provider remained active: %d", res.StatusCode)
 	}
 }
 
@@ -183,34 +193,7 @@ func (f onboardingTemplateFinder) FindByTwilioContentSID(context.Context, string
 	return f.tpl, nil
 }
 func TestChannelConnectionOnboardingEncryptedContentCallback(t *testing.T) {
-	codec, _ := secrets.NewConnectionCodec("fixture:" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{12}, 32)))
-	id := channelconnection.ID("a", "prod", "whatsapp")
-	sealed, _ := codec.Seal([]byte("fixture-customer-token"), secrets.SecretBinding{ConnectionID: id, AppID: "a", EnvironmentID: "prod", Provider: "twilio", Field: "auth_token"})
-	connections := &services.ChannelConnectionService{Repo: &onboardingConnections{row: &channelconnection.Connection{ID: id, AppID: "a", EnvironmentID: "prod", Channel: "whatsapp", Provider: "twilio", CredentialSource: "byoc", AccountID: "ACcustomer", Revision: 1, Secrets: map[string]channelconnection.EncryptedSecret{"auth_token": sealed}}}, Codec: codec}
-	finder := onboardingTemplateFinder{tpl: &whatsapp.RichTemplate{ID: "local", AppID: "a", EnvironmentID: "prod", ConnectionID: id, ConnectionRevision: 1, ProviderAccountID: "ACcustomer", ProviderType: "twilio"}}
-	h := NewTwilioContentStatusHandler(nil, zap.NewNop())
-	h.Connections = connections
-	h.SetVerifier(&channelAppRepo{apps: []*application.Application{{AppID: "a"}}}, finder, "wrong-global", "fixture-global", "https://notify.example.test")
-	token, appID, err := h.resolveSigning(context.Background(), "HXfixture", "ACcustomer")
-	if err != nil || appID != "a" || token != "fixture-customer-token" {
-		t.Fatal("content callback used unrelated global credentials", err)
-	}
-	events := &channelAcceptedEvents{}
-	h.SetEventProcessor(events)
-	f := fiber.New()
-	f.Post("/", h.Handle)
-	values := map[string]string{"ContentSid": "HXfixture", "AccountSid": "ACcustomer", "Status": "approved"}
-	req := httptest.NewRequest("POST", "/", strings.NewReader("ContentSid=HXfixture&AccountSid=ACcustomer&Status=approved"))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-Twilio-Signature", signChannelForm("fixture-customer-token", "https://notify.example.test/", values))
-	res, err := f.Test(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if res.StatusCode != 200 || len(events.bindings) != 1 || events.bindings[0].EnvironmentID != "prod" {
-		t.Fatal("content callback lost owning environment")
-	}
+	assertRetiredCallback(t, (&TwilioContentStatusHandler{}).Handle)
 }
 
 func (r *onboardingConnections) Get(context.Context, string) (*channelconnection.Connection, error) {

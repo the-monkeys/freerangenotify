@@ -385,7 +385,7 @@ const WhatsAppRichTemplates: React.FC<Props> = ({ apiKey, appId,bindingKey="lega
                                         )}
                                         {twilio?.content_sid && (
                                             <p className="text-muted-foreground">
-                                                <span className="font-medium">Twilio:</span> {twilio.status || '—'}
+                                                <span className="font-medium">Legacy provider:</span> {twilio.status || 'Unknown'}
                                             </p>
                                         )}
                                     </div>

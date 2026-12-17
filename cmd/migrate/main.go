@@ -47,6 +47,21 @@ var allIndices = []string{
 
 // bizBillingIndices are created only when features.biz_billing_enabled=true.
 var bizBillingIndices = []string{
+	"frn_biz_migration_reviews",
+	"frn_biz_legacy_resolutions",
+	"frn_biz_gateway_connections",
+	"frn_biz_gateway_effects",
+	"frn_biz_gateway_events",
+	"frn_biz_credit_applications",
+	"frn_biz_coupon_redemptions",
+	"frn_biz_coupon_customer_usage",
+	"frn_biz_lifecycle_states",
+	"frn_biz_operations",
+	"frn_biz_journal",
+	"frn_biz_streams",
+	"frn_biz_customer_balances",
+	"frn_biz_credit_lots",
+	"frn_biz_refund_reservations",
 	"frn_biz_products",
 	"frn_biz_plans",
 	"frn_biz_plan_addons",
@@ -83,7 +98,17 @@ var rootCmd = &cobra.Command{
 }
 
 var upCmd = &cobra.Command{
-	Use:   "up",
+	Use: "up",
+	PreRunE: func(cmd *cobra.Command, args []string) error {
+		timeout, err := cmd.Flags().GetDuration("timeout")
+		if err != nil {
+			return err
+		}
+		if timeout <= 0 {
+			return fmt.Errorf("migration timeout must be positive")
+		}
+		return nil
+	},
 	Short: "Run pending migrations",
 	Long:  `Run all pending database migrations and create necessary Elasticsearch indices.`,
 	Run: func(cmd *cobra.Command, args []string) {
@@ -106,7 +131,8 @@ var upCmd = &cobra.Command{
 			log.Fatalf("Failed to connect to Elasticsearch: %v", err)
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		timeout, _ := cmd.Flags().GetDuration("timeout")
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 
 		// Verify connectivity
@@ -242,6 +268,7 @@ var statusCmd = &cobra.Command{
 }
 
 func init() {
+	upCmd.Flags().Duration("timeout", time.Minute, "Maximum duration for index setup (existing indices are retained)")
 	rootCmd.AddCommand(upCmd)
 	rootCmd.AddCommand(downCmd)
 	rootCmd.AddCommand(statusCmd)

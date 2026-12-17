@@ -6,6 +6,12 @@ For reusable content, send `template_id` plus `data`. For direct content, supply
 
 Notifications are delivery records. You cannot edit a delivered email/SMS through generic CRUD. Read/archive actions change the inbox record, cancellation targets work that has not reached a final state, and retry requeues eligible failed work within configured retry limits.
 
+## Browse delivery history
+
+Use the application's key for `GET /v1/notifications/?page=1&page_size=20` and `GET /v1/notifications/{notification_id}`. The list returns `notifications`, `total`, `page` and `page_size`; use the returned total to request further pages. Older empty-list responses can contain `notifications: null`, so clients should handle that as an empty collection. Missing or invalid credentials return 401; an ID belonging to a different application returns 404.
+
+Optional list filters are `status`, `channel`, `from_date` and `to_date`. Date filters apply to creation time. A date-only value such as `2026-12-01` uses UTC; `from_date` includes the start of that day and `to_date` includes its end. A displayed local delivery date can therefore differ from the UTC creation-date filter. Omit a filter to include all values. In the dashboard, Clear Filters also returns to the first page. Filters and row selection do not mark, cancel or archive delivery records.
+
 ## Send direct
 
 Direct send: save `notification_id` as `DIRECT_ID`.
@@ -93,6 +99,27 @@ HTTP 202; relevant response fields:
   "total": 1
 }
 ```
+
+### Repeat rules for bulk sends
+
+`POST /v1/notifications/bulk` accepts an optional `recurrence` object alongside the existing flat fields. Omit it, or send `null`, for the existing one-time behavior. Add these fields to the bulk request to schedule two daily occurrences at 09:00 in Asia/Kolkata:
+
+```json
+{
+  "scheduled_at": "2099-01-01T03:30:00Z",
+  "recurrence": {
+    "cron_expression": "CRON_TZ=Asia/Kolkata 0 9 * * *",
+    "count": 2,
+    "end_date": "2099-01-03T03:30:00Z"
+  }
+}
+```
+
+`count` is the maximum total occurrences **including the first delivery**, independently for each recipient. Omit it or use 0 for no count limit; `end_date` can still limit the series. `scheduled_at` selects the first occurrence. If omitted, a valid recurrence schedules its first future cron occurrence instead of sending immediately. Invalid cron, negative counts, a first time after the end date, or a rule with no future first occurrence return HTTP 400 before any notification is stored or queued.
+
+Cron accepts five fields or six fields with leading seconds, plus supported descriptors. Use an explicit `CRON_TZ=` or `TZ=` prefix to select the recurring timezone. An initial UTC timestamp alone does not encode a recurring local timezone; the dashboard timezone conversion applies to the first scheduled timestamp. Subsequent runs follow the cron expression.
+
+History/list and notification-detail responses include `recurrence` when present. Its `current_count` is a zero-based occurrence index; an omitted value means 0. One-time responses omit `recurrence`. Counters progress independently for each recipient. Acceptance and scheduled status still do not guarantee external delivery; inspect each occurrence in history. Preserve the same idempotency key when retrying an uncertain creation response, rather than creating a fresh series.
 
 ## Batch notifications
 

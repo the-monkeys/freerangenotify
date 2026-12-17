@@ -181,6 +181,7 @@ func (h *OTPHandler) writeSendError(c *fiber.Ctx, appID string, err error) error
 	case errors.Is(err, otp.ErrInvalidChannel),
 		errors.Is(err, otp.ErrInvalidRecipient),
 		errors.Is(err, otp.ErrInvalidLength),
+		errors.Is(err, otp.ErrUnsupportedSMSCode),
 		errors.Is(err, otp.ErrInvalidTTL),
 		errors.Is(err, otp.ErrInvalidAttempts),
 		errors.Is(err, otp.ErrTemplateMissingCode),

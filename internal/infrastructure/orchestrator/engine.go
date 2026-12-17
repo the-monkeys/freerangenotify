@@ -70,6 +70,11 @@ func (e *Engine) Start(ctx context.Context) {
 	e.wg.Add(1)
 	go e.delayedPoller(ctx)
 
+	if e.redisClient != nil {
+		e.wg.Add(1)
+		go e.workflowDigestPoller(ctx)
+	}
+
 	// Recovery — re-enqueues stale executions
 	e.wg.Add(1)
 	go e.recovery(ctx)
@@ -144,6 +149,33 @@ func (e *Engine) executeStep(ctx context.Context, item *queue.WorkflowQueueItem,
 		e.failExecution(ctx, exec, "workflow environment differs from admitted execution; reconcile before retrying")
 		return
 	}
+	// Reject already-consumed continuations before checking a newer definition.
+	if prev, ok := exec.StepResults[item.StepID]; ok && prev.Status == workflow.StepStatusCompleted && exec.CurrentStepID != item.StepID {
+		return
+	}
+	// Older executions have no admission hash. Keep their original queue contract.
+	if exec.AdmittedStepsHash != "" {
+		hash, err := wf.StepsHash()
+		if err != nil || hash != exec.AdmittedStepsHash {
+			const reason = "Workflow steps changed after this run started. Review the new steps before starting another run."
+			if err := e.failWorkflowStep(ctx, exec, exec.CurrentStepID, reason); err != nil {
+				logger.Error("Failed to record changed workflow steps", zap.Error(err))
+			}
+			return
+		}
+	}
+	if item.DigestAttemptID != "" {
+		promoted, err := e.resumeWorkflowDigestContinuation(ctx, exec, wf, item)
+		if err != nil {
+			logger.Error("Workflow Digest continuation rejected", zap.Error(err))
+			return
+		}
+		if !promoted {
+			return
+		}
+	} else if exec.DigestContinuation != nil && exec.CurrentStepID == exec.DigestContinuation.DigestStepID && item.StepID != exec.CurrentStepID {
+		return // Ordinary recovery must never bypass a prepared handoff.
+	}
 	// Find the current step
 	var step *workflow.Step
 	for i := range wf.Steps {
@@ -161,11 +193,17 @@ func (e *Engine) executeStep(ctx context.Context, item *queue.WorkflowQueueItem,
 	}
 
 	// Check skip_if condition
-	if step.SkipIf != nil && e.evaluateCondition(step.SkipIf, exec) {
-		logger.Info("Step skipped by condition",
-			zap.String("step_id", step.ID))
-		e.advanceToNext(ctx, exec, wf, step, workflow.StepStatusSkipped, logger)
-		return
+	if step.SkipIf != nil {
+		skip, conditionErr := e.evaluateCondition(ctx, step.SkipIf, exec)
+		if conditionErr != nil {
+			e.failCondition(ctx, exec, step, conditionErr, logger)
+			return
+		}
+		if skip {
+			logger.Info("Step skipped by condition", zap.String("step_id", step.ID))
+			e.advanceToNext(ctx, exec, wf, step, workflow.StepStatusSkipped, logger)
+			return
+		}
 	}
 
 	// Execute based on step type
@@ -188,22 +226,20 @@ func (e *Engine) executeStep(ctx context.Context, item *queue.WorkflowQueueItem,
 		}
 
 	case workflow.StepTypeDelay:
-		e.executeDelayStep(ctx, exec, step, item, logger)
+		e.executeDelayStep(ctx, exec, wf, step, logger)
 		return // Don't advance — the delayed item will re-enter the queue
 
 	case workflow.StepTypeDigest:
-		count, err := e.executeDigestStep(ctx, exec, step)
-		if err != nil {
-			result.Status = workflow.StepStatusFailed
-			result.Error = err.Error()
-		} else {
-			result.Status = workflow.StepStatusCompleted
-			result.DigestCount = count
-		}
+		e.executeWorkflowDigestStep(ctx, exec, wf, step, logger)
+		return
 
 	case workflow.StepTypeCondition:
 		// Evaluate condition and advance to either on_success or on_failure
-		matched := e.evaluateCondition(step.Config.Condition, exec)
+		matched, conditionErr := e.evaluateCondition(ctx, step.Config.Condition, exec)
+		if conditionErr != nil {
+			e.failCondition(ctx, exec, step, conditionErr, logger)
+			return
+		}
 		result.Status = workflow.StepStatusCompleted
 		completedAt := time.Now()
 		result.CompletedAt = &completedAt
@@ -261,78 +297,49 @@ func (e *Engine) executeChannelStep(ctx context.Context, exec *workflow.Workflow
 	return notif.NotificationID, nil
 }
 
-// executeDelayStep schedules re-execution after the configured duration.
-func (e *Engine) executeDelayStep(ctx context.Context, exec *workflow.WorkflowExecution, step *workflow.Step, item *queue.WorkflowQueueItem, logger *zap.Logger) {
+// executeDelayStep resumes the waiting step at its original deadline, then advances.
+func (e *Engine) executeDelayStep(ctx context.Context, exec *workflow.WorkflowExecution, wf *workflow.Workflow, step *workflow.Step, logger *zap.Logger) {
 	d, err := time.ParseDuration(step.Config.Duration)
 	if err != nil {
 		logger.Error("Invalid delay duration", zap.String("duration", step.Config.Duration))
 		e.failExecution(ctx, exec, "invalid delay duration: "+step.Config.Duration)
 		return
 	}
-
-	// Record the step as running (it's "waiting")
-	now := time.Now()
-	exec.StepResults[step.ID] = workflow.StepResult{
-		StepID:    step.ID,
-		Status:    workflow.StepStatusRunning,
-		StartedAt: &now,
+	if exec.StepResults == nil {
+		exec.StepResults = make(map[string]workflow.StepResult)
 	}
-	exec.UpdatedAt = time.Now()
-	e.workflowRepo.UpdateExecution(ctx, exec)
-
-	// Find next step to enqueue after delay (on_success, or next step by order if unset)
-	nextStepID := step.OnSuccess
-	if nextStepID == "" {
-		// BUG FIX: Previously used step.ID which re-enqueued the delay step itself, causing
-		// an infinite loop. Now find the next step by order in the workflow.
-		wf, wfErr := e.workflowRepo.GetWorkflow(ctx, exec.WorkflowID)
-		if wfErr != nil {
-			logger.Error("Failed to get workflow for delay step fallback", zap.Error(wfErr))
-			e.failExecution(ctx, exec, "cannot resolve next step after delay")
+	previous, exists := exec.StepResults[step.ID]
+	if exists && previous.Status == workflow.StepStatusCompleted && exec.CurrentStepID != step.ID {
+		// A timer already consumed before advancing must not enqueue the next step again.
+		return
+	}
+	now := time.Now()
+	startedAt := now
+	if exists && previous.StartedAt != nil {
+		startedAt = *previous.StartedAt
+	}
+	executeAt := startedAt.Add(d)
+	if now.Before(executeAt) {
+		exec.StepResults[step.ID] = workflow.StepResult{StepID: step.ID, Status: workflow.StepStatusRunning, StartedAt: &startedAt}
+		exec.UpdatedAt = now
+		if err := e.workflowRepo.UpdateExecution(ctx, exec); err != nil {
+			logger.Error("Failed to persist workflow delay", zap.Error(err))
 			return
 		}
-		for i := range wf.Steps {
-			if wf.Steps[i].ID == step.ID && i+1 < len(wf.Steps) {
-				nextStepID = wf.Steps[i+1].ID
-				logger.Info("Delay step on_success empty, using next step by order",
-					zap.String("next_step_id", nextStepID))
-				break
-			}
+		// Stable fields produce the same Redis sorted-set member during early recovery.
+		if err := e.wfQueue.EnqueueWorkflowDelayed(ctx, queue.WorkflowQueueItem{
+			ExecutionID: exec.ID, StepID: step.ID, EnqueuedAt: startedAt,
+		}, executeAt); err != nil {
+			logger.Error("Failed to schedule workflow delay", zap.Error(err))
+			return
 		}
-		if nextStepID == "" {
-			logger.Info("Delay step is last step, execution will complete after delay")
-			// No next step — after delay we'll complete. Enqueue self to trigger completion path.
-			nextStepID = step.ID
-		}
+		logger.Info("Delay step scheduled", zap.String("execution_id", exec.ID), zap.String("step_id", step.ID), zap.Time("execute_at", executeAt))
+		return
 	}
-
-	executeAt := time.Now().Add(d)
-	e.wfQueue.EnqueueWorkflowDelayed(ctx, queue.WorkflowQueueItem{
-		ExecutionID: exec.ID,
-		StepID:      nextStepID,
-		EnqueuedAt:  time.Now(),
-	}, executeAt)
-
-	logger.Info("Delay step scheduled",
-		zap.String("execution_id", exec.ID),
-		zap.String("step_id", step.ID),
-		zap.Duration("delay", d),
-		zap.Time("execute_at", executeAt))
-}
-
-// executeDigestStep is a placeholder for digest integration within workflows.
-func (e *Engine) executeDigestStep(ctx context.Context, exec *workflow.WorkflowExecution, step *workflow.Step) (int, error) {
-	// In workflow context, digest steps accumulate events.
-	// The actual digest logic is handled by DigestManager in the notification pipeline.
-	// Here, we log and advance — the workflow step represents the point
-	// where accumulation was configured.
-	e.logger.Info("Digest step executed in workflow",
-		zap.String("execution_id", exec.ID),
-		zap.String("step_id", step.ID),
-		zap.String("digest_key", step.Config.DigestKey),
-		zap.String("window", step.Config.Window))
-
-	return 0, nil
+	exec.StepResults[step.ID] = workflow.StepResult{
+		StepID: step.ID, Status: workflow.StepStatusCompleted, StartedAt: &startedAt, CompletedAt: &now,
+	}
+	e.advanceToNext(ctx, exec, wf, step, workflow.StepStatusCompleted, logger)
 }
 
 func (e *Engine) advanceToNext(ctx context.Context, exec *workflow.WorkflowExecution, wf *workflow.Workflow, currentStep *workflow.Step, status workflow.StepStatus, logger *zap.Logger) {
@@ -397,7 +404,51 @@ func (e *Engine) failExecution(ctx context.Context, exec *workflow.WorkflowExecu
 		zap.String("reason", reason))
 }
 
-func (e *Engine) evaluateCondition(cond *workflow.Condition, exec *workflow.WorkflowExecution) bool {
+// Read state comes from the notification referenced by this execution's step.
+// The application/environment boundary is enforced without reinterpreting legacy
+// external recipient aliases as canonical user IDs.
+func (e *Engine) evaluateCondition(ctx context.Context, cond *workflow.Condition, exec *workflow.WorkflowExecution) (bool, error) {
+	if cond == nil || cond.Operator != workflow.OpNotRead {
+		return e.evaluateValueCondition(cond, exec), nil
+	}
+	result, exists := exec.StepResults[cond.Field]
+	if !exists {
+		return true, nil
+	} // Retain the existing missing-step contract.
+	if result.NotificationID == "" || result.Status != workflow.StepStatusCompleted {
+		return false, nil
+	}
+	if e.notifService == nil {
+		return false, fmt.Errorf("notification read lookup unavailable")
+	}
+	n, err := e.notifService.Get(channelconnection.WithEnvironment(ctx, exec.EnvironmentID), result.NotificationID, exec.AppID)
+	if err != nil {
+		return false, err
+	}
+	if n == nil || n.AppID != exec.AppID || normalizedEngineEnvironment(n.EnvironmentID) != normalizedEngineEnvironment(exec.EnvironmentID) {
+		return false, fmt.Errorf("notification read lookup is outside execution scope")
+	}
+	return n.Status != notification.StatusRead && n.ReadAt == nil, nil
+}
+
+func normalizedEngineEnvironment(id string) string {
+	if id == "" {
+		return "default"
+	}
+	return id
+}
+
+func (e *Engine) failCondition(ctx context.Context, exec *workflow.WorkflowExecution, step *workflow.Step, err error, logger *zap.Logger) {
+	now := time.Now()
+	if exec.StepResults == nil {
+		exec.StepResults = make(map[string]workflow.StepResult)
+	}
+	exec.StepResults[step.ID] = workflow.StepResult{StepID: step.ID, Status: workflow.StepStatusFailed, StartedAt: &now, CompletedAt: &now, Error: "Unable to evaluate workflow condition"}
+	logger.Error("Workflow condition evaluation failed", zap.String("execution_id", exec.ID), zap.String("step_id", step.ID), zap.Error(err))
+	e.failExecution(ctx, exec, "Unable to evaluate workflow condition")
+}
+
+func (e *Engine) evaluateValueCondition(cond *workflow.Condition, exec *workflow.WorkflowExecution) bool {
 	if cond == nil {
 		return false
 	}
@@ -422,13 +473,6 @@ func (e *Engine) evaluateCondition(cond *workflow.Condition, exec *workflow.Work
 		a, _ := strconv.ParseFloat(fmt.Sprintf("%v", val), 64)
 		b, _ := strconv.ParseFloat(fmt.Sprintf("%v", cond.Value), 64)
 		return a < b
-	case workflow.OpNotRead:
-		// Check if a previous step's notification was not read
-		stepID := cond.Field
-		if result, ok := exec.StepResults[stepID]; ok {
-			return result.NotificationID != "" && result.Status == workflow.StepStatusCompleted
-		}
-		return true // Step not executed → treat as "not read"
 	default:
 		return false
 	}

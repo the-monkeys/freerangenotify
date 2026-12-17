@@ -45,11 +45,9 @@ func (h *ScheduleHandler) Create(c *fiber.Ctx) error {
 	if err := h.validator.Validate(req); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "validation failed", "details": err.Error()})
 	}
-	if envID, ok := c.Locals("environment_id").(string); ok {
-		req.EnvironmentID = envID
-	}
+	req.EnvironmentID = resourceEnvironment(c)
 
-	sch, err := h.service.Create(c.Context(), appID, &req)
+	sch, err := h.service.Create(resourceContext(c), appID, &req)
 	if err != nil {
 		if pkgerrors.IsBadRequest(err) {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
@@ -79,7 +77,7 @@ func (h *ScheduleHandler) List(c *fiber.Ctx) error {
 		envID = id
 	}
 
-	schedules, total, err := h.service.List(c.Context(), appID, envID, limit, offset)
+	schedules, total, err := h.service.List(resourceContext(c), appID, envID, limit, offset)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -105,7 +103,7 @@ func (h *ScheduleHandler) Get(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "schedule id required"})
 	}
 
-	sch, err := h.service.Get(c.Context(), id, appID)
+	sch, err := h.service.Get(resourceContext(c), id, appID)
 	if err != nil {
 		if pkgerrors.IsNotFound(err) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
@@ -144,7 +142,7 @@ func (h *ScheduleHandler) Update(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "validation failed", "details": err.Error()})
 	}
 
-	sch, err := h.service.Update(c.Context(), id, appID, &req)
+	sch, err := h.service.Update(resourceContext(c), id, appID, &req)
 	if err != nil {
 		if pkgerrors.IsBadRequest(err) {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
@@ -176,7 +174,7 @@ func (h *ScheduleHandler) Delete(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "schedule id required"})
 	}
 
-	if err := h.service.Delete(c.Context(), id, appID); err != nil {
+	if err := h.service.Delete(resourceContext(c), id, appID); err != nil {
 		if pkgerrors.IsNotFound(err) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
 		}

@@ -192,6 +192,34 @@ func TestFileService_Upload_RejectsUnsupportedMIME(t *testing.T) {
 	}
 }
 
+func TestFileService_Upload_MediaTypeParameters(t *testing.T) {
+	cases := []struct {
+		name        string
+		contentType string
+		wantType    string
+		wantErr     error
+	}{
+		{name: "allowed base type", contentType: "Text/Plain; charset=utf-8", wantType: "text/plain; charset=utf-8"},
+		{name: "unsupported base type", contentType: "text/html; charset=utf-8", wantErr: domainfile.ErrUnsupportedMIMEType},
+		{name: "invalid parameters", contentType: "text/plain; charset", wantErr: domainfile.ErrUnsupportedMIMEType},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, _ := newSvc(t, FileServiceConfig{})
+			obj, err := s.Upload(context.Background(), UploadInput{
+				AppID: "app1", Name: "notice.txt", MIMEType: tc.contentType,
+				DeclaredSize: 6, Reader: strings.NewReader("notice"),
+			})
+			if err != tc.wantErr {
+				t.Fatalf("Upload error = %v, want %v", err, tc.wantErr)
+			}
+			if err == nil && obj.MIMEType != tc.wantType {
+				t.Errorf("stored media type = %q, want %q", obj.MIMEType, tc.wantType)
+			}
+		})
+	}
+}
+
 func TestFileService_Upload_WildcardAllowlist(t *testing.T) {
 	s, _, _ := newSvc(t, FileServiceConfig{AllowedMIMETypes: []string{"image/*"}})
 	_, err := s.Upload(context.Background(), UploadInput{

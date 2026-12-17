@@ -79,7 +79,7 @@ const Header: React.FC = () => {
                 <div className="flex items-center gap-3 sm:gap-6 min-w-0">
                     <Link
                         to="/"
-                        className="flex items-center gap-2.5 no-underline hover:no-underline shrink-0 text-foreground"
+                        className="flex min-h-11 items-center max-[360px]:min-w-11 max-[360px]:[&_p]:sr-only gap-2.5 no-underline hover:no-underline shrink-0 text-foreground"
                         onClick={closeMobile}
                     >
                         <LogoWithName />
@@ -87,7 +87,7 @@ const Header: React.FC = () => {
 
                 </div>
 
-                <div className="hidden lg:flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1 lg:gap-2 shrink-0">
                     <nav className="hidden lg:block">
                         <ul className="flex items-center gap-1">
                             {navItems.map((item) => (
@@ -101,26 +101,11 @@ const Header: React.FC = () => {
                     </nav>
                     {isAuthenticated ? (
                         <>
-                            <NotificationBell isAuthenticated={isAuthenticated} />
+                            <NotificationBell key={user?.user_id} isAuthenticated={isAuthenticated} />
                             <UserAvatarMenu user={user} onLogout={handleLogout} />
                         </>
                     ) : (
-                        <Button asChild variant="ghost" size="sm" className="text-foreground">
-                            <Link to="/login">
-                                Login
-                            </Link>
-                        </Button>
-                    )}
-                </div>
-
-                <div className="lg:hidden flex items-center gap-1">
-                    {isAuthenticated ? (
-                        <>
-                            <NotificationBell isAuthenticated={isAuthenticated} />
-                            <UserAvatarMenu user={user} onLogout={handleLogout} />
-                        </>
-                    ) : (
-                        <Button asChild variant="ghost" size="sm" className="text-foreground">
+                        <Button asChild variant="ghost" size="sm" className="min-h-11 text-foreground">
                             <Link to="/login" onClick={closeMobile}>
                                 Login
                             </Link>
@@ -130,7 +115,9 @@ const Header: React.FC = () => {
                         variant="ghost"
                         size="icon-sm"
                         onClick={() => setMobileOpen(!mobileOpen)}
+                        className="size-11 lg:hidden"
                         aria-label="Toggle menu"
+                        aria-expanded={mobileOpen}
                     >
                         {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
                     </Button>
@@ -151,22 +138,13 @@ const Header: React.FC = () => {
                             <ul className="space-y-1">
                                 {navItems.map((item) => (
                                     <li key={item.path}>
-                                        {item.label === 'Pricing' ? (
-                                            <button
-                                                onClick={() => { closeMobile() }}
-                                                className={`block w-full text-left ${navClass(item.active)}`}
-                                            >
-                                                {item.label}
-                                            </button>
-                                        ) : (
-                                            <Link
-                                                to={item.path}
-                                                onClick={closeMobile}
-                                                className={`block ${navClass(item.active)}`}
-                                            >
-                                                {item.label}
-                                            </Link>
-                                        )}
+                                        <Link
+                                            to={item.path}
+                                            onClick={closeMobile}
+                                            className={`w-full min-h-11 items-center ${navClass(item.active)}`}
+                                        >
+                                            {item.label}
+                                        </Link>
                                     </li>
                                 ))}
                             </ul>
@@ -174,7 +152,7 @@ const Header: React.FC = () => {
                         </div>
                         {!isAuthenticated && (
                             <div className="border-t border-border/70 px-4 py-4">
-                                <Button asChild variant="outline" size="sm" className="w-full">
+                                <Button asChild variant="outline" size="sm" className="min-h-11 w-full">
                                     <Link to="/login" onClick={closeMobile}>
                                         Login
                                     </Link>

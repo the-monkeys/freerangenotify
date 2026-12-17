@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	stderrors "errors"
 	"strconv"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/the-monkeys/freerangenotify/internal/domain/digest"
 	"github.com/the-monkeys/freerangenotify/internal/domain/resourcelink"
+	appErrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 	"github.com/the-monkeys/freerangenotify/pkg/validator"
 	"go.uber.org/zap"
 )
@@ -25,6 +27,9 @@ func (h *DigestHandler) SetDigestRepo(repo digest.Repository)     { h.digestRepo
 
 // NewDigestHandler creates a new digest handler.
 func NewDigestHandler(service digest.Service, v *validator.Validator, logger *zap.Logger) *DigestHandler {
+	if logger == nil {
+		logger = zap.NewNop()
+	}
 	return &DigestHandler{service: service, validator: v, logger: logger}
 }
 
@@ -59,15 +64,11 @@ func (h *DigestHandler) Create(c *fiber.Ctx) error {
 		})
 	}
 
-	if envID, ok := c.Locals("environment_id").(string); ok {
-		req.EnvironmentID = envID
-	}
+	req.EnvironmentID = resourceEnvironment(c)
 
-	rule, err := h.service.Create(c.Context(), appID, &req)
+	rule, err := h.service.Create(resourceContext(c), appID, &req)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
@@ -102,14 +103,12 @@ func (h *DigestHandler) List(c *fiber.Ctx) error {
 	// Include linked digest rules from other apps in a single query.
 	var linkedIDs []string
 	if h.linkRepo != nil {
-		linkedIDs, _ = h.linkRepo.GetAllLinkedResourceIDs(c.Context(), appID, resourcelink.TypeDigest)
+		linkedIDs, _ = h.linkRepo.GetAllLinkedResourceIDs(resourceContext(c), appID, resourcelink.TypeDigest)
 	}
 
-	rules, total, err := h.service.List(c.Context(), appID, envID, linkedIDs, limit, offset)
+	rules, total, err := h.service.List(resourceContext(c), appID, envID, linkedIDs, limit, offset)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -135,11 +134,9 @@ func (h *DigestHandler) Get(c *fiber.Ctx) error {
 	appID := c.Locals("app_id").(string)
 	id := c.Params("id")
 
-	rule, err := h.service.Get(c.Context(), id, appID)
+	rule, err := h.service.Get(resourceContext(c), id, appID)
 	if err != nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -174,11 +171,16 @@ func (h *DigestHandler) Update(c *fiber.Ctx) error {
 		})
 	}
 
-	rule, err := h.service.Update(c.Context(), id, appID, &req)
-	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
+	if err := h.validator.Validate(req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error":   "validation failed",
+			"details": err.Error(),
 		})
+	}
+
+	rule, err := h.service.Update(resourceContext(c), id, appID, &req)
+	if err != nil {
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -205,25 +207,25 @@ func (h *DigestHandler) Delete(c *fiber.Ctx) error {
 
 	// Before deleting, check if other apps have imported this digest rule.
 	// If so, transfer ownership to the first consumer instead of destroying it.
-	if h.linkRepo != nil && h.digestRepo != nil {
-		consumers, _ := h.linkRepo.ListBySourceAndResource(c.Context(), appID, resourcelink.TypeDigest, id)
+	if resourceEnvironment(c) == "default" && h.linkRepo != nil && h.digestRepo != nil {
+		consumers, _ := h.linkRepo.ListBySourceAndResource(resourceContext(c), appID, resourcelink.TypeDigest, id)
 		if len(consumers) > 0 {
-			rule, fetchErr := h.digestRepo.GetByID(c.Context(), id)
-			if fetchErr == nil && rule != nil && rule.AppID == appID {
+			rule, fetchErr := h.digestRepo.GetByID(resourceContext(c), id)
+			if fetchErr == nil && rule != nil && rule.AppID == appID && (rule.EnvironmentID == "" || rule.EnvironmentID == "default") {
 				newOwner := consumers[0].TargetAppID
 				rule.AppID = newOwner
 				rule.UpdatedAt = time.Now()
-				if upErr := h.digestRepo.Update(c.Context(), rule); upErr != nil {
+				if upErr := h.digestRepo.Update(resourceContext(c), rule); upErr != nil {
 					h.logger.Error("Failed to transfer digest rule ownership",
 						zap.String("digest_id", id), zap.String("new_owner", newOwner), zap.Error(upErr))
 					return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 						"error": "failed to transfer resource ownership",
 					})
 				}
-				_ = h.linkRepo.Delete(c.Context(), consumers[0].LinkID)
+				_ = h.linkRepo.Delete(resourceContext(c), consumers[0].LinkID)
 				for _, link := range consumers[1:] {
 					link.SourceAppID = newOwner
-					_ = h.linkRepo.UpdateLink(c.Context(), link)
+					_ = h.linkRepo.UpdateLink(resourceContext(c), link)
 				}
 				h.logger.Info("Transferred digest rule ownership to consumer app",
 					zap.String("digest_id", id), zap.String("from", appID), zap.String("to", newOwner))
@@ -235,13 +237,13 @@ func (h *DigestHandler) Delete(c *fiber.Ctx) error {
 		}
 	}
 
-	err := h.service.Delete(c.Context(), id, appID)
+	err := h.service.Delete(resourceContext(c), id, appID)
 	if err != nil {
 		// If the digest rule belongs to another app, check if it's linked and unlink instead.
-		if h.linkRepo != nil {
-			exists, _ := h.linkRepo.Exists(c.Context(), appID, resourcelink.TypeDigest, id)
+		if resourceEnvironment(c) == "default" && h.linkRepo != nil {
+			exists, _ := h.linkRepo.Exists(resourceContext(c), appID, resourcelink.TypeDigest, id)
 			if exists {
-				if unlinkErr := h.linkRepo.DeleteByTargetAndResource(c.Context(), appID, resourcelink.TypeDigest, id); unlinkErr != nil {
+				if unlinkErr := h.linkRepo.DeleteByTargetAndResource(resourceContext(c), appID, resourcelink.TypeDigest, id); unlinkErr != nil {
 					h.logger.Error("Failed to unlink imported digest rule",
 						zap.String("digest_id", id), zap.String("app_id", appID), zap.Error(unlinkErr))
 					return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -261,13 +263,29 @@ func (h *DigestHandler) Delete(c *fiber.Ctx) error {
 				"message": "Digest rule is not associated with this application",
 			})
 		}
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return h.serviceError(c, err)
 	}
 
 	return c.JSON(fiber.Map{
 		"success": true,
 		"message": "digest rule deleted",
 	})
+}
+
+// serviceError preserves the digest API's error:string envelope and typed status.
+// Unexpected service failures are logged privately rather than echoed to clients.
+func (h *DigestHandler) serviceError(c *fiber.Ctx, err error) error {
+	status := fiber.StatusInternalServerError
+	message := "internal server error"
+	var typed *appErrors.AppError
+	if stderrors.As(err, &typed) {
+		status = typed.GetHTTPStatus()
+		if status < fiber.StatusInternalServerError {
+			message = typed.Message
+		}
+	}
+	if status >= fiber.StatusInternalServerError {
+		h.logger.Error("Digest rule service failed", zap.Error(err))
+	}
+	return c.Status(status).JSON(fiber.Map{"error": message})
 }

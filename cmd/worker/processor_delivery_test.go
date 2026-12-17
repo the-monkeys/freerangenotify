@@ -76,6 +76,7 @@ func TestProcessNotification_ExpiredOTPIsNotDelivered(t *testing.T) {
 	proc := newProcessorForTest(repo, nil,
 		map[string]*user.User{"user-1": makeUser()},
 		map[string]*application.Application{"app-1": makeApp()}, nil, nil)
+	addWorkerMessagingFixture(notif)
 	proc.processNotification(context.Background(), makeQueueItem(notif.NotificationID), proc.logger)
 	require.Equal(t, notification.StatusFailed, notif.Status)
 	require.Nil(t, notif.SentAt)
@@ -189,6 +190,7 @@ func TestProcessNotification_CreditContentionRetriesButDepletionFails(t *testing
 			rejection := billing.NewCreditUnavailableError(&billing.CreditBalance{CreditsRemaining: remaining, CreditsReserved: reserved}, 800, "test-rates")
 			balance := &deliveryTestBalanceRepo{balance: &billing.CreditBalance{CreditsTotal: 1500, CreditsRemaining: 1500}, reserveErr: rejection}
 			withDeliveryTestCredits(proc, balance)
+			addWorkerMessagingFixture(notif)
 			proc.processNotification(context.Background(), makeQueueItem(name), proc.logger)
 			require.Nil(t, notif.SentAt)
 			require.Equal(t, int64(700), notif.Metadata["credits_available"])
@@ -270,6 +272,7 @@ func TestProcessNotification_RetryEnqueueFailureKeepsProcessingItem(t *testing.T
 	proc.queue = failedQueue
 	rejection := billing.NewCreditUnavailableError(&billing.CreditBalance{CreditsRemaining: 1500, CreditsReserved: 800}, 800, "test-rates")
 	withDeliveryTestCredits(proc, &deliveryTestBalanceRepo{balance: &billing.CreditBalance{CreditsTotal: 1500, CreditsRemaining: 1500}, reserveErr: rejection})
+	addWorkerMessagingFixture(notif)
 	proc.processNotification(context.Background(), makeQueueItem(notif.NotificationID), proc.logger)
 	require.Zero(t, failedQueue.ackCalls)
 	require.NotEqual(t, notification.StatusQueued, notif.Status)

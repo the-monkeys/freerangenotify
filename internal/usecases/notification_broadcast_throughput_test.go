@@ -6,7 +6,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
+	templateDomain "github.com/the-monkeys/freerangenotify/internal/domain/template"
+	"github.com/the-monkeys/freerangenotify/internal/domain/topic"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
+	"github.com/the-monkeys/freerangenotify/internal/domain/workflow"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/queue"
 	"go.uber.org/zap"
 	"testing"
@@ -119,7 +122,8 @@ func throughputFixture(count int) (*NotificationService, *broadcastUsers, *batch
 	}
 	nr := &batchNotifications{}
 	q := &consumingQueue{repo: nr}
-	svc := NewNotificationService(nr, ur, &mockAppRepo{app: &application.Application{AppID: "app-1"}}, &mockTemplateRepoNSC{}, q, zap.NewNop(), NotificationServiceConfig{}, nil, &mockLimiterSend{allowed: true}).(*NotificationService)
+	templates := &scopedTemplateLookup{byName: &templateDomain.Template{ID: "fixture", AppID: "app-1", Name: "fixture", Channel: "email", Subject: "Hello", Body: "World"}}
+	svc := NewNotificationService(nr, ur, &mockAppRepo{app: &application.Application{AppID: "app-1"}}, templates, q, zap.NewNop(), NotificationServiceConfig{}, nil, &mockLimiterSend{allowed: true}).(*NotificationService)
 	return svc, ur, nr, q
 }
 func TestBroadcastBatchesPreparationWithoutOverwritingCompletedDeliveries(t *testing.T) {
@@ -154,5 +158,53 @@ func BenchmarkBroadcastPreparation6000(b *testing.B) {
 			b.Fatalf("broadcast incomplete: %v", err)
 		}
 		repo.created = nil
+	}
+}
+
+type mixedWorkflowBroadcast struct{ workflow.Service }
+
+func (mixedWorkflowBroadcast) TriggerForUserIDs(_ context.Context, app, trigger string, ids []string, _ map[string]any) (*workflow.TriggerForUserIDsResult, error) {
+	return &workflow.TriggerForUserIDsResult{Triggered: 1, ExecutionIDs: []string{"execution-a"}, Rejected: 1, Unknown: 2}, nil
+}
+func TestBroadcastMixedWorkflowOutcomes(t *testing.T) {
+	svc, _, _, _ := throughputFixture(4)
+	svc.SetWorkflowService(mixedWorkflowBroadcast{})
+	result, err := svc.Broadcast(context.Background(), notification.BroadcastRequest{AppID: "app-1", Channel: notification.ChannelEmail, Priority: notification.PriorityNormal, WorkflowTriggerID: "print"})
+	require.NoError(t, err)
+	require.Equal(t, 4, result.Total)
+	require.Equal(t, 1, result.Triggered)
+	require.True(t, result.Partial)
+	require.Equal(t, 1, result.Rejected)
+	require.Equal(t, 2, result.Unknown)
+}
+
+type noSubscribers struct {
+	topic.Service
+	err error
+}
+
+func (noSubscribers) GetByKey(context.Context, string, string) (*topic.Topic, error) {
+	return &topic.Topic{ID: "workshop"}, nil
+}
+func (n noSubscribers) GetSubscriberUserIDs(context.Context, string, string) ([]string, error) {
+	return nil, n.err
+}
+func TestBroadcastEmptyAudience(t *testing.T) {
+	for _, key := range []string{"", "workshop"} {
+		for _, trigger := range []string{"", "print"} {
+			svc, _, repo, q := throughputFixture(0)
+			svc.topicService = noSubscribers{}
+			req := notification.BroadcastRequest{AppID: "app-1", Channel: notification.ChannelEmail, Priority: notification.PriorityNormal, TemplateID: "fixture", TopicKey: key, WorkflowTriggerID: trigger}
+			result, err := svc.Broadcast(context.Background(), req)
+			require.NoError(t, err)
+			require.Equal(t, &notification.BroadcastResult{}, result)
+			require.Empty(t, repo.created)
+			require.Empty(t, q.batch)
+			if key != "" {
+				svc.topicService = noSubscribers{err: fmt.Errorf("topic read failed")}
+				_, err = svc.Broadcast(context.Background(), req)
+				require.ErrorContains(t, err, "topic read failed")
+			}
+		}
 	}
 }

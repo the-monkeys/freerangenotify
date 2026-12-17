@@ -1,12 +1,28 @@
 import React, { useEffect, useState } from 'react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import SyntaxHighlighter from 'react-syntax-highlighter/dist/esm/prism-light';
+import go from 'react-syntax-highlighter/dist/esm/languages/prism/go';
+import python from 'react-syntax-highlighter/dist/esm/languages/prism/python';
+import javascript from 'react-syntax-highlighter/dist/esm/languages/prism/javascript';
+import jsExtras from 'react-syntax-highlighter/dist/esm/languages/prism/js-extras';
+import java from 'react-syntax-highlighter/dist/esm/languages/prism/java';
+import cpp from 'react-syntax-highlighter/dist/esm/languages/prism/cpp';
+import rust from 'react-syntax-highlighter/dist/esm/languages/prism/rust';
+import ruby from 'react-syntax-highlighter/dist/esm/languages/prism/ruby';
+import vscDarkPlus from 'react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus';
 import { applicationsAPI } from '../../services/api';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
 import { Copy, Check, Terminal } from 'lucide-react';
 import { toast } from 'sonner';
+
+// Keep the full documentation highlighter off the Overview route.
+for (const [name, grammar] of Object.entries({ go, python, javascript, java, cpp, rust, ruby })) {
+    SyntaxHighlighter.registerLanguage(name, grammar);
+}
+
+// Match the JavaScript extensions installed when visiting Docs.
+SyntaxHighlighter.registerLanguage('js-extras', jsExtras);
 
 interface AppCodeSamplesProps {
     appId: string;
@@ -86,18 +102,20 @@ const AppCodeSamples: React.FC<AppCodeSamplesProps> = ({ appId }) => {
     return (
         <Card className="mt-6 overflow-hidden border-primary/20 shadow-lg">
             <CardHeader className="bg-muted/30 pb-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                         <Terminal className="h-5 w-5 text-primary" />
                         <CardTitle className="text-lg">Integration Boilerplate</CardTitle>
                     </div>
                     <div className="flex items-center gap-4">
                         <div className="flex items-center gap-2">
-                            <label className="text-xs text-muted-foreground">Channel:</label>
+                            <label htmlFor="code-sample-channel" className="text-xs text-muted-foreground">Channel:</label>
                             <select
+                                id="code-sample-channel"
+                                aria-label="Code sample channel"
                                 value={selectedChannel}
                                 onChange={(e) => setSelectedChannel(e.target.value)}
-                                className="bg-background border border-border rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                                className="h-11 bg-background border border-border rounded px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
                             >
                                 {channels.map(c => (
                                     <option key={c.id} value={c.id}>{c.name}</option>
@@ -113,12 +131,12 @@ const AppCodeSamples: React.FC<AppCodeSamplesProps> = ({ appId }) => {
             <CardContent className="p-0">
                 <Tabs defaultValue="go" className="w-full">
                     <div className="px-4 bg-muted/20 border-b border-border/50">
-                        <TabsList className="bg-transparent h-12 w-full justify-start gap-4">
+                        <TabsList className="bg-transparent group-data-horizontal/tabs:h-auto min-h-12 w-full flex-wrap justify-start gap-1 py-1">
                             {languages.map((lang) => (
                                 <TabsTrigger
                                     key={lang.id}
                                     value={lang.id}
-                                    className="data-[state=active]:bg-background data-[state=active]:shadow-sm px-4"
+                                    className="h-11 flex-auto data-[state=active]:bg-background data-[state=active]:shadow-sm px-4"
                                 >
                                     {lang.name}
                                 </TabsTrigger>
@@ -132,15 +150,15 @@ const AppCodeSamples: React.FC<AppCodeSamplesProps> = ({ appId }) => {
 
                         return (
                             <TabsContent key={lang.id} value={lang.id} className="m-0">
-                                <Tabs defaultValue={channelData.auth ? "auth" : "sender"} className="w-full">
+                                <Tabs key={selectedChannel} defaultValue={channelData.auth ? "auth" : "sender"} className="w-full">
                                     <div className="px-4 py-2 bg-muted/5 flex items-center justify-between border-b border-border/30">
-                                        <TabsList className="bg-muted/20 h-8 gap-1">
-                                            {channelData.auth && <TabsTrigger value="auth" className="text-[10px] h-8 px-3">1. Auth</TabsTrigger>}
-                                            <TabsTrigger value="sender" className="text-[10px] h-8 px-3">
+                                        <TabsList className="bg-muted/20 group-data-horizontal/tabs:h-auto max-w-full flex-wrap justify-start gap-1">
+                                            {channelData.auth && <TabsTrigger value="auth" className="text-xs h-11 flex-auto px-3">1. Auth</TabsTrigger>}
+                                            <TabsTrigger value="sender" className="text-xs h-11 flex-auto px-3">
                                                 {channelData.auth ? '2. Publish' : 'Sender (Publish)'}
                                             </TabsTrigger>
                                             {channelData.receiver && (
-                                                <TabsTrigger value="receiver" className="text-[10px] h-8 px-3">
+                                                <TabsTrigger value="receiver" className="text-xs h-11 flex-auto px-3">
                                                     {channelData.auth ? '3. Listen' : 'Receiver (SSE)'}
                                                 </TabsTrigger>
                                             )}
@@ -150,18 +168,18 @@ const AppCodeSamples: React.FC<AppCodeSamplesProps> = ({ appId }) => {
                                     {/* Auth Tab */}
                                     {channelData.auth && (
                                         <TabsContent value="auth" className="m-0 relative">
-                                            <div className="absolute right-4 top-4 z-10">
+                                            <div className="flex justify-end bg-[#1e1e1e] px-4 pt-2">
                                                 <Button
                                                     variant="secondary"
                                                     size="sm"
-                                                    className="h-8 gap-2 bg-background/50 backdrop-blur"
+                                                    className="h-11 gap-2"
                                                     onClick={() => handleCopy(`${lang.id}-auth`, channelData.auth?.code || '')}
                                                 >
                                                     {copied === `${lang.id}-auth` ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
                                                     {copied === `${lang.id}-auth` ? 'Copied' : 'Copy'}
                                                 </Button>
                                             </div>
-                                            <SyntaxHighlighter language={lang.id} style={vscDarkPlus} customStyle={{ margin: 0, padding: '1.5rem', fontSize: '0.85rem' }}>
+                                            <SyntaxHighlighter language={lang.id} style={vscDarkPlus} customStyle={{ margin: 0, padding: '0.5rem 1.5rem 1.5rem', fontSize: '0.85rem' }}>
                                                 {getCodeToDisplay(channelData.auth.code)}
                                             </SyntaxHighlighter>
                                         </TabsContent>
@@ -169,18 +187,18 @@ const AppCodeSamples: React.FC<AppCodeSamplesProps> = ({ appId }) => {
 
                                     {/* Sender Tab */}
                                     <TabsContent value="sender" className="m-0 relative">
-                                        <div className="absolute right-4 top-4 z-10">
+                                        <div className="flex justify-end bg-[#1e1e1e] px-4 pt-2">
                                             <Button
                                                 variant="secondary"
                                                 size="sm"
-                                                className="h-8 gap-2 bg-background/50 backdrop-blur"
+                                                className="h-11 gap-2"
                                                 onClick={() => handleCopy(`${lang.id}-sender`, channelData.sender.code)}
                                             >
                                                 {copied === `${lang.id}-sender` ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
                                                 {copied === `${lang.id}-sender` ? 'Copied' : 'Copy'}
                                             </Button>
                                         </div>
-                                        <SyntaxHighlighter language={lang.id} style={vscDarkPlus} customStyle={{ margin: 0, padding: '1.5rem', fontSize: '0.85rem' }}>
+                                        <SyntaxHighlighter language={lang.id} style={vscDarkPlus} customStyle={{ margin: 0, padding: '0.5rem 1.5rem 1.5rem', fontSize: '0.85rem' }}>
                                             {getCodeToDisplay(channelData.sender.code)}
                                         </SyntaxHighlighter>
                                     </TabsContent>
@@ -188,18 +206,18 @@ const AppCodeSamples: React.FC<AppCodeSamplesProps> = ({ appId }) => {
                                     {/* Receiver Tab */}
                                     {channelData.receiver && (
                                         <TabsContent value="receiver" className="m-0 relative">
-                                            <div className="absolute right-4 top-4 z-10">
+                                            <div className="flex justify-end bg-[#1e1e1e] px-4 pt-2">
                                                 <Button
                                                     variant="secondary"
                                                     size="sm"
-                                                    className="h-8 gap-2 bg-background/50 backdrop-blur"
+                                                    className="h-11 gap-2"
                                                     onClick={() => handleCopy(`${lang.id}-receiver`, channelData.receiver?.code || '')}
                                                 >
                                                     {copied === `${lang.id}-receiver` ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
                                                     {copied === `${lang.id}-receiver` ? 'Copied' : 'Copy'}
                                                 </Button>
                                             </div>
-                                            <SyntaxHighlighter language={lang.id} style={vscDarkPlus} customStyle={{ margin: 0, padding: '1.5rem', fontSize: '0.85rem' }}>
+                                            <SyntaxHighlighter language={lang.id} style={vscDarkPlus} customStyle={{ margin: 0, padding: '0.5rem 1.5rem 1.5rem', fontSize: '0.85rem' }}>
                                                 {getCodeToDisplay(channelData.receiver.code)}
                                             </SyntaxHighlighter>
                                         </TabsContent>

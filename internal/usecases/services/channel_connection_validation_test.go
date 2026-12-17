@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"io"
 	"net/http"
@@ -89,20 +90,10 @@ func TestChannelConnectionOnboardingPhoneChoices(t *testing.T) {
 	}
 }
 func TestChannelConnectionOnboardingTwilioV2(t *testing.T) {
-	client := &http.Client{Transport: connectionValidationTransport(func(r *http.Request) (*http.Response, error) {
-		status := 200
-		body := `{"sid":"ACfixture","status":"active","type":"Full"}`
-		if r.URL.Host == "messaging.twilio.com" {
-			if r.URL.Query().Get("Channel") != "whatsapp" {
-				status = 400
-			}
-			body = `{"senders":[{"sender_id":"whatsapp:+123","status":"ONLINE","webhook":{"callback_url":"https://notify.example.test/v1/webhooks/twilio/whatsapp"}}],"meta":{"next_page_url":null}}`
-		}
-		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
-	})}
-	v := &ConnectionValidator{Client: client, PublicURL: "https://notify.example.test"}
-	state, _, err := v.Validate(context.Background(), &channelconnection.Snapshot{Provider: "twilio", Channel: "whatsapp", AccountID: "ACfixture", SenderID: "+123", Credentials: map[string]string{"auth_token": "fixture"}})
-	if err != nil || state != "ready" {
-		t.Fatalf("Twilio v2 required channel filter missing: %s %v", state, err)
+	calls := 0
+	v := &ConnectionValidator{Client: &http.Client{Transport: connectionValidationTransport(func(*http.Request) (*http.Response, error) { calls++; return nil, fmt.Errorf("unexpected request") })}}
+	state, _, err := v.Validate(context.Background(), &channelconnection.Snapshot{Provider: "twilio"})
+	if state != "retired" || err == nil || calls != 0 {
+		t.Fatal("retired validation crossed provider boundary")
 	}
 }

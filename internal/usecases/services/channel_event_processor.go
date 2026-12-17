@@ -13,6 +13,9 @@ import (
 
 // AcceptVerifiedEvent persists identity before any callback business action.
 func (s *whatsappService) AcceptVerifiedEvent(ctx context.Context, binding *InboundSenderBinding, event *whatsapp.VerifiedEvent) (*whatsapp.EventReceipt, error) {
+	if binding != nil && channelconnection.IsRetiredProvider(binding.Provider) {
+		return nil, channelconnection.ErrProviderRetired
+	}
 	if s.events == nil {
 		return nil, fmt.Errorf("durable callback store unavailable")
 	}
@@ -213,22 +216,6 @@ func (s *whatsappService) trackInboundWindow(ctx context.Context, msg *whatsapp.
 	}
 	now := time.Now().UTC()
 	timestamp := msg.Timestamp
-	if msg.Provider == "twilio" {
-		// Programmable Messaging callbacks omit the provider creation time.
-		// Receipt time is for display only and cannot open a billable window.
-		raw, _ := msg.RawPayload["DateCreated"].(string)
-		if raw == "" {
-			return nil
-		}
-		var err error
-		timestamp, err = time.Parse(time.RFC3339, raw)
-		if err != nil {
-			timestamp, err = time.Parse(time.RFC1123Z, raw)
-		}
-		if err != nil {
-			return fmt.Errorf("invalid provider creation time")
-		}
-	}
 	if timestamp.IsZero() || timestamp.After(now.Add(time.Minute)) {
 		return fmt.Errorf("invalid inbound timestamp")
 	}

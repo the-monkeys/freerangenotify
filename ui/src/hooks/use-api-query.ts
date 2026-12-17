@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 
 interface UseApiQueryResult<T> {
     data: T | null;
@@ -8,6 +8,26 @@ interface UseApiQueryResult<T> {
 }
 
 const apiCache: Record<string, { data: any; timestamp: number }> = {};
+const cacheRevisions: Record<string, number> = {};
+
+export function getApiQueryCacheRevision(cacheKey: string): number {
+    return cacheRevisions[cacheKey] || 0;
+}
+
+const advanceCacheRevision = (cacheKey: string) => {
+    cacheRevisions[cacheKey] = getApiQueryCacheRevision(cacheKey) + 1;
+};
+
+/** Expire related reads after a write while retaining the mounted view until revalidation. */
+export function expireApiQueryCache(prefix: string): void {
+    if (!prefix) return;
+    for (const key of Object.keys(apiCache)) {
+        if (key.startsWith(prefix)) {
+            apiCache[key].timestamp = Number.NEGATIVE_INFINITY;
+            advanceCacheRevision(key);
+        }
+    }
+}
 
 interface UseApiQueryOptions {
     enabled?: boolean;
@@ -33,6 +53,7 @@ export function mutateApiQueryCache<T>(
     if (!cacheKey) return;
     const current = (apiCache[cacheKey]?.data as T) ?? null;
     const next = updater(current);
+    advanceCacheRevision(cacheKey);
 
     if (next === null) {
         delete apiCache[cacheKey];
@@ -72,9 +93,18 @@ export function useApiQuery<T>(
     const [data, setData] = useState<T | null>(getCachedData);
     const [loading, setLoading] = useState(enabled && !data);
     const [error, setError] = useState<string | null>(null);
+    const queryScope = useMemo(() => ({ active: true }), [cacheKey, enabled]);
+    const currentQueryScope = useRef(queryScope);
+    currentQueryScope.current = queryScope;
+    const setupQueryScope = () => {
+        queryScope.active = true;
+        return () => { queryScope.active = false; };
+    };
+    useEffect(setupQueryScope, [queryScope]);
 
     const updateCache = useCallback((newData: T) => {
         if (cacheKey) {
+            advanceCacheRevision(cacheKey);
             apiCache[cacheKey] = {
                 data: newData,
                 timestamp: Date.now(),
@@ -84,12 +114,16 @@ export function useApiQuery<T>(
     }, [cacheKey]);
 
     const refetch = useCallback(async () => {
+        const current = () => queryScope.active && currentQueryScope.current === queryScope;
+        if (!current()) return;
         setLoading((prev) => prev || data === null);
         setError(null);
         try {
             const result = await fetcher();
-            setData(result);
-            updateCache(result);
+            if (current()) {
+                setData(result);
+                updateCache(result);
+            }
         } catch (err: any) {
             const raw = err?.response?.data?.error;
             const message =
@@ -97,12 +131,12 @@ export function useApiQuery<T>(
                 err?.response?.data?.message ||
                 err?.message ||
                 'An unexpected error occurred';
-            setError(message);
+            if (current()) setError(message);
         } finally {
-            setLoading(false);
+            if (current()) setLoading(false);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [...deps, data]);
+    }, [...deps, data, queryScope]);
 
     useEffect(() => {
         if (!enabled) {

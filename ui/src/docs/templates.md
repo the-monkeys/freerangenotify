@@ -4,6 +4,14 @@ Complete [Getting started](/docs/getting-started) first and save `APP_ID` and `T
 
 Create with `POST /templates`, read with `GET /templates/TEMPLATE_ID`, list with `GET /templates`, and delete with `DELETE /templates/TEMPLATE_ID` (204). Deletion does not recall delivered messages. Imported templates follow resource-sharing ownership rules.
 
+## Find templates
+
+The Templates page uses compact rows. Preview and Edit are directly available; Details shows the stored ID, variables, source, history and advanced actions. Opening Details does not update the template.
+
+Search names across the collection and combine search with a channel filter. Filters run on the server before pagination; the browser reads 20 results at a time. Clearing filters returns to the first page. If loading fails, retry without recreating templates.
+
+API callers may add `search` (a case-insensitive, literal name substring, up to 128 characters) and `channel` to `GET /templates?limit=20&offset=0`. Existing `name` matching and unfiltered list requests retain their behavior. Search treats `*`, `?` and backslashes as literal name characters. Ownership, environment and linked-resource rules still apply. No template migration is required.
+
 ## Render template
 
 Render preview checks variables without sending a message.
@@ -43,6 +51,10 @@ HTTP 200; relevant response fields:
 ## Update template
 
 **Update in place.** This leaves version 1 as version 1. It does not automatically preserve an earlier snapshot. Create a snapshot before editing when you need the old content retained.
+
+Existing email templates open in the HTML source editor, preserving custom markup and placeholders. New email templates still open in the block builder. Editing source retains declared variables and adds newly detected placeholders. While a save is pending, the form is locked against repeated submission; a failed save keeps your edits for retry. Updating source and saving a version remain separate actions.
+
+Email Preview provides monitor, tablet and phone icons for 1024px, 768px and 390px viewports. Hover identifies each control; the selected icon stays highlighted. Switching size retains the rendered content and sample variables. These simulate responsive viewport widths; individual email-client rendering engines may differ.
 
 <!-- api-example:update-template:request -->
 ```json

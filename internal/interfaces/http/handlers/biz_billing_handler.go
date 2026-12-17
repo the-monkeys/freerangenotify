@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	stderrors "errors"
 	"strconv"
 	"strings"
 
@@ -28,20 +29,28 @@ type BizBillingServices struct {
 
 // BizBillingHandler handles HTTP requests for the business billing module.
 type BizBillingHandler struct {
-	productSvc   *services.BizProductService
-	planSvc      *services.BizPlanService
-	configSvc    *services.BizConfigService
-	lifecycleSvc *services.BizLifecycleService
-	estimateSvc  *services.BizEstimateService
-	couponSvc    *services.BizCouponService
-	creditSvc    *services.BizCreditService
-	contractSvc  *services.BizContractService
-	usageSvc     *services.BizUsageService
-	expenseSvc   *services.BizExpenseService
-	portalSvc    *services.BizPortalService
-	analyticsSvc *services.BizAnalyticsService
-	connectorSvc *services.BizConnectorService
-	logger       *zap.Logger
+	outbox        *services.BizOutboxService
+	recurring     *services.BizRecurringService
+	gatewayEvents *services.BizGatewayEventService
+	checkout      *services.BizCheckoutService
+	merchants     *services.BizGatewayConnectionService
+	migration     *services.BizMigrationService
+	operations    *services.BizOperationService
+	gate          *services.BizLifecycleGate
+	productSvc    *services.BizProductService
+	planSvc       *services.BizPlanService
+	configSvc     *services.BizConfigService
+	lifecycleSvc  *services.BizLifecycleService
+	estimateSvc   *services.BizEstimateService
+	couponSvc     *services.BizCouponService
+	creditSvc     *services.BizCreditService
+	contractSvc   *services.BizContractService
+	usageSvc      *services.BizUsageService
+	expenseSvc    *services.BizExpenseService
+	portalSvc     *services.BizPortalService
+	analyticsSvc  *services.BizAnalyticsService
+	connectorSvc  *services.BizConnectorService
+	logger        *zap.Logger
 }
 
 // NewBizBillingHandler creates a new BizBillingHandler.
@@ -97,7 +106,7 @@ func (h *BizBillingHandler) CreateProduct(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	product, err := h.productSvc.Create(c.Context(), appID, req)
+	product, err := h.productSvc.Create(c.UserContext(), appID, req)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -136,7 +145,7 @@ func (h *BizBillingHandler) ListProducts(c *fiber.Ctx) error {
 		filter.Active = &active
 	}
 
-	products, total, err := h.productSvc.List(c.Context(), filter)
+	products, total, err := h.productSvc.List(c.UserContext(), filter)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -166,7 +175,7 @@ func (h *BizBillingHandler) GetProduct(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	product, err := h.productSvc.GetByID(c.Context(), c.Params("id"))
+	product, err := h.productSvc.GetByID(c.UserContext(), c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -203,7 +212,7 @@ func (h *BizBillingHandler) UpdateProduct(c *fiber.Ctx) error {
 	}
 
 	// Verify ownership
-	product, err := h.productSvc.GetByID(c.Context(), c.Params("id"))
+	product, err := h.productSvc.GetByID(c.UserContext(), c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -216,7 +225,7 @@ func (h *BizBillingHandler) UpdateProduct(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	updated, err := h.productSvc.Update(c.Context(), c.Params("id"), req)
+	updated, err := h.productSvc.Update(c.UserContext(), c.Params("id"), req)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -246,7 +255,7 @@ func (h *BizBillingHandler) DeleteProduct(c *fiber.Ctx) error {
 	}
 
 	// Verify ownership
-	product, err := h.productSvc.GetByID(c.Context(), c.Params("id"))
+	product, err := h.productSvc.GetByID(c.UserContext(), c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -254,7 +263,7 @@ func (h *BizBillingHandler) DeleteProduct(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "product not found"})
 	}
 
-	if err := h.productSvc.Delete(c.Context(), c.Params("id")); err != nil {
+	if err := h.productSvc.Delete(c.UserContext(), c.Params("id")); err != nil {
 		return h.handleError(c, err)
 	}
 
@@ -291,7 +300,7 @@ func (h *BizBillingHandler) CreatePlan(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body", "details": err.Error()})
 	}
 
-	plan, err := h.planSvc.Create(c.Context(), appID, req)
+	plan, err := h.planSvc.Create(c.UserContext(), appID, req)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -331,7 +340,7 @@ func (h *BizBillingHandler) ListPlans(c *fiber.Ctx) error {
 		filter.Active = &active
 	}
 
-	plans, total, err := h.planSvc.List(c.Context(), filter)
+	plans, total, err := h.planSvc.List(c.UserContext(), filter)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -361,7 +370,7 @@ func (h *BizBillingHandler) GetPlan(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	plan, err := h.planSvc.GetByID(c.Context(), c.Params("id"))
+	plan, err := h.planSvc.GetByID(c.UserContext(), c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -395,7 +404,7 @@ func (h *BizBillingHandler) UpdatePlan(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	plan, err := h.planSvc.GetByID(c.Context(), c.Params("id"))
+	plan, err := h.planSvc.GetByID(c.UserContext(), c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -408,7 +417,7 @@ func (h *BizBillingHandler) UpdatePlan(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	updated, err := h.planSvc.Update(c.Context(), c.Params("id"), req)
+	updated, err := h.planSvc.Update(c.UserContext(), c.Params("id"), req)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -437,7 +446,7 @@ func (h *BizBillingHandler) DeletePlan(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	plan, err := h.planSvc.GetByID(c.Context(), c.Params("id"))
+	plan, err := h.planSvc.GetByID(c.UserContext(), c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -445,7 +454,7 @@ func (h *BizBillingHandler) DeletePlan(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "plan not found"})
 	}
 
-	if err := h.planSvc.Archive(c.Context(), c.Params("id")); err != nil {
+	if err := h.planSvc.Archive(c.UserContext(), c.Params("id")); err != nil {
 		return h.handleError(c, err)
 	}
 
@@ -480,7 +489,7 @@ func (h *BizBillingHandler) AddPlanAddon(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	addon, err := h.planSvc.AddAddon(c.Context(), appID, c.Params("id"), req)
+	addon, err := h.planSvc.AddAddon(c.UserContext(), appID, c.Params("id"), req)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -510,7 +519,7 @@ func (h *BizBillingHandler) RemovePlanAddon(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	if err := h.planSvc.RemoveAddon(c.Context(), appID, c.Params("id"), c.Params("addon_id")); err != nil {
+	if err := h.planSvc.RemoveAddon(c.UserContext(), appID, c.Params("id"), c.Params("addon_id")); err != nil {
 		return h.handleError(c, err)
 	}
 
@@ -538,7 +547,7 @@ func (h *BizBillingHandler) ListPlanAddons(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	addons, err := h.planSvc.ListAddons(c.Context(), appID, c.Params("id"))
+	addons, err := h.planSvc.ListAddons(c.UserContext(), appID, c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -570,7 +579,7 @@ func (h *BizBillingHandler) GetConfig(c *fiber.Ctx) error {
 	}
 
 	configType := h.configTypeParam(c)
-	cfg, err := h.configSvc.GetConfig(c.Context(), appID, configType)
+	cfg, err := h.configSvc.GetConfig(c.UserContext(), appID, configType)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -585,8 +594,10 @@ func (h *BizBillingHandler) GetConfig(c *fiber.Ctx) error {
 // @Summary Update Config
 // @Description Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.
 // @Tags BizBilling
+// @Accept json
 // @Produce json
 // @Param config_type path string true "config_type"
+// @Param body body map[string]interface{} true "Flat fields for the selected configuration category; see the customer billing guide"
 // @Success 200 {object} map[string]interface{} "Response; see the operation guide for the resource envelope"
 // @Failure 400 {object} map[string]interface{}
 // @Failure 401 {object} map[string]interface{}
@@ -606,7 +617,7 @@ func (h *BizBillingHandler) UpdateConfig(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	cfg, err := h.configSvc.UpdateConfig(c.Context(), appID, configType, data)
+	cfg, err := h.configSvc.UpdateConfig(c.UserContext(), appID, configType, data)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -621,12 +632,64 @@ func (h *BizBillingHandler) UpdateConfig(c *fiber.Ctx) error {
 
 // handleError converts domain errors to HTTP status codes.
 func (h *BizBillingHandler) handleError(c *fiber.Ctx, err error) error {
-	if appErr, ok := errors.AsAppError(err); ok {
-		return c.Status(appErr.GetHTTPStatus()).JSON(fiber.Map{"error": err.Error()})
-	}
+	var operation *bizbilling.OperationFailure
+	stderrors.As(err, &operation)
+	status, code, message, retryable := fiber.StatusInternalServerError, "INTERNAL_ERROR", "internal server error", false
+	switch {
+	case stderrors.Is(err, bizbilling.ErrModeMismatch):
+		status, code, message = 409, "BILLING_MODE_MISMATCH", "Test funds and live billing must remain separate."
+	case stderrors.Is(err, bizbilling.ErrInvalidGatewayProof):
+		status, code, message = 400, "BILLING_PAYMENT_NOT_VERIFIED", "The checkout result could not be verified. Check the invoice or payment status before trying again."
+	case stderrors.Is(err, bizbilling.ErrGatewayPending):
+		status, code, message, retryable = 503, "BILLING_GATEWAY_PENDING", "The payment provider outcome is pending verification. Retry this operation; do not create another payment.", true
+	case stderrors.Is(err, bizbilling.ErrMerchantAuthentication):
+		status, code, message = 400, "BILLING_MERCHANT_AUTHENTICATION_FAILED", "Payment account credentials could not be authenticated."
+	case stderrors.Is(err, bizbilling.ErrMerchantUnavailable):
+		status, code, message, retryable = 503, "BILLING_MERCHANT_UNAVAILABLE", "Payment account verification is unavailable. Retry shortly.", true
+	case stderrors.Is(err, bizbilling.ErrMerchantNotReady):
+		status, code, message = 409, "BILLING_MERCHANT_NOT_READY", "Connect and verify the business payment account before online collection."
+	case stderrors.Is(err, bizbilling.ErrLegacyReviewRequired):
+		status, code, message = 409, "BILLING_LEGACY_REVIEW_REQUIRED", "Review this historical credit before spending or refunding it."
+	case stderrors.Is(err, bizbilling.ErrCouponExhausted):
+		status, code, message = 400, "BILLING_COUPON_UNAVAILABLE", "This coupon is unavailable or its usage limit has been reached."
 
-	h.logger.Error("Internal error in biz billing handler", zap.Error(err))
-	return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
+	case stderrors.Is(err, bizbilling.ErrCurrencyMismatch):
+		status, code, message = 409, "BILLING_CURRENCY_MISMATCH", "The request currency does not match this record."
+	case stderrors.Is(err, bizbilling.ErrIdempotencyConflict):
+		status, code, message = 409, "BILLING_IDEMPOTENCY_CONFLICT", "This idempotency key was already used for a different request."
+	case stderrors.Is(err, bizbilling.ErrAutomaticCollectionInProgress):
+		status, code, message = 409, "BILLING_COLLECTION_LOCKED", "Stop automatic collection and confirm its status before changing this invoice."
+	case stderrors.Is(err, bizbilling.ErrActiveLegacyWriter):
+		status, code, message, retryable = 503, "BILLING_UPGRADE_PENDING", "Billing upgrade is in progress. Retry shortly.", true
+	case stderrors.Is(err, bizbilling.ErrReconciliationRequired):
+		status, code, message, retryable = 503, "BILLING_RECONCILIATION_PENDING", "Billing needs reconciliation. Check the operation status before retrying.", true
+	case stderrors.Is(err, bizbilling.ErrConflict) || stderrors.Is(err, bizbilling.ErrStaleMutationPermit):
+		status, code, message, retryable = 409, "BILLING_CONFLICT", "Billing changed. Retry using the same idempotency key.", true
+	case stderrors.Is(err, bizbilling.ErrInvalidMoney) || stderrors.Is(err, bizbilling.ErrMoneyOverflow):
+		status, code, message = 400, "BILLING_INVALID_AMOUNT", "Invalid amount, rate, or financial state."
+	default:
+		if appErr, ok := errors.AsAppError(err); ok {
+			status, code, message, retryable = appErr.GetHTTPStatus(), appErr.Code, err.Error(), appErr.Retryable
+			if operation != nil {
+				message = appErr.Message
+			}
+		} else if operation != nil {
+			status, code, message, retryable = 503, "BILLING_OPERATION_PENDING", "Billing could not confirm completion. Check the operation status before retrying.", true
+		}
+	}
+	response := fiber.Map{"error": message, "code": code, "retryable": retryable}
+	if operation != nil && operation.Result.OperationID != "" {
+		response["operation_id"] = operation.Result.OperationID
+		response["operation_state"] = operation.Result.State
+		c.Set("Operation-Id", operation.Result.OperationID)
+	}
+	if retryable {
+		c.Set("Retry-After", "1")
+	}
+	if status >= 500 {
+		h.logger.Warn("Billing request needs recovery", zap.String("failure_code", code))
+	}
+	return c.Status(status).JSON(response)
 }
 
 // queryInt extracts an integer query parameter with a default value.
@@ -644,4 +707,36 @@ func (h *BizBillingHandler) queryInt(c *fiber.Ctx, key string, defaultVal int) i
 
 func (h *BizBillingHandler) configTypeParam(c *fiber.Ctx) bizbilling.ConfigType {
 	return bizbilling.ConfigType(strings.ReplaceAll(c.Params("config_type"), "-", "_"))
+}
+
+func (h *BizBillingHandler) SetLifecycleGate(g *services.BizLifecycleGate) { h.gate = g }
+
+// GuardMutations holds one permit for the complete authorized request.
+func (h *BizBillingHandler) GuardMutations(c *fiber.Ctx) error {
+	if c.Method() == fiber.MethodGet || c.Method() == fiber.MethodHead || c.Method() == fiber.MethodOptions {
+		return c.Next()
+	}
+	key := c.Get("Idempotency-Key")
+	if len(key) > 200 {
+		return c.Status(400).JSON(fiber.Map{"error": "Idempotency-Key must be at most 200 characters", "code": "BILLING_INVALID_IDEMPOTENCY_KEY"})
+	}
+	ctxWithKey := services.WithBizOperationKey(c.UserContext(), key)
+	actor, _ := c.Locals("user_id").(string)
+	ctxWithKey = services.WithBizOperationActor(ctxWithKey, actor)
+	c.SetUserContext(ctxWithKey)
+	app, err := h.getAppID(c)
+	if err != nil {
+		return h.handleError(c, err)
+	}
+	ctx, done, err := services.BeginBizMutation(c.UserContext(), h.gate, app)
+	if err != nil {
+		return h.handleError(c, err)
+	}
+	c.SetUserContext(ctx)
+	defer func() {
+		if err := done(); err != nil {
+			h.logger.Warn("billing request permit requires reconciliation", zap.Error(err))
+		}
+	}()
+	return c.Next()
 }

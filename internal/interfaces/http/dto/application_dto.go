@@ -15,7 +15,7 @@ type CreateApplicationRequest struct {
 // UpdateApplicationRequest represents a request to update an application
 type UpdateApplicationRequest struct {
 	AppName     string                `json:"app_name" validate:"omitempty,min=3,max=100"`
-	Description string                `json:"description" validate:"omitempty,max=500"`
+	Description *string               `json:"description" validate:"omitempty,max=500"`
 	TenantID    *string               `json:"tenant_id,omitempty"`
 	WebhookURL  string                `json:"webhook_url" validate:"omitempty,url"`
 	Webhooks    map[string]string     `json:"webhooks,omitempty"`
@@ -51,19 +51,21 @@ type DefaultPreferencesDTO struct {
 
 // ApplicationResponse represents an application response
 type ApplicationResponse struct {
-	AppID             string                  `json:"app_id"`
-	RateLimitEnforced *bool                   `json:"rate_limit_enforced,omitempty"`
-	AppName           string                  `json:"app_name"`
-	Description       string                  `json:"description"`
-	APIKey            string                  `json:"api_key"`
-	AdminUserID       string                  `json:"admin_user_id"`
-	TenantID          string                  `json:"tenant_id"`
-	WebhookURL        string                  `json:"webhook_url,omitempty"`
-	Webhooks          map[string]string       `json:"webhooks,omitempty"`
-	Settings          SafeApplicationSettings `json:"settings"`
-	APIKeyGeneratedAt string                  `json:"api_key_generated_at"`
-	CreatedAt         string                  `json:"created_at"`
-	UpdatedAt         string                  `json:"updated_at"`
+	OwnerPhoneVerified *bool                   `json:"owner_phone_verified,omitempty"`
+	Role               string                  `json:"role,omitempty"` // Resolved for the authenticated caller; does not grant permissions.
+	AppID              string                  `json:"app_id"`
+	RateLimitEnforced  *bool                   `json:"rate_limit_enforced,omitempty"`
+	AppName            string                  `json:"app_name"`
+	Description        string                  `json:"description"`
+	APIKey             string                  `json:"api_key"`
+	AdminUserID        string                  `json:"admin_user_id"`
+	TenantID           string                  `json:"tenant_id"`
+	WebhookURL         string                  `json:"webhook_url,omitempty"`
+	Webhooks           map[string]string       `json:"webhooks,omitempty"`
+	Settings           SafeApplicationSettings `json:"settings"`
+	APIKeyGeneratedAt  string                  `json:"api_key_generated_at"`
+	CreatedAt          string                  `json:"created_at"`
+	UpdatedAt          string                  `json:"updated_at"`
 }
 
 // ListApplicationsResponse represents a paginated list of applications

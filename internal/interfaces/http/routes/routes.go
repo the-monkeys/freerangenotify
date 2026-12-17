@@ -109,18 +109,6 @@ func setupPublicRoutes(v1 fiber.Router, c *container.Container) {
 		metaWH.Post("/whatsapp", c.MetaWebhookHandler.HandleWebhook)
 	}
 
-	// Twilio Content API approval status webhook (public; should be guarded
-	// by X-Twilio-Signature middleware in production deployments).
-	if c.TwilioContentStatusHandler != nil {
-		v1.Post("/webhooks/twilio/content-status", c.TwilioContentStatusHandler.Handle)
-	}
-
-	// Twilio inbound WhatsApp webhook (replies, button taps, list selects).
-	// Signature is verified inside the handler using the Twilio auth token.
-	if c.TwilioInboundWebhookHandler != nil {
-		v1.Post("/webhooks/twilio/whatsapp", c.TwilioInboundWebhookHandler.Handle)
-	}
-
 	// Click attribution redirect (public, signed payload). Intentionally
 	// outside any auth group so WhatsApp recipients can tap the link.
 	if c.ClickRedirectHandler != nil {
@@ -140,12 +128,25 @@ func setupPublicRoutes(v1 fiber.Router, c *container.Container) {
 	}
 
 	// Business Billing: customer portal (token in URL is the credential).
+	if c.BizBillingGatewayCallbackHandler != nil {
+		v1.Post("/webhooks/biz/razorpay/:connection_id", c.BizBillingGatewayCallbackHandler.Handle)
+	}
+
+	// Business Billing: customer portal (token in URL is the credential).
 	if c.BizPortalHandler != nil {
 		portal := v1.Group("/portal/:token")
 		portal.Get("/", c.BizPortalHandler.Overview)
 		portal.Get("/invoices", c.BizPortalHandler.ListInvoices)
 		portal.Get("/invoices/:id", c.BizPortalHandler.GetInvoice)
+		portal.Get("/invoices/:id/document", c.BizPortalHandler.GetInvoiceDocument)
+		portal.Get("/payments/:id/receipt", c.BizPortalHandler.GetPaymentReceipt)
+		portal.Get("/subscriptions", c.BizPortalHandler.ListSubscriptions)
+		portal.Get("/subscriptions/:id", c.BizPortalHandler.GetSubscription)
+		portal.Get("/operations/:id", c.BizPortalHandler.GetOperation)
 		portal.Post("/invoices/:id/pay", c.BizPortalHandler.PayInvoice)
+		portal.Post("/invoices/:id/verify-payment", c.BizPortalHandler.VerifyInvoicePayment)
+		portal.Post("/subscriptions/:id/authorize", c.BizPortalHandler.AuthorizeSubscription)
+		portal.Post("/subscriptions/:id/verify-authorization", c.BizPortalHandler.VerifySubscriptionAuthorization)
 		portal.Get("/estimates", c.BizPortalHandler.ListEstimates)
 		portal.Post("/estimates/:id/accept", c.BizPortalHandler.AcceptEstimate)
 		portal.Post("/estimates/:id/reject", c.BizPortalHandler.RejectEstimate)
@@ -365,20 +366,19 @@ func setupProtectedRoutes(v1 fiber.Router, c *container.Container) {
 		waRich.Post("/:id/preview", c.WhatsAppRichTemplateHandler.Preview)
 	}
 
-	// ── Twilio Content Template Management ──
-	if c.TwilioTemplateHandler != nil {
-		twilioTpl := v1.Group("/twilio/templates")
-		applyAuth(twilioTpl)
-		twilioTpl.Post("/", c.TwilioTemplateHandler.CreateTemplate)
-		twilioTpl.Get("/", c.TwilioTemplateHandler.ListTemplates)
-		twilioTpl.Get("/:content_sid", c.TwilioTemplateHandler.GetTemplate)
-		twilioTpl.Put("/:content_sid", c.TwilioTemplateHandler.UpdateTemplate)
-		twilioTpl.Delete("/:content_sid", c.TwilioTemplateHandler.DeleteTemplate)
-		twilioTpl.Post("/:content_sid/approve", c.TwilioTemplateHandler.SubmitApproval)
-		twilioTpl.Get("/:content_sid/approval", c.TwilioTemplateHandler.GetApprovalStatus)
-		twilioTpl.Post("/:content_sid/sync", c.TwilioTemplateHandler.SyncTemplate)
-		twilioTpl.Post("/:content_sid/preview", c.TwilioTemplateHandler.PreviewTemplate)
-	}
+	// Retired API URLs never resolve credentials, mutate records or call Twilio.
+	retiredTemplates := v1.Group("/twilio/templates")
+	applyAuth(retiredTemplates)
+	retiredHandler := &handlers.TwilioTemplateHandler{}
+	retiredTemplates.Get("/", retiredHandler.ListTemplates)
+	retiredTemplates.Post("/", retiredHandler.CreateTemplate)
+	retiredTemplates.Get("/:contentSid", retiredHandler.GetTemplate)
+	retiredTemplates.Put("/:contentSid", retiredHandler.UpdateTemplate)
+	retiredTemplates.Delete("/:contentSid", retiredHandler.DeleteTemplate)
+	retiredTemplates.Post("/:contentSid/approve", retiredHandler.SubmitApproval)
+	retiredTemplates.Get("/:contentSid/approval", retiredHandler.GetApprovalStatus)
+	retiredTemplates.Post("/:contentSid/sync", retiredHandler.SyncTemplate)
+	retiredTemplates.Post("/:contentSid/preview", retiredHandler.PreviewTemplate)
 
 	// ── WhatsApp Conversation Inbox (feature-gated) ──
 	if c.WhatsAppConversationHandler != nil {
@@ -428,6 +428,28 @@ func setupProtectedRoutes(v1 fiber.Router, c *container.Container) {
 			biz.Use(middleware.RequirePermissionForWrites(auth.PermManageBilling, c.MembershipRepo, c.AppRepo, c.Logger))
 		}
 
+		// Review/cutover coordinates its own permits; wrapping activation in a
+		// normal writer permit would prevent its own drain from completing.
+		biz.Get("/lifecycle", c.BizBillingHandler.GetBillingLifecycle)
+		biz.Get("/lifecycle/reviews", c.BizBillingHandler.ListBillingReviews)
+		biz.Post("/lifecycle/prepare", c.BizBillingHandler.PrepareBillingUpgrade)
+		biz.Post("/lifecycle/reviews/:id/resolve", c.BizBillingHandler.ResolveBillingUpgrade)
+		biz.Post("/lifecycle/activate", c.BizBillingHandler.ActivateBillingUpgrade)
+		// Merchant changes coordinate an exclusive metadata fence, rather than
+		// holding a normal permit that would prevent their own writer drain.
+		biz.Get("/gateway-connections/:mode", c.BizBillingHandler.GetMerchantConnection)
+		biz.Put("/gateway-connections/:mode", c.BizBillingHandler.SaveMerchantConnection)
+		biz.Delete("/gateway-connections/:mode", c.BizBillingHandler.DisconnectMerchantConnection)
+		biz.Use(c.BizBillingHandler.GuardMutations)
+		biz.Get("/notification-deliveries", c.BizBillingHandler.ListNotificationDeliveries)
+		biz.Get("/notification-deliveries/:id", c.BizBillingHandler.GetNotificationDelivery)
+		biz.Post("/notification-deliveries/:id/retry", c.BizBillingHandler.RetryNotificationDelivery)
+		biz.Get("/operations/:id", c.BizBillingHandler.GetBillingOperation)
+		biz.Get("/gateway-effects/:id", c.BizBillingHandler.GetGatewayEffect)
+		biz.Get("/gateway-events", c.BizBillingHandler.ListGatewayEvents)
+		biz.Get("/gateway-events/:id", c.BizBillingHandler.GetGatewayEvent)
+		biz.Post("/operations/:id/resume", c.BizBillingHandler.ResumeBillingOperation)
+
 		// ── Products ──
 		biz.Post("/products", c.BizBillingHandler.CreateProduct)
 		biz.Get("/products", c.BizBillingHandler.ListProducts)
@@ -463,7 +485,10 @@ func setupProtectedRoutes(v1 fiber.Router, c *container.Container) {
 
 		// ── Invoices ──
 		biz.Post("/invoices", c.BizBillingHandler.CreateInvoice)
+		biz.Post("/subscriptions/:id/collection-mode", c.BizBillingHandler.ChangeSubscriptionCollection)
 		biz.Get("/invoices", c.BizBillingHandler.ListInvoices)
+		biz.Post("/invoices/preview", c.BizBillingHandler.PreviewInvoice)
+		biz.Get("/invoices/:id/document", c.BizBillingHandler.GetInvoiceDocument)
 		biz.Get("/invoices/:id", c.BizBillingHandler.GetInvoice)
 		biz.Put("/invoices/:id", c.BizBillingHandler.UpdateDraftInvoice)
 		biz.Post("/invoices/:id/issue", c.BizBillingHandler.IssueInvoice)
@@ -538,7 +563,9 @@ func setupProtectedRoutes(v1 fiber.Router, c *container.Container) {
 		// ── Customer billing (statement, credit balance, portal link) ──
 		biz.Get("/users/:user_id/statement", c.BizBillingHandler.GetUserStatement)
 		biz.Post("/users/:user_id/balance", c.BizBillingHandler.AdjustUserBalance)
+		biz.Get("/users/:user_id/balance", c.BizBillingHandler.GetCustomerBalance)
 		biz.Post("/users/:user_id/portal-link", c.BizBillingHandler.CreatePortalLink)
+		biz.Post("/portal-tokens/:id/revoke", c.BizBillingHandler.RevokePortalToken)
 
 		// ── Analytics (same API-key auth as rest of /v1/biz; dashboard sends X-API-Key) ──
 		biz.Get("/analytics/revenue", c.BizBillingHandler.AnalyticsRevenue)

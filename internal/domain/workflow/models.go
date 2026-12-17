@@ -1,6 +1,9 @@
 package workflow
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"time"
 )
 
@@ -113,30 +116,58 @@ type Condition struct {
 	Value    any               `json:"value"`
 }
 
+// StepsHash binds an execution to its steps, including order and branch targets.
+// Saving an unchanged graph with new workflow notes must not interrupt a wait.
+func (w *Workflow) StepsHash() (string, error) {
+	data, err := json.Marshal(w.Steps)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:]), nil
+}
+
 // WorkflowExecution tracks a single run of a workflow for one subscriber.
 type WorkflowExecution struct {
-	ID            string                `json:"id"`
-	WorkflowID    string                `json:"workflow_id"`
-	AppID         string                `json:"app_id"`
-	EnvironmentID string                `json:"environment_id,omitempty"`
-	UserID        string                `json:"user_id"`
-	TransactionID string                `json:"transaction_id"`
-	CurrentStepID string                `json:"current_step_id"`
-	Status        ExecutionStatus       `json:"status"`
-	Payload       map[string]any        `json:"payload"`
-	StepResults   map[string]StepResult `json:"step_results"`
-	StartedAt     time.Time             `json:"started_at"`
-	CompletedAt   *time.Time            `json:"completed_at,omitempty"`
-	UpdatedAt     time.Time             `json:"updated_at"`
+	AdmittedStepsHash  string                `json:"admitted_steps_hash,omitempty"`
+	ID                 string                `json:"id"`
+	WorkflowID         string                `json:"workflow_id"`
+	AppID              string                `json:"app_id"`
+	EnvironmentID      string                `json:"environment_id,omitempty"`
+	UserID             string                `json:"user_id"`
+	TransactionID      string                `json:"transaction_id"`
+	CurrentStepID      string                `json:"current_step_id"`
+	Status             ExecutionStatus       `json:"status"`
+	Payload            map[string]any        `json:"payload"`
+	StepResults        map[string]StepResult `json:"step_results"`
+	DigestContinuation *DigestContinuation   `json:"digest_continuation,omitempty"`
+	StartedAt          time.Time             `json:"started_at"`
+	CompletedAt        *time.Time            `json:"completed_at,omitempty"`
+	UpdatedAt          time.Time             `json:"updated_at"`
 }
 
 // StepResult records the outcome of one step execution.
 type StepResult struct {
-	StepID         string     `json:"step_id"`
-	Status         StepStatus `json:"status"`
-	NotificationID string     `json:"notification_id,omitempty"`
-	DigestCount    int        `json:"digest_count,omitempty"`
-	StartedAt      *time.Time `json:"started_at,omitempty"`
-	CompletedAt    *time.Time `json:"completed_at,omitempty"`
-	Error          string     `json:"error,omitempty"`
+	StepID            string     `json:"step_id"`
+	Status            StepStatus `json:"status"`
+	NotificationID    string     `json:"notification_id,omitempty"`
+	DigestCount       int        `json:"digest_count,omitempty"`
+	DigestBatchID     string     `json:"digest_batch_id,omitempty"`
+	DigestExecutionID string     `json:"digest_execution_id,omitempty"`
+	StartedAt         *time.Time `json:"started_at,omitempty"`
+	CompletedAt       *time.Time `json:"completed_at,omitempty"`
+	Error             string     `json:"error,omitempty"`
+}
+
+// DigestContinuation identifies a prepared, immutable aggregate handoff.
+// CurrentStepID remains at the Digest until its Redis receipt is accepted.
+type DigestContinuation struct {
+	GroupID      string `json:"group_id"`
+	BatchID      string `json:"batch_id"`
+	AttemptID    string `json:"attempt_id"`
+	DigestStepID string `json:"digest_step_id"`
+	LeaderID     string `json:"leader_id"`
+	NextStepID   string `json:"next_step_id,omitempty"`
+	ReceiptKey   string `json:"receipt_key"`
+	PayloadHash  string `json:"payload_hash"`
 }

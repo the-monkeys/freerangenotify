@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { createBizBillingAPI } from './bizBilling';
+import { templateListPath, type TemplateCollectionFilters } from '../lib/templateCollection';
 import type {
   Application,
   User,
@@ -32,6 +34,7 @@ import type {
   TriggerByTopicRequest,
   TriggerByTopicResult,
   WorkflowExecution,
+  ExecutionStatus,
   WorkflowSchedule,
   CreateScheduleRequest,
   UpdateScheduleRequest,
@@ -84,70 +87,10 @@ import type {
   AcceptTrialResponse,
   BillingPlanBundle,
   PublicBillingPricing,
-  BizProduct,
-  BizPlan,
-  BizPlanAddon,
-  BizConfig,
-  BizSubscription,
-  BizInvoice,
-  BizPayment,
-  CreateBizSubscriptionRequest,
-  UpdateBizSubscriptionRequest,
-  CreateBizInvoiceRequest,
-  UpdateBizInvoiceRequest,
-  RecordPaymentRequest,
-  ChangeBizPlanRequest,
-  RefundBizPaymentRequest,
-  ApplyBizCouponRequest,
-  ApplyBizCreditRequest,
-  BizEstimate,
-  CreateBizEstimateRequest,
-  BizCoupon,
-  CreateBizCouponRequest,
-  BulkGenerateBizCouponsRequest,
-  BizCreditNote,
-  CreateBizCreditNoteRequest,
-  BizRetainer,
-  CreateBizRetainerRequest,
-  BizContract,
-  CreateBizContractRequest,
-  AmendBizContractRequest,
-  BizUsageMeter,
-  CreateBizUsageMeterRequest,
-  ReportBizUsageRequest,
-  BizUsageSummary,
-  BizExpense,
-  CreateBizExpenseRequest,
-  BizConnector,
-  CreateBizConnectorRequest,
-  UpdateBizConnectorRequest,
-  BizStatement,
-  BizPortalLink,
-  BizListResponse,
 } from '../types';
 
-// Resolve API base URL:
-// - Vite dev (npm run dev, Docker UI): always use relative /v1 so the dev-server proxy
-//   (API_PROXY_TARGET → notification-service:8080 in Docker) is used. A baked
-//   VITE_API_BASE_URL in ui/.env would otherwise send the browser to the wrong host
-//   (e.g. localhost:8080 on the client) and hang /auth and ProtectedRoute.
-// - Production builds: use VITE_API_BASE_URL when set (e.g. Vercel), else same-origin /v1.
-const rawApiBaseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() || '';
-const normalizedApiBaseUrl = rawApiBaseUrl.replace(/\/+$/, '').replace(/\/v1$/i, '');
-const isLocalUiHost =
-  typeof window !== 'undefined' &&
-  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-const pointsToLoopbackApi = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalizedApiBaseUrl);
-export const API_V1_BASE_URL = import.meta.env.DEV
-  ? '/v1'
-  : normalizedApiBaseUrl && !(isLocalUiHost && pointsToLoopbackApi)
-    ? `${normalizedApiBaseUrl}/v1`
-    : '/v1';
-
-export const buildApiUrl = (path: string) => {
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  return `${API_V1_BASE_URL}${normalizedPath}`;
-};
+import { API_V1_BASE_URL } from './apiBase';
+export { API_V1_BASE_URL, buildApiUrl } from './apiBase';
 
 const api = axios.create({
   baseURL: API_V1_BASE_URL,
@@ -174,72 +117,71 @@ api.interceptors.request.use(
   }
 );
 
-// Handle token refresh on 401 (with deduplication to prevent concurrent refresh calls)
-let isRefreshing = false;
-let refreshSubscribers: ((token: string) => void)[] = [];
+// All requests for one session share the same success or failure. An old response
+// must never replay an application request using a different login.
+type PendingRefresh = { access: string; refresh: string; result: Promise<string> };
+let pendingRefresh: PendingRefresh | undefined;
 
-function onTokenRefreshed(token: string) {
-  refreshSubscribers.forEach((cb) => cb(token));
-  refreshSubscribers = [];
-}
+function renewSession(access: string, refresh: string) {
+  if (pendingRefresh?.access === access && pendingRefresh.refresh === refresh) {
+    return pendingRefresh.result;
+  }
+  const current = () => localStorage.getItem('access_token') === access
+    && localStorage.getItem('refresh_token') === refresh;
+  const rotate = async () => {
+    if (!current()) throw new Error('Session changed during refresh');
+    try {
+      const { data } = await api.post('/auth/refresh', { refresh_token: refresh });
+      if (!current()) throw new Error('Session changed during refresh');
+      if (!data?.access_token || !data.refresh_token) throw new Error('Incomplete refresh response');
+      localStorage.setItem('access_token', data.access_token);
+      localStorage.setItem('refresh_token', data.refresh_token);
+      return data.access_token as string;
+    } catch (error) {
+      const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+      if (current() && (status === 401 || status === 403)) {
+        localStorage.removeItem('access_token');
+        localStorage.removeItem('refresh_token');
+        window.dispatchEvent(new Event('auth:logout'));
+      }
+      throw error;
+    }
+  };
 
-function addRefreshSubscriber(cb: (token: string) => void) {
-  refreshSubscribers.push(cb);
+  // Coordinate rotating credentials across tabs where Web Locks are available.
+  const locks = typeof navigator !== 'undefined' && navigator.locks;
+  const withLock = async () => {
+    if (locks && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return locks.request('frn-session-refresh', { signal: AbortSignal.timeout(35000) }, rotate);
+    }
+    return rotate();
+  };
+  const result = withLock().finally(() => {
+    if (pendingRefresh?.result === result) pendingRefresh = undefined;
+  });
+  pendingRefresh = { access, refresh, result };
+  return result;
 }
 
 api.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    const originalRequest = error.config;
-
-    // Don't attempt refresh for auth endpoints (prevents infinite loop)
-    const isAuthEndpoint = originalRequest.url?.includes('/auth/refresh') ||
-      originalRequest.url?.includes('/auth/login');
-
-    if (error.response?.status === 401 && !originalRequest._retry && !isAuthEndpoint) {
-      originalRequest._retry = true;
-
-      if (isRefreshing) {
-        // Another refresh is already in-flight — wait for it
-        return new Promise((resolve) => {
-          addRefreshSubscriber((newToken: string) => {
-            originalRequest.headers.Authorization = `Bearer ${newToken}`;
-            resolve(api(originalRequest));
-          });
-        });
-      }
-
-      isRefreshing = true;
-
-      try {
-        const refreshToken = localStorage.getItem('refresh_token');
-        if (refreshToken) {
-          const { data } = await api.post('/auth/refresh', {
-            refresh_token: refreshToken,
-          });
-
-          localStorage.setItem('access_token', data.access_token);
-          localStorage.setItem('refresh_token', data.refresh_token);
-
-          originalRequest.headers.Authorization = `Bearer ${data.access_token}`;
-          onTokenRefreshed(data.access_token);
-          return api(originalRequest);
-        }
-      } catch (refreshError) {
-        // Clear tokens and dispatch event for AuthProvider to handle
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        refreshSubscribers = [];
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new Event('auth:logout'));
-        }
-        return Promise.reject(refreshError);
-      } finally {
-        isRefreshing = false;
-      }
+  response => response,
+  async error => {
+    const request = error.config;
+    if (error.response?.status !== 401 || !request || request._retry
+      || request.url?.includes('/auth/refresh') || request.url?.includes('/auth/login')) {
+      throw error;
     }
 
-    return Promise.reject(error);
+    const access = localStorage.getItem('access_token');
+    const refresh = localStorage.getItem('refresh_token');
+    const sent = request.headers?.Authorization || request.headers?.authorization;
+    if (!access || !refresh || sent !== `Bearer ${access}`) throw error;
+
+    request._retry = true;
+    const token = await renewSession(access, refresh);
+    if (localStorage.getItem('access_token') !== token) throw error;
+    request.headers.Authorization = `Bearer ${token}`;
+    return api(request);
   }
 );
 
@@ -252,13 +194,24 @@ interface ApiResponse<T> {
 interface ApplicationListResponse {
   applications: Application[];
   total_count: number;
-  limit: number;
-  offset: number;
+  page: number;
+  page_size: number;
 }
 
+export type ApplicationSummary = Pick<Application, 'app_id' | 'app_name' | 'description'>;
+
 export const applicationsAPI = {
-  list: async () => {
-    const { data } = await api.get<ApiResponse<ApplicationListResponse>>('/apps/');
+  listPage: async (page = 1, signal?: AbortSignal) => {
+    const { data } = await api.get<ApiResponse<ApplicationListResponse>>('/apps/', { params: { page, page_size: 100 }, signal });
+    const result = data.data;
+    return {
+      applications: (result?.applications ?? []).map(({ app_id, app_name, description }): ApplicationSummary => ({ app_id, app_name, description })),
+      total_count: result?.total_count ?? 0,
+      page_size: result?.page_size ?? 100,
+    };
+  },
+  list: async (signal?: AbortSignal) => {
+    const { data } = await api.get<ApiResponse<ApplicationListResponse>>('/apps/', { signal });
     return data.data?.applications ?? [];
   },
 
@@ -267,8 +220,9 @@ export const applicationsAPI = {
     return data.data;
   },
 
-  create: async (payload: CreateApplicationRequest) => {
-    const { data } = await api.post<ApiResponse<Application>>('/apps/', payload);
+  create: async (payload: CreateApplicationRequest, idempotencyKey?: string) => {
+    const { data } = await api.post<ApiResponse<Application>>('/apps/', payload,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
     return data.data;
   },
 
@@ -333,7 +287,7 @@ export const applicationsAPI = {
 // in the Authorization header (added by the axios interceptor) is preserved.
 // This allows the backend to identify both the app AND the dashboard user,
 // enabling RBAC enforcement on API-key-protected routes.
-const getAuthHeaders = (apiKey?: string) => {
+const getAuthHeaders = (apiKey?: string): Record<string, string> => {
   if (!apiKey) return {};
   return { 'X-API-Key': apiKey };
 };
@@ -347,7 +301,7 @@ interface UserListResponse {
 }
 
 export const usersAPI = {
-  list: async (apiKey: string, page = 1, pageSize = 20, search?: string) => {
+  list: async (apiKey: string, page = 1, pageSize = 20, search?: string, signal?: AbortSignal) => {
     const params = new URLSearchParams({
       page: String(page),
       page_size: String(pageSize),
@@ -355,7 +309,7 @@ export const usersAPI = {
     const trimmed = search?.trim();
     if (trimmed) params.set('search', trimmed);
     const { data } = await api.get<ApiResponse<UserListResponse>>(`/users/?${params.toString()}`, {
-      headers: getAuthHeaders(apiKey)
+      headers: getAuthHeaders(apiKey), signal
     });
     return data.data;
   },
@@ -626,9 +580,9 @@ interface TemplateListResponse {
 }
 
 export const templatesAPI = {
-  list: async (apiKey: string, limit = 20, offset = 0) => {
+  list: async (apiKey: string, limit = 20, offset = 0, filters: TemplateCollectionFilters = {}) => {
     // Note: This endpoint is currently NOT wrapped in success/data envelope in backend
-    const { data } = await api.get<TemplateListResponse>(`/templates/?limit=${limit}&offset=${offset}`, {
+    const { data } = await api.get<TemplateListResponse>(templateListPath(limit, offset, filters), {
       headers: getAuthHeaders(apiKey)
     });
     return data;
@@ -892,9 +846,10 @@ export const workflowsAPI = {
     return data.data as TriggerByTopicResult;
   },
 
-  listExecutions: async (apiKey: string, limit = 20, offset = 0, workflowId?: string) => {
+  listExecutions: async (apiKey: string, limit = 20, offset = 0, workflowId?: string, status?: ExecutionStatus) => {
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
     if (workflowId) params.set('workflow_id', workflowId);
+    if (status) params.set('status', status);
     const { data } = await api.get<ApiResponse<WorkflowExecution[]> & { total: number }>(`/workflows/executions?${params}`, {
       headers: getAuthHeaders(apiKey)
     });
@@ -994,9 +949,10 @@ export const topicsAPI = {
     return data.data;
   },
 
-  list: async (apiKey: string, limit = 20, offset = 0) => {
-    const { data } = await api.get<ApiResponse<Topic[]> & { total: number }>(`/topics/?limit=${limit}&offset=${offset}`, {
-      headers: getAuthHeaders(apiKey)
+  list: async (apiKey: string, limit = 20, offset = 0, options?: { ownedOnly?: boolean }) => {
+    const { data } = await api.get<ApiResponse<Topic[]> & { total: number }>('/topics/', {
+      headers: getAuthHeaders(apiKey),
+      params: { limit, offset, owned_only: options?.ownedOnly ? true : undefined }
     });
     return { topics: data.data, total: data.total };
   },
@@ -1292,74 +1248,6 @@ export const authExtendedAPI = {
   },
 };
 
-// ============= Twilio Content Template APIs (API-key-protected) =============
-export const twilioTemplatesAPI = {
-  list: async (apiKey: string, search?: string) => {
-    const params = new URLSearchParams();
-    if (search) params.set('search', search);
-    const qs = params.toString() ? `?${params}` : '';
-    const { data } = await api.get<ApiResponse<any>>(`/twilio/templates/${qs}`, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  get: async (apiKey: string, contentSid: string) => {
-    const { data } = await api.get<ApiResponse<any>>(`/twilio/templates/${contentSid}`, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  create: async (apiKey: string, payload: { friendly_name: string; language: string; types: Record<string, any>; variables?: Record<string, string> }) => {
-    const { data } = await api.post<ApiResponse<any>>('/twilio/templates/', payload, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  update: async (apiKey: string, contentSid: string, payload: Record<string, any>) => {
-    const { data } = await api.put<ApiResponse<any>>(`/twilio/templates/${contentSid}`, payload, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  delete: async (apiKey: string, contentSid: string) => {
-    await api.delete(`/twilio/templates/${contentSid}`, {
-      headers: getAuthHeaders(apiKey),
-    });
-  },
-
-  submitApproval: async (apiKey: string, contentSid: string, payload: { name: string; category: string }) => {
-    const { data } = await api.post<ApiResponse<any>>(`/twilio/templates/${contentSid}/approve`, payload, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  getApprovalStatus: async (apiKey: string, contentSid: string) => {
-    const { data } = await api.get<ApiResponse<any>>(`/twilio/templates/${contentSid}/approval`, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  sync: async (apiKey: string, contentSid: string) => {
-    const { data } = await api.post<ApiResponse<any>>(`/twilio/templates/${contentSid}/sync`, {}, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-
-  preview: async (apiKey: string, contentSid: string, variables: Record<string, string>) => {
-    const { data } = await api.post<ApiResponse<any>>(`/twilio/templates/${contentSid}/preview`, { variables }, {
-      headers: getAuthHeaders(apiKey),
-    });
-    return data.data;
-  },
-};
-
 export interface ChannelCapabilities {
   meta: { delivery?: boolean; manual: boolean; embedded: boolean; app_id: string; signup_config_id?: string; graph_version: string };
   sms?: { providers: string[]; exotel: boolean };
@@ -1431,12 +1319,21 @@ export interface DomesticSMSConfig {
  limits:{messages_per_minute:number;units_per_minute:number;daily_units:number;daily_spend_minor:number;cost_minor_per_unit:number;currency:string;max_segments:number;rate_reference:string;rate_verified_at:string};
 }
 export interface ChannelConnectionView {
+	msg91?:MSG91ConnectionConfig;retired?:boolean;can_manage?:boolean;
  exotel?:DomesticSMSConfig;exotel_enabled?:boolean;meta_enabled?:boolean;
  id: string; app_id: string; environment_id: string; channel: string;
  provider: string; credential_source: string; account_id: string; sender_id: string;
  revision: number; readiness: string; writes_enabled: boolean; inherited?: boolean;
  effective_revision?:number;
  facts?: Record<string,string>; secret_configured: Record<string,boolean>;
+}
+
+export interface MSG91TemplateBinding {
+ purpose:'sms'|'otp';frn_template_id:string;template_id:string;body:string;variables:Record<string,string>;
+}
+export interface MSG91ConnectionConfig {
+ templates:MSG91TemplateBinding[];
+ limits:DomesticSMSConfig['limits'];
 }
 export const channelConnectionsAPI = {
  get: async (appId:string,channel:string,environmentId='default') => {
@@ -1493,7 +1390,7 @@ export const whatsappTemplatesAPI = {
 // ============= WhatsApp Rich-Template APIs (Phase 1-3 of rich plan) =============
 //
 // Authored carousels / coupons / cta_url / quick_reply / list templates that
-// FRN persists and submits to Meta (and Twilio in parallel when configured).
+// FRN persists and submits to Meta when enabled. WhatsApp UI remains Upcoming.
 // All endpoints are API-key protected and scoped by app via the auth header.
 export const whatsappRichTemplatesAPI = {
   createDraft: async(apiKey:string,payload:Record<string,unknown>)=>{const {data}=await api.post<ApiResponse<any>>('/whatsapp/rich-templates/drafts',payload,{headers:{'X-API-Key':apiKey}});return data.data;},
@@ -1665,452 +1562,6 @@ export const filesAPI = {
   },
 };
 
-// ============= Business Billing API =============
-//
-// Dashboard calls send X-API-Key (app) + JWT (user) via getAuthHeaders +
-// the axios interceptor. Responses are { success, data [, total] }.
-type BizOne<T> = { success: boolean; data: T };
-
-const bizOpts = (apiKey: string) => ({ headers: getAuthHeaders(apiKey) });
-
-export const bizBillingAPI = {
-  // ── Products ──
-  listProducts: async (apiKey: string) => {
-    const { data } = await api.get<BizOne<BizProduct[]>>('/biz/products', bizOpts(apiKey));
-    return data.data;
-  },
-  getProduct: async (apiKey: string, id: string) => {
-    const { data } = await api.get<BizOne<BizProduct>>(`/biz/products/${id}`, bizOpts(apiKey));
-    return data.data;
-  },
-  createProduct: async (apiKey: string, payload: Partial<BizProduct>) => {
-    const { data } = await api.post<BizOne<BizProduct>>('/biz/products', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  updateProduct: async (apiKey: string, id: string, payload: Partial<BizProduct>) => {
-    const { data } = await api.put<BizOne<BizProduct>>(`/biz/products/${id}`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  deleteProduct: async (apiKey: string, id: string) => {
-    await api.delete(`/biz/products/${id}`, bizOpts(apiKey));
-  },
-
-  // ── Plans & Addons ──
-  listPlans: async (apiKey: string) => {
-    const { data } = await api.get<BizOne<BizPlan[]>>('/biz/plans', bizOpts(apiKey));
-    return data.data;
-  },
-  getPlan: async (apiKey: string, id: string) => {
-    const { data } = await api.get<BizOne<BizPlan>>(`/biz/plans/${id}`, bizOpts(apiKey));
-    return data.data;
-  },
-  createPlan: async (apiKey: string, payload: Partial<BizPlan>) => {
-    const { data } = await api.post<BizOne<BizPlan>>('/biz/plans', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  updatePlan: async (apiKey: string, id: string, payload: Partial<BizPlan>) => {
-    const { data } = await api.put<BizOne<BizPlan>>(`/biz/plans/${id}`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  deletePlan: async (apiKey: string, id: string) => {
-    await api.delete(`/biz/plans/${id}`, bizOpts(apiKey));
-  },
-  listPlanAddons: async (apiKey: string, planId: string) => {
-    const { data } = await api.get<BizOne<BizPlanAddon[]>>(`/biz/plans/${planId}/addons`, bizOpts(apiKey));
-    return data.data;
-  },
-  addPlanAddon: async (apiKey: string, planId: string, payload: Partial<BizPlanAddon>) => {
-    const { data } = await api.post<BizOne<BizPlanAddon>>(`/biz/plans/${planId}/addons`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  removePlanAddon: async (apiKey: string, planId: string, addonId: string) => {
-    await api.delete(`/biz/plans/${planId}/addons/${addonId}`, bizOpts(apiKey));
-  },
-
-  // ── Config ──
-  getConfig: async (apiKey: string, configType: string) => {
-    const { data } = await api.get<BizOne<BizConfig>>(`/biz/config/${configType}`, bizOpts(apiKey));
-    return data.data;
-  },
-  updateConfig: async (apiKey: string, configType: string, payload: Partial<BizConfig>) => {
-    const { data } = await api.put<BizOne<BizConfig>>(`/biz/config/${configType}`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-
-  // ── Subscriptions ──
-  listSubscriptions: async (apiKey: string, params?: { user_id?: string; plan_id?: string; status?: string }) => {
-    const { data } = await api.get<BizListResponse<BizSubscription>>('/biz/subscriptions', { ...bizOpts(apiKey), params });
-    return data;
-  },
-  getSubscription: async (apiKey: string, id: string) => {
-    const { data } = await api.get<BizOne<BizSubscription>>(`/biz/subscriptions/${id}`, bizOpts(apiKey));
-    return data.data;
-  },
-  createSubscription: async (apiKey: string, payload: CreateBizSubscriptionRequest) => {
-    const { data } = await api.post<BizOne<BizSubscription>>('/biz/subscriptions', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  updateSubscription: async (apiKey: string, id: string, payload: UpdateBizSubscriptionRequest) => {
-    const { data } = await api.put<BizOne<BizSubscription>>(`/biz/subscriptions/${id}`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  changePlan: async (apiKey: string, id: string, payload: ChangeBizPlanRequest) => {
-    const { data } = await api.post<BizOne<BizSubscription>>(`/biz/subscriptions/${id}/change-plan`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  cancelSubscription: async (apiKey: string, id: string, atPeriodEnd = false) => {
-    const { data } = await api.post<BizOne<BizSubscription>>(
-      `/biz/subscriptions/${id}/cancel`,
-      {},
-      { ...bizOpts(apiKey), params: { at_period_end: atPeriodEnd } },
-    );
-    return data.data;
-  },
-  pauseSubscription: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizSubscription>>(`/biz/subscriptions/${id}/pause`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-  resumeSubscription: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizSubscription>>(`/biz/subscriptions/${id}/resume`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-  reactivateSubscription: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizSubscription>>(`/biz/subscriptions/${id}/reactivate`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-  setNonRenewing: async (apiKey: string, id: string, nonRenewing: boolean) => {
-    const { data } = await api.post<BizOne<BizSubscription>>(
-      `/biz/subscriptions/${id}/non-renewing`,
-      { non_renewing: nonRenewing },
-      bizOpts(apiKey),
-    );
-    return data.data;
-  },
-
-  // ── Invoices ──
-  listInvoices: async (apiKey: string, params?: { user_id?: string; status?: string }) => {
-    const { data } = await api.get<BizListResponse<BizInvoice>>('/biz/invoices', { ...bizOpts(apiKey), params });
-    return data;
-  },
-  getInvoice: async (apiKey: string, id: string) => {
-    const { data } = await api.get<BizOne<BizInvoice>>(`/biz/invoices/${id}`, bizOpts(apiKey));
-    return data.data;
-  },
-  createInvoice: async (apiKey: string, payload: CreateBizInvoiceRequest) => {
-    const { data } = await api.post<BizOne<BizInvoice>>('/biz/invoices', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  updateDraftInvoice: async (apiKey: string, id: string, payload: UpdateBizInvoiceRequest) => {
-    const { data } = await api.put<BizOne<BizInvoice>>(`/biz/invoices/${id}`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  issueInvoice: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizInvoice>>(`/biz/invoices/${id}/issue`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-  sendInvoice: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizInvoice>>(`/biz/invoices/${id}/send`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-  voidInvoice: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizInvoice>>(`/biz/invoices/${id}/void`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-  writeOffInvoice: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizInvoice>>(`/biz/invoices/${id}/write-off`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-  applyCoupon: async (apiKey: string, id: string, payload: ApplyBizCouponRequest) => {
-    const { data } = await api.post<BizOne<BizInvoice>>(`/biz/invoices/${id}/apply-coupon`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  applyCredit: async (apiKey: string, id: string, payload: ApplyBizCreditRequest = {}) => {
-    const { data } = await api.post<BizOne<BizInvoice>>(`/biz/invoices/${id}/apply-credit`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  addLateFee: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizInvoice>>(`/biz/invoices/${id}/late-fee`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-
-  // ── Payments ──
-  recordPayment: async (apiKey: string, invoiceId: string, payload: RecordPaymentRequest) => {
-    const { data } = await api.post<BizOne<BizPayment>>(`/biz/invoices/${invoiceId}/payments`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  listPayments: async (apiKey: string, params?: { user_id?: string; status?: string }) => {
-    const { data } = await api.get<BizListResponse<BizPayment>>('/biz/payments', { ...bizOpts(apiKey), params });
-    return data;
-  },
-  getPayment: async (apiKey: string, id: string) => {
-    const { data } = await api.get<BizOne<BizPayment>>(`/biz/payments/${id}`, bizOpts(apiKey));
-    return data.data;
-  },
-  refundPayment: async (apiKey: string, id: string, payload: RefundBizPaymentRequest = {}) => {
-    const { data } = await api.post<BizOne<BizPayment>>(`/biz/payments/${id}/refund`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-
-  // ── Estimates ──
-  listEstimates: async (apiKey: string, params?: { user_id?: string; status?: string }) => {
-    const { data } = await api.get<BizListResponse<BizEstimate>>('/biz/estimates', { ...bizOpts(apiKey), params });
-    return data;
-  },
-  getEstimate: async (apiKey: string, id: string) => {
-    const { data } = await api.get<BizOne<BizEstimate>>(`/biz/estimates/${id}`, bizOpts(apiKey));
-    return data.data;
-  },
-  createEstimate: async (apiKey: string, payload: CreateBizEstimateRequest) => {
-    const { data } = await api.post<BizOne<BizEstimate>>('/biz/estimates', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  updateEstimate: async (apiKey: string, id: string, payload: Partial<CreateBizEstimateRequest>) => {
-    const { data } = await api.put<BizOne<BizEstimate>>(`/biz/estimates/${id}`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  deleteEstimate: async (apiKey: string, id: string) => {
-    await api.delete(`/biz/estimates/${id}`, bizOpts(apiKey));
-  },
-  sendEstimate: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizEstimate>>(`/biz/estimates/${id}/send`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-  acceptEstimate: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizEstimate>>(`/biz/estimates/${id}/accept`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-  rejectEstimate: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizEstimate>>(`/biz/estimates/${id}/reject`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-  convertEstimate: async (apiKey: string, id: string, lineIndexes?: number[]) => {
-    const { data } = await api.post<BizOne<BizInvoice>>(
-      `/biz/estimates/${id}/convert`,
-      lineIndexes?.length ? { line_indexes: lineIndexes } : {},
-      bizOpts(apiKey),
-    );
-    return data.data;
-  },
-
-  // ── Coupons ──
-  listCoupons: async (apiKey: string, params?: { code?: string; active?: boolean }) => {
-    const { data } = await api.get<BizListResponse<BizCoupon>>('/biz/coupons', { ...bizOpts(apiKey), params });
-    return data;
-  },
-  getCoupon: async (apiKey: string, id: string) => {
-    const { data } = await api.get<BizOne<BizCoupon>>(`/biz/coupons/${id}`, bizOpts(apiKey));
-    return data.data;
-  },
-  createCoupon: async (apiKey: string, payload: CreateBizCouponRequest) => {
-    const { data } = await api.post<BizOne<BizCoupon>>('/biz/coupons', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  bulkGenerateCoupons: async (apiKey: string, payload: BulkGenerateBizCouponsRequest) => {
-    const { data } = await api.post<BizOne<BizCoupon[]>>('/biz/coupons/bulk-generate', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  updateCoupon: async (apiKey: string, id: string, payload: Partial<CreateBizCouponRequest> & { active?: boolean }) => {
-    const { data } = await api.put<BizOne<BizCoupon>>(`/biz/coupons/${id}`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  deleteCoupon: async (apiKey: string, id: string) => {
-    await api.delete(`/biz/coupons/${id}`, bizOpts(apiKey));
-  },
-
-  // ── Credit notes & retainers ──
-  listCreditNotes: async (apiKey: string, params?: { user_id?: string; status?: string }) => {
-    const { data } = await api.get<BizListResponse<BizCreditNote>>('/biz/credit-notes', { ...bizOpts(apiKey), params });
-    return data;
-  },
-  getCreditNote: async (apiKey: string, id: string) => {
-    const { data } = await api.get<BizOne<BizCreditNote>>(`/biz/credit-notes/${id}`, bizOpts(apiKey));
-    return data.data;
-  },
-  createCreditNote: async (apiKey: string, payload: CreateBizCreditNoteRequest) => {
-    const { data } = await api.post<BizOne<BizCreditNote>>('/biz/credit-notes', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  refundCreditNote: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizCreditNote>>(`/biz/credit-notes/${id}/refund`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-  listRetainers: async (apiKey: string, params?: { user_id?: string; status?: string }) => {
-    const { data } = await api.get<BizListResponse<BizRetainer>>('/biz/retainers', { ...bizOpts(apiKey), params });
-    return data;
-  },
-  getRetainer: async (apiKey: string, id: string) => {
-    const { data } = await api.get<BizOne<BizRetainer>>(`/biz/retainers/${id}`, bizOpts(apiKey));
-    return data.data;
-  },
-  createRetainer: async (apiKey: string, payload: CreateBizRetainerRequest) => {
-    const { data } = await api.post<BizOne<BizRetainer>>('/biz/retainers', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  markRetainerPaid: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizRetainer>>(`/biz/retainers/${id}/mark-paid`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-
-  // ── Contracts ──
-  listContracts: async (apiKey: string, params?: { user_id?: string; status?: string }) => {
-    const { data } = await api.get<BizListResponse<BizContract>>('/biz/contracts', { ...bizOpts(apiKey), params });
-    return data;
-  },
-  getContract: async (apiKey: string, id: string) => {
-    const { data } = await api.get<BizOne<BizContract>>(`/biz/contracts/${id}`, bizOpts(apiKey));
-    return data.data;
-  },
-  createContract: async (apiKey: string, payload: CreateBizContractRequest) => {
-    const { data } = await api.post<BizOne<BizContract>>('/biz/contracts', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  updateContract: async (apiKey: string, id: string, payload: Partial<CreateBizContractRequest>) => {
-    const { data } = await api.put<BizOne<BizContract>>(`/biz/contracts/${id}`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  sendContract: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizContract>>(`/biz/contracts/${id}/send`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-  acceptContract: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizContract>>(`/biz/contracts/${id}/accept`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-  amendContract: async (apiKey: string, id: string, payload: AmendBizContractRequest) => {
-    const { data } = await api.post<BizOne<BizContract>>(`/biz/contracts/${id}/amend`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  renewContract: async (apiKey: string, id: string, newEndDate?: string) => {
-    const { data } = await api.post<BizOne<BizContract>>(
-      `/biz/contracts/${id}/renew`,
-      newEndDate ? { new_end_date: newEndDate } : {},
-      bizOpts(apiKey),
-    );
-    return data.data;
-  },
-  terminateContract: async (apiKey: string, id: string) => {
-    const { data } = await api.post<BizOne<BizContract>>(`/biz/contracts/${id}/terminate`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-
-  // ── Usage ──
-  listUsageMeters: async (apiKey: string) => {
-    const { data } = await api.get<BizOne<BizUsageMeter[]>>('/biz/usage/meters', bizOpts(apiKey));
-    return data.data;
-  },
-  createUsageMeter: async (apiKey: string, payload: CreateBizUsageMeterRequest) => {
-    const { data } = await api.post<BizOne<BizUsageMeter>>('/biz/usage/meters', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  reportUsage: async (apiKey: string, payload: ReportBizUsageRequest) => {
-    const { data } = await api.post<{ success: boolean; accepted: number }>('/biz/usage/events', payload, bizOpts(apiKey));
-    return data.accepted;
-  },
-  getUsageSummary: async (
-    apiKey: string,
-    params: { user_id: string; subscription_id?: string; from?: string; to?: string },
-  ) => {
-    const { data } = await api.get<BizOne<BizUsageSummary[]>>('/biz/usage/summary', { ...bizOpts(apiKey), params });
-    return data.data;
-  },
-
-  // ── Expenses ──
-  listExpenses: async (apiKey: string, params?: { category?: string; user_id?: string; billable?: boolean }) => {
-    const { data } = await api.get<BizListResponse<BizExpense>>('/biz/expenses', { ...bizOpts(apiKey), params });
-    return data;
-  },
-  getExpense: async (apiKey: string, id: string) => {
-    const { data } = await api.get<BizOne<BizExpense>>(`/biz/expenses/${id}`, bizOpts(apiKey));
-    return data.data;
-  },
-  createExpense: async (apiKey: string, payload: CreateBizExpenseRequest) => {
-    const { data } = await api.post<BizOne<BizExpense>>('/biz/expenses', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  updateExpense: async (apiKey: string, id: string, payload: Partial<CreateBizExpenseRequest>) => {
-    const { data } = await api.put<BizOne<BizExpense>>(`/biz/expenses/${id}`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  deleteExpense: async (apiKey: string, id: string) => {
-    await api.delete(`/biz/expenses/${id}`, bizOpts(apiKey));
-  },
-  convertExpensesToInvoice: async (apiKey: string, payload: { user_id: string; expense_ids: string[] }) => {
-    const { data } = await api.post<BizOne<BizInvoice>>('/biz/expenses/convert', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  getExpenseSummary: async (apiKey: string, params?: { from?: string; to?: string }) => {
-    const { data } = await api.get<BizOne<Record<string, unknown>>>('/biz/expenses/summary', { ...bizOpts(apiKey), params });
-    return data.data;
-  },
-
-  // ── Customer tools ──
-  getUserStatement: async (apiKey: string, userId: string) => {
-    const { data } = await api.get<BizOne<BizStatement>>(`/biz/users/${userId}/statement`, bizOpts(apiKey));
-    return data.data;
-  },
-  adjustUserBalance: async (apiKey: string, userId: string, payload: { amount_paisa: number; reason?: string }) => {
-    const { data } = await api.post<BizOne<{ balance_paisa: number }>>(
-      `/biz/users/${userId}/balance`,
-      payload,
-      bizOpts(apiKey),
-    );
-    return data.data;
-  },
-  createPortalLink: async (apiKey: string, userId: string) => {
-    const { data } = await api.post<BizOne<BizPortalLink>>(`/biz/users/${userId}/portal-link`, {}, bizOpts(apiKey));
-    return data.data;
-  },
-
-  // ── Analytics ──
-  analyticsRevenue: async (apiKey: string) => {
-    const { data } = await api.get<BizOne<Record<string, unknown>>>('/biz/analytics/revenue', bizOpts(apiKey));
-    return data.data;
-  },
-  analyticsSubscriptions: async (apiKey: string) => {
-    const { data } = await api.get<BizOne<Record<string, unknown>>>('/biz/analytics/subscriptions', bizOpts(apiKey));
-    return data.data;
-  },
-  analyticsInvoices: async (apiKey: string) => {
-    const { data } = await api.get<BizOne<Record<string, unknown>>>('/biz/analytics/invoices', bizOpts(apiKey));
-    return data.data;
-  },
-  analyticsAging: async (apiKey: string) => {
-    const { data } = await api.get<BizOne<Record<string, unknown>>>('/biz/analytics/aging', bizOpts(apiKey));
-    return data.data;
-  },
-  analyticsCustomers: async (apiKey: string) => {
-    const { data } = await api.get<BizOne<Record<string, unknown>[]>>('/biz/analytics/customers', bizOpts(apiKey));
-    return data.data;
-  },
-  analyticsDunning: async (apiKey: string) => {
-    const { data } = await api.get<BizOne<Record<string, unknown>>>('/biz/analytics/dunning', bizOpts(apiKey));
-    return data.data;
-  },
-  analyticsRevenueRecognition: async (apiKey: string) => {
-    const { data } = await api.get<BizOne<Record<string, unknown>>>('/biz/analytics/revenue-recognition', bizOpts(apiKey));
-    return data.data;
-  },
-  analyticsTaxSummary: async (apiKey: string) => {
-    const { data } = await api.get<BizOne<Record<string, unknown>>>('/biz/analytics/tax-summary', bizOpts(apiKey));
-    return data.data;
-  },
-
-  // ── Connectors ──
-  listConnectors: async (apiKey: string) => {
-    const { data } = await api.get<BizOne<BizConnector[]>>('/biz/connectors', bizOpts(apiKey));
-    return data.data;
-  },
-  createConnector: async (apiKey: string, payload: CreateBizConnectorRequest) => {
-    const { data } = await api.post<BizOne<BizConnector>>('/biz/connectors', payload, bizOpts(apiKey));
-    return data.data;
-  },
-  updateConnector: async (apiKey: string, id: string, payload: UpdateBizConnectorRequest) => {
-    const { data } = await api.put<BizOne<BizConnector>>(`/biz/connectors/${id}`, payload, bizOpts(apiKey));
-    return data.data;
-  },
-  deleteConnector: async (apiKey: string, id: string) => {
-    await api.delete(`/biz/connectors/${id}`, bizOpts(apiKey));
-  },
-};
+export const bizBillingAPI = createBizBillingAPI(api, getAuthHeaders);
 
 export default api;

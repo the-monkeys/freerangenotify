@@ -1,11 +1,9 @@
 import React from "react";
-import { useNavigate } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import PricingSection from "../components/PricingSection";
 
 const Pricing: React.FC = () => {
-  const navigate = useNavigate();
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Header />
@@ -29,7 +27,6 @@ const Pricing: React.FC = () => {
               .
             </>
           }
-          onPlanSelect={() => navigate("/register")}
         />
       </main>
       <Footer />

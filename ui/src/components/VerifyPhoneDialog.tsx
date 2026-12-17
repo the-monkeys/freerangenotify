@@ -21,6 +21,7 @@ const RESEND_COOLDOWN_SECONDS = 120; // 2 minutes
 interface Props {
     open: boolean;
     onOpenChange: (open: boolean) => void;
+	onVerified?: () => Promise<void> | void;
 }
 
 /**
@@ -40,7 +41,7 @@ function extractApiError(err: unknown, fallback: string): string {
     return fallback;
 }
 
-export default function VerifyPhoneDialog({ open, onOpenChange }: Props) {
+export default function VerifyPhoneDialog({ open, onOpenChange, onVerified }: Props) {
     const { fetchCurrentUser } = useAuth();
     const [step, setStep] = useState<'phone' | 'otp'>('phone');
     const [phone, setPhone] = useState('');
@@ -159,7 +160,13 @@ export default function VerifyPhoneDialog({ open, onOpenChange }: Props) {
         try {
             await authExtendedAPI.verifyPhoneOTP({ phone, otp_code: otpCode });
             toast.success('Phone verified successfully');
-            await fetchCurrentUser(); // Refresh AdminUser to get phone_verified = true
+            const refreshResults = await Promise.allSettled([
+                Promise.resolve().then(() => fetchCurrentUser()),
+                Promise.resolve().then(() => onVerified?.()),
+            ]);
+            if (refreshResults.some(result => result.status === 'rejected')) {
+                toast.warning('Phone verified. Reload the application to refresh SMS access.');
+            }
             resetForm();
             onOpenChange(false);
         } catch (err: unknown) {

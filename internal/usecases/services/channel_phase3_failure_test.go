@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
 	"github.com/the-monkeys/freerangenotify/internal/domain/auth"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/providers"
@@ -68,9 +69,11 @@ func TestChannelDispatchRejectedRequestReleasesHold(t *testing.T) {
 		fmt.Fprint(w, `{"code":21211,"message":"recipient invalid"}`)
 	}))
 	defer server.Close()
-	s := &ChannelDispatchService{Connections: connectionTestService(), Client: &http.Client{Transport: dispatchTransport{server.URL}}}
-	n := &notification.Notification{AppID: "a", Channel: notification.ChannelWhatsApp, Content: notification.Content{Data: map[string]interface{}{"content_sid": "HXfixture"}}}
-	d, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+919876543210"})
+	c := connectionTestService()
+	c.Apps.(*connectionApps).app.Settings.WhatsApp = &application.WhatsAppAppConfig{Provider: "meta", MetaWABAID: "waba", MetaPhoneNumberID: "phone", MetaAccessToken: "fixture-token"}
+	s := &ChannelDispatchService{Connections: c, Client: &http.Client{Transport: dispatchTransport{server.URL}}}
+	n := &notification.Notification{AppID: "a", Channel: notification.ChannelWhatsApp, Content: notification.Content{Data: map[string]interface{}{"whatsapp_template": map[string]interface{}{"name": "approved", "language": "en_US"}}}}
+	d, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+919876543210"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +88,11 @@ func TestChannelDispatchMalformedMetaCannotBypassWindow(t *testing.T) {
 	c.Apps.(*connectionApps).app.Settings.WhatsApp = &application.WhatsAppAppConfig{Provider: "meta", MetaWABAID: "waba", MetaPhoneNumberID: "phone", MetaAccessToken: "fixture-token"}
 	s := &ChannelDispatchService{Connections: c}
 	n := &notification.Notification{AppID: "a", Channel: notification.ChannelWhatsApp, Content: notification.Content{Body: "text", Data: map[string]interface{}{"whatsapp_template": "malformed"}}}
-	if _, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+919876543210"}); err == nil {
+	if _, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+919876543210"}); err == nil {
 		t.Fatal("malformed template became unguarded free form")
 	}
 	n.Content.Data = map[string]interface{}{"whatsapp_rich": map[string]interface{}{"kind": "product", "template_name": "fake-template"}}
-	if _, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+919876543210"}); err == nil {
+	if _, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+919876543210"}); err == nil {
 		t.Fatal("interactive product borrowed template permission")
 	}
 }
@@ -99,7 +102,7 @@ func TestChannelDispatchLegacyMetaWithoutWABA(t *testing.T) {
 	c.Apps.(*connectionApps).app.Settings.WhatsApp = &application.WhatsAppAppConfig{Provider: "meta", MetaPhoneNumberID: "phone", MetaAccessToken: "fixture-token"}
 	s := &ChannelDispatchService{Connections: c}
 	n := &notification.Notification{AppID: "a", Channel: notification.ChannelWhatsApp, Content: notification.Content{Data: map[string]interface{}{"whatsapp_template": map[string]interface{}{"name": "hello", "language": "en_US"}}}}
-	if _, err := s.PrepareChannelDelivery(context.Background(), n, &user.User{Phone: "+919876543210"}); err != nil {
+	if _, err := s.PrepareChannelDelivery(channelconnection.WithMSG91Admission(context.Background()), n, &user.User{Phone: "+919876543210"}); err != nil {
 		t.Fatalf("valid legacy Meta sender blocked: %v", err)
 	}
 }

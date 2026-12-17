@@ -11,6 +11,7 @@ import (
 type ConfigType string
 
 const (
+	ConfigTypePreferences       ConfigType = "preferences"
 	ConfigTypeTax               ConfigType = "tax"
 	ConfigTypeDunning           ConfigType = "dunning"
 	ConfigTypeBranding          ConfigType = "branding"
@@ -22,6 +23,7 @@ const (
 
 // ValidConfigTypes contains all valid config type values.
 var ValidConfigTypes = map[ConfigType]bool{
+	ConfigTypePreferences:       true,
 	ConfigTypeTax:               true,
 	ConfigTypeDunning:           true,
 	ConfigTypeBranding:          true,
@@ -47,11 +49,12 @@ type BizConfig struct {
 
 // TaxConfig holds the tax configuration for an app.
 type TaxConfig struct {
-	BusinessGSTIN   string `json:"business_gstin,omitempty"`
-	BusinessState   string `json:"business_state,omitempty"`   // State code for CGST/SGST vs IGST determination
-	DefaultTaxRate  int    `json:"default_tax_rate,omitempty"` // Default: 18
-	TaxInclusive    bool   `json:"tax_inclusive,omitempty"`
-	EInvoiceEnabled bool   `json:"e_invoice_enabled,omitempty"`
+	BusinessGSTIN     string `json:"business_gstin,omitempty"`
+	BusinessState     string `json:"business_state,omitempty"`   // State code for CGST/SGST vs IGST determination
+	DefaultTaxRate    int    `json:"default_tax_rate,omitempty"` // Default: 18
+	DefaultTaxRateSet bool   `json:"-"`                          // Internal presence from the stored config, including an explicit zero.
+	TaxInclusive      bool   `json:"tax_inclusive,omitempty"`
+	EInvoiceEnabled   bool   `json:"e_invoice_enabled,omitempty"`
 }
 
 // DunningConfig holds the dunning (payment recovery) configuration.
@@ -98,11 +101,14 @@ type PaymentTermsConfig struct {
 
 // BrandingConfig holds invoice/portal branding.
 type BrandingConfig struct {
-	LogoFileID   string `json:"logo_file_id,omitempty"`
-	PrimaryColor string `json:"primary_color,omitempty"` // Hex color
-	CompanyName  string `json:"company_name,omitempty"`
-	FooterText   string `json:"footer_text,omitempty"`
-	TermsText    string `json:"terms_text,omitempty"`
+	Email        string         `json:"email,omitempty"`
+	Phone        string         `json:"phone,omitempty"`
+	Address      BillingAddress `json:"address,omitempty"`
+	LogoFileID   string         `json:"logo_file_id,omitempty"`
+	PrimaryColor string         `json:"primary_color,omitempty"` // Hex color
+	CompanyName  string         `json:"company_name,omitempty"`
+	FooterText   string         `json:"footer_text,omitempty"`
+	TermsText    string         `json:"terms_text,omitempty"`
 }
 
 // ─── Repository Interface ────────────────────────────────────────────────
@@ -116,3 +122,12 @@ type BizConfigRepository interface {
 	// Upsert creates or updates a config. Uses the composite key (app_id + config_type).
 	Upsert(ctx context.Context, config *BizConfig) error
 }
+
+// Currency preferences select defaults for new UI forms. They never convert
+// existing money or change a customer's financial account currency.
+type BillingPreferences struct {
+	DefaultCurrency     string   `json:"default_currency"`
+	SupportedCurrencies []string `json:"supported_currencies,omitempty"`
+}
+
+func BillingDefaultCurrencies() []string { return []string{"INR", "USD", "EUR", "GBP"} }

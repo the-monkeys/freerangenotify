@@ -88,30 +88,6 @@ const Login: React.FC = () => {
           <Button type="submit" className="w-full" disabled={loading}>
             {loading ? 'Signing in...' : 'Sign In'}
           </Button>
-
-          <div className="relative my-4">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t border-border" />
-            </div>
-            <div className="relative flex justify-center text-sm">
-              <span className="bg-card px-2 text-muted-foreground rounded text-xs">Or continue with</span>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full border-border text-foreground hover:bg-muted flex items-center justify-center gap-2"
-            disabled
-          // onClick={() => {
-          //   // Determine API base URL
-          //   const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080/v1';
-          //   window.location.href = `${apiUrl}/auth/sso/login`;
-          // }}
-          >
-            <img src="/logo192.png" alt="Monkeys Identity" className="w-5 h-5 object-contain rounded-full" onError={(e) => { e.currentTarget.src = '/favicon.ico'; }} />
-            Monkeys Identity (Upcoming)
-          </Button>
         </form>
         <div className="mt-6 text-center text-sm">
           Don't have an account?{' '}

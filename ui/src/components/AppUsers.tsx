@@ -49,9 +49,11 @@ const LANGUAGES = [
 
 interface AppUsersProps {
     apiKey: string;
+    appId: string;
+    canWrite?: boolean;
 }
 
-const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
+const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) => {
     const [showAddForm, setShowAddForm] = useState(false);
     const [editingUser, setEditingUser] = useState<string | null>(null);
     const [page, setPage] = useState(1);
@@ -66,6 +68,8 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
     const [deleteLoading, setDeleteLoading] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [uploadingCSV, setUploadingCSV] = useState(false);
+    const [savingUser, setSavingUser] = useState(false);
+    const subscriberSaveInFlight = useRef(false);
     const [importProgress, setImportProgress] = useState('');
 
     const {
@@ -108,6 +112,9 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
 
     const handleUpdateUser = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (subscriberSaveInFlight.current) return;
+        subscriberSaveInFlight.current = true;
+        setSavingUser(true);
         try {
             if (editingUser) {
                 // Update
@@ -152,6 +159,9 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
         } catch (error) {
             console.error('Failed to save user:', error);
             toast.error(extractErrorMessage(error, 'Failed to save user'));
+        } finally {
+            subscriberSaveInFlight.current = false;
+            setSavingUser(false);
         }
     };
 
@@ -167,12 +177,11 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
             timezone: user.timezone || getBrowserTimezone(),
             language: user.language || 'en',
             preferences: {
-                email_enabled: user.preferences?.email_enabled ?? true,
-                push_enabled: user.preferences?.push_enabled ?? true,
-                sms_enabled: user.preferences?.sms_enabled ?? true,
+                ...user.preferences,
                 dnd: user.preferences?.dnd ?? false,
                 daily_limit: user.preferences?.daily_limit ?? 0,
                 quiet_hours: {
+                    ...qh,
                     enabled: qh?.enabled ?? !!(qh?.start || qh?.end),
                     start: qh?.start || '',
                     end: qh?.end || '',
@@ -262,16 +271,18 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
             <CardHeader>
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
                     <CardTitle>Application Users</CardTitle>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
                         <Button
                             variant="ghost"
                             size="sm"
+                            className="max-lg:min-h-11"
                             onClick={handleDownloadCSVTemplate}
                             title="Download CSV template"
                         >
                             <Download className="h-4 w-4 mr-1" />
                             CSV Template
                         </Button>
+                        {canWrite && <>
                         <input
                             type="file"
                             accept=".csv"
@@ -282,14 +293,17 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                         <Button
                             variant="outline"
                             size="sm"
+                            className="max-lg:min-h-11"
                             onClick={() => fileInputRef.current?.click()}
-                            disabled={uploadingCSV}
+                            disabled={uploadingCSV || savingUser}
                         >
                             <Upload className="h-4 w-4 mr-1" />
                             {uploadingCSV ? 'Importing...' : 'Import CSV'}
                         </Button>
                         <Button
                             size="sm"
+                            className="max-lg:min-h-11"
+                            disabled={savingUser}
                             onClick={() => {
                                 setShowAddForm(!showAddForm);
                                 if (!showAddForm) {
@@ -315,6 +329,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                         >
                             {showAddForm ? 'Cancel' : 'Add User'}
                         </Button>
+                        </>}
                     </div>
                 </div>
             </CardHeader>
@@ -323,13 +338,15 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                 <SearchInputWithClear
                     className="mb-4 max-w-md"
                     type="search"
-                    placeholder="Search by email, name, ID, phone..."
+                    placeholder="Find subscribers"
+                    ariaLabel="Search subscribers by email, name, ID or phone"
                     value={searchInput}
                     onChange={setSearchInput}
                     showSearchIcon
                 />
-                {showAddForm && (
-                    <form onSubmit={handleUpdateUser} className="mb-8 bg-muted p-6 rounded border border-border space-y-4">
+                {canWrite && showAddForm && (
+                    <form onSubmit={handleUpdateUser} aria-busy={savingUser} className="mb-8 min-w-0 bg-muted p-3 sm:p-6 rounded border border-border">
+                        <fieldset disabled={savingUser} className="min-w-0 space-y-4 [&_[data-slot=input]]:min-h-11 [&_label.cursor-pointer]:min-h-11">
                         <h4 className="text-lg font-semibold mb-4">{editingUser ? 'Edit User' : 'Add New User'}</h4>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div className="space-y-2">
@@ -340,8 +357,8 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     value={formData.user_id || ''}
                                     onChange={(e) => setFormData({ ...formData, user_id: e.target.value })}
                                     placeholder="e.g. EMP_001 (Optional)"
-                                    disabled={!!editingUser}
-                                    className={editingUser ? "bg-muted cursor-not-allowed" : ""}
+                                    readOnly={!!editingUser}
+                                    className={editingUser ? "bg-muted font-mono text-xs" : ""}
                                 />
                                 {!editingUser && (
                                     <p className="text-xs text-muted-foreground">
@@ -385,6 +402,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                             <div className="space-y-2">
                                 <Label htmlFor="phone">Phone Number</Label>
                                 <PhoneInput
+                                    key={editingUser === null ? 'create' : 'edit:' + editingUser}
                                     id="phone"
                                     value={formData.phone || ''}
                                     onChange={(value) => setFormData({ ...formData, phone: value })}
@@ -397,10 +415,10 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     value={formData.language || 'en'}
                                     onValueChange={(v) => setFormData({ ...formData, language: v })}
                                 >
-                                    <SelectTrigger>
+                                    <SelectTrigger id="language" className="w-full min-w-0 min-h-11 data-[size=default]:h-auto whitespace-normal text-left [overflow-wrap:anywhere] *:data-[slot=select-value]:line-clamp-none">
                                         <SelectValue />
                                     </SelectTrigger>
-                                    <SelectContent>
+                                    <SelectContent position="popper" align="start" collisionPadding={12} className="w-(--radix-select-trigger-width) [&_[role=option]]:min-h-11 [&_[role=option]]:[overflow-wrap:anywhere]">
                                         {LANGUAGES.map(l => (
                                             <SelectItem key={l.code} value={l.code}>{l.label} ({l.code})</SelectItem>
                                         ))}
@@ -413,10 +431,10 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     value={formData.timezone || getBrowserTimezone()}
                                     onValueChange={(v) => setFormData({ ...formData, timezone: v })}
                                 >
-                                    <SelectTrigger>
+                                    <SelectTrigger id="timezone" className="w-full min-w-0 min-h-11 data-[size=default]:h-auto whitespace-normal text-left [overflow-wrap:anywhere] *:data-[slot=select-value]:line-clamp-none">
                                         <SelectValue />
                                     </SelectTrigger>
-                                    <SelectContent>
+                                    <SelectContent position="popper" align="start" collisionPadding={12} className="w-(--radix-select-trigger-width) [&_[role=option]]:min-h-11 [&_[role=option]]:[overflow-wrap:anywhere]">
                                         {getTimezones().map(tz => (
                                             <SelectItem key={tz} value={tz}>{tz}</SelectItem>
                                         ))}
@@ -426,11 +444,11 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
 
                             <div className="col-span-full space-y-3">
                                 <Label className="block mb-2">Preferences</Label>
-                                <div className="flex gap-6 flex-wrap">
+                                <div className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2 xl:grid-cols-4">
                                     <div className="flex items-center space-x-2">
                                         <Checkbox
                                             id="email_enabled"
-                                            checked={formData.preferences?.email_enabled ?? true}
+                                            checked={formData.preferences?.email_enabled ?? 'indeterminate'}
                                             onCheckedChange={(checked) => setFormData({
                                                 ...formData,
                                                 preferences: { ...formData.preferences, email_enabled: !!checked }
@@ -441,7 +459,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     <div className="flex items-center space-x-2">
                                         <Checkbox
                                             id="push_enabled"
-                                            checked={formData.preferences?.push_enabled ?? true}
+                                            checked={formData.preferences?.push_enabled ?? 'indeterminate'}
                                             onCheckedChange={(checked) => setFormData({
                                                 ...formData,
                                                 preferences: { ...formData.preferences, push_enabled: !!checked }
@@ -452,7 +470,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     <div className="flex items-center space-x-2">
                                         <Checkbox
                                             id="sms_enabled"
-                                            checked={formData.preferences?.sms_enabled ?? true}
+                                            checked={formData.preferences?.sms_enabled ?? 'indeterminate'}
                                             onCheckedChange={(checked) => setFormData({
                                                 ...formData,
                                                 preferences: { ...formData.preferences, sms_enabled: !!checked }
@@ -473,6 +491,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     </div>
                                 </div>
 
+                                <p className="text-xs text-muted-foreground">A dash uses your application's default for that channel. Click to set a preference for this subscriber.</p>
                                 <div className="mt-4 border-t border-border pt-4">
                                     <div className="flex items-center space-x-2 mb-2">
                                         <Checkbox
@@ -494,13 +513,13 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     </div>
 
                                     {formData.preferences?.quiet_hours?.enabled && (
-                                        <div className="flex gap-4 ml-6">
+                                        <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
                                             <div className="space-y-1">
                                                 <Label htmlFor="quiet_start" className="text-xs">Start Time</Label>
                                                 <Input
                                                     id="quiet_start"
                                                     type="time"
-                                                    className="w-auto"
+                                                    className="w-full min-w-0"
                                                     value={formData.preferences?.quiet_hours?.start || ''}
                                                     onChange={(e) => setFormData({
                                                         ...formData,
@@ -520,7 +539,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                                 <Input
                                                     id="quiet_end"
                                                     type="time"
-                                                    className="w-auto"
+                                                    className="w-full min-w-0"
                                                     value={formData.preferences?.quiet_hours?.end || ''}
                                                     onChange={(e) => setFormData({
                                                         ...formData,
@@ -541,8 +560,9 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                             </div>
                         </div>
                         <div className="flex justify-end mt-6">
-                            <Button type="submit">{editingUser ? 'Update User' : 'Create User'}</Button>
+                            <Button type="submit" className="max-lg:min-h-11">{savingUser ? 'Saving...' : editingUser ? 'Update User' : 'Create User'}</Button>
                         </div>
+                        </fieldset>
                     </form>
                 )}
 
@@ -558,8 +578,8 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                     </p>
                 ) : (
                     <div className="overflow-x-auto">
-                        <Table>
-                            <TableHeader>
+                        <Table className="max-md:block">
+                            <TableHeader className="max-md:sr-only">
                                 <TableRow>
                                     <TableHead>Email</TableHead>
                                     <TableHead>Name</TableHead>
@@ -569,38 +589,65 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                                     <TableHead>Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
-                            <TableBody>
-                                {users.map((user) => (
-                                    <TableRow key={user.user_id}>
-                                        <TableCell className="font-medium">{user.email || '-'}</TableCell>
-                                        <TableCell>{user.full_name || '-'}</TableCell>
-                                        <TableCell>{user.phone || '-'}</TableCell>
-                                        <TableCell>{user.language || 'en'}</TableCell>
-                                        <TableCell>
-                                            {user.preferences?.quiet_hours?.enabled ? (
-                                                <span className="text-xs text-amber-600 font-medium">
-                                                    {user.preferences.quiet_hours.start || '?'} – {user.preferences.quiet_hours.end || '?'}
-                                                </span>
-                                            ) : (
-                                                <span className="text-xs text-muted-foreground">Off</span>
-                                            )}
-                                        </TableCell>
-                                        <TableCell>
-                                            <button
-                                                onClick={() => handleEditClick(user)}
-                                                className="text-foreground hover:underline font-semibold mr-4"
-                                            >
-                                                <Edit className="h-4 w-4 inline" />
-                                            </button>
-                                            <button
-                                                onClick={() => handleDeleteUser(user)}
-                                                className="text-red-600 hover:underline font-semibold"
-                                            >
-                                                <Trash2 className="h-4 w-4 inline" />
-                                            </button>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
+                            <TableBody className="max-md:block">
+                                {users.map((user) => {
+                                    const linked = Boolean(user.app_id && user.app_id !== appId);
+                                    return (
+                                        <TableRow key={user.user_id} className="max-md:grid max-md:grid-cols-2 max-md:py-2 [&>td]:whitespace-normal [&>td]:[overflow-wrap:anywhere] max-md:[&>td]:px-1 max-md:[&>td]:py-1">
+                                            <TableCell className="col-span-full font-medium">
+                                                <span aria-hidden="true" className="block text-xs font-normal text-muted-foreground md:hidden">Email</span>
+                                                {user.email || '-'}
+                                                {linked && <span className="block text-xs font-normal text-muted-foreground">Linked · read-only</span>}
+                                            </TableCell>
+                                            <TableCell className="col-span-full">
+                                                <span aria-hidden="true" className="block text-xs text-muted-foreground md:hidden">Name</span>
+                                                {user.full_name || '-'}
+                                            </TableCell>
+                                            <TableCell className="col-span-full">
+                                                <span aria-hidden="true" className="block text-xs text-muted-foreground md:hidden">Phone</span>
+                                                {user.phone || '-'}
+                                            </TableCell>
+                                            <TableCell>
+                                                <span aria-hidden="true" className="block text-xs text-muted-foreground md:hidden">Language</span>
+                                                {user.language || 'en'}
+                                            </TableCell>
+                                            <TableCell>
+                                                <span aria-hidden="true" className="block text-xs text-muted-foreground md:hidden">Quiet Hours</span>
+                                                {user.preferences?.quiet_hours?.enabled ? (
+                                                    <span className="text-xs text-amber-600 font-medium">
+                                                        {user.preferences.quiet_hours.start || '?'} – {user.preferences.quiet_hours.end || '?'}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-xs text-muted-foreground">Off</span>
+                                                )}
+                                            </TableCell>
+                                            <TableCell className="col-span-full max-md:empty:hidden">
+                                                {canWrite && !linked && (
+                                                    <div className="flex items-center gap-2 max-md:justify-end">
+                                                        <button
+                                                            onClick={() => handleEditClick(user)}
+                                                            disabled={savingUser || editingUser === user.user_id}
+                                                            aria-label={`Edit subscriber ${user.full_name || user.email || user.user_id}`}
+                                                            title="Edit subscriber"
+                                                            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-muted disabled:opacity-50"
+                                                        >
+                                                            <Edit className="h-4 w-4 inline" />
+                                                        </button>
+                                                        <button
+                                                            onClick={() => handleDeleteUser(user)}
+                                                            disabled={savingUser}
+                                                            aria-label={`Delete subscriber ${user.full_name || user.email || user.user_id}`}
+                                                            title="Delete subscriber"
+                                                            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-destructive hover:bg-destructive/10"
+                                                        >
+                                                            <Trash2 className="h-4 w-4 inline" />
+                                                        </button>
+                                                    </div>
+                                                )}
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })}
                             </TableBody>
                         </Table>
                     </div>
@@ -613,7 +660,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey }) => {
                 />
 
                 <ConfirmDeleteDialog
-                    open={!!deleteTarget}
+                    open={canWrite && !!deleteTarget}
                     onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
                     title="Delete User"
                     description={deleteTarget ? `Delete user ${deleteTarget.email || deleteTarget.user_id}?` : 'Delete this user?'}

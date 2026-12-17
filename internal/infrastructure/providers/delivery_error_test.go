@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/the-monkeys/freerangenotify/internal/domain/application"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"go.uber.org/zap"
@@ -119,23 +118,12 @@ func TestManagerSMTPBYOCDoesNotUseSystemBreaker(t *testing.T) {
 
 func TestManagerTwilioAuthCategoryAndIsolation(t *testing.T) {
 	m := NewManager(nil, nil, zap.NewNop())
-	p := &deliveryFixture{name: "twilio", channel: notification.ChannelSMS, result: (&TwilioProvider{}).handleError(errors.New("Twilio 20003 Authentication Error secret"))}
-	m.RegisterProvider(p)
-	ctx := context.WithValue(context.Background(), SMSConfigKey, &application.SMSAppConfig{AccountSID: "customer", AuthToken: "secret"})
-	for i := 0; i < 6; i++ {
-		result, err := m.Send(ctx, &notification.Notification{Channel: notification.ChannelSMS}, &user.User{})
-		var de *DeliveryError
-		if !errors.As(err, &de) || de.ErrorType != ErrorTypeAuth || de.Retryable || de.CredentialSource != CredSourceBYOC || result.Error != err {
-			t.Fatalf("result=%+v err=%v", result, err)
-		}
+	p := &deliveryFixture{name: "twilio", channel: notification.ChannelSMS}
+	if err := m.RegisterProvider(p); err == nil {
+		t.Fatal("retired provider registered")
 	}
-	if m.breakers["twilio-sms"].GetState() != StateClosed {
-		t.Fatal("customer auth opened shared breaker")
-	}
-	p.result = nil
-	result, err := m.Send(context.Background(), &notification.Notification{Channel: notification.ChannelSMS}, &user.User{})
-	if err != nil || !result.Success {
-		t.Fatalf("other app rejected: %v", err)
+	if _, err := m.GetProvider(notification.ChannelSMS); err == nil {
+		t.Fatal("retired provider became default")
 	}
 }
 

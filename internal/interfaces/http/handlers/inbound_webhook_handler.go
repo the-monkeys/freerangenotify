@@ -6,10 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/domain/workflow"
 	"github.com/the-monkeys/freerangenotify/internal/usecases"
@@ -117,7 +117,8 @@ func (h *InboundWebhookHandler) Receive(c *fiber.Ctx) error {
 	}
 
 	// Resolve user: try user_id (direct), then external_id, then email
-	resolvedUser, err := h.resolveUser(c.Context(), appID, req.UserID)
+	ctx := resourceContext(c)
+	resolvedUser, err := h.resolveUser(ctx, appID, req.UserID)
 	if err != nil {
 		if pkgerrors.IsNotFound(err) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
@@ -133,8 +134,7 @@ func (h *InboundWebhookHandler) Receive(c *fiber.Ctx) error {
 	}
 
 	// Trigger the workflow
-	envID, _ := c.Locals("environment_id").(string)
-	_, triggerErr := h.workflowSvc.Trigger(channelconnection.WithEnvironment(c.Context(), envID), appID, &workflow.TriggerRequest{
+	_, triggerErr := h.workflowSvc.Trigger(ctx, appID, &workflow.TriggerRequest{
 		TriggerID: triggerID,
 		UserID:    resolvedUser.UserID,
 		Payload:   payload,
@@ -167,28 +167,34 @@ func (h *InboundWebhookHandler) verifyHMAC(body []byte, secret, sigHeader string
 	expectedHex := hex.EncodeToString(expectedMAC.Sum(nil))
 
 	provided := strings.TrimSpace(sigHeader)
-	if strings.HasPrefix(strings.ToLower(provided), "sha256=") {
-		provided = provided[6:]
+	const prefix = "sha256="
+	if len(provided) >= len(prefix) && strings.EqualFold(provided[:len(prefix)], prefix) {
+		provided = provided[len(prefix):]
 	}
 	return hmac.Equal([]byte(provided), []byte(expectedHex))
 }
 
 func (h *InboundWebhookHandler) resolveUser(ctx context.Context, appID, identifier string) (*user.User, error) {
+	// Keep the existing lookup precedence while checking every returned profile.
+	inScope := func(u *user.User) bool {
+		return u != nil && u.UserID != "" && u.AppID == appID && channelconnection.MatchesEnvironment(ctx, u.EnvironmentID)
+	}
+
 	// 1. Try as internal user_id (GetByID)
 	u, err := h.userService.GetByID(ctx, identifier)
-	if err == nil && u != nil && u.AppID == appID {
+	if err == nil && inScope(u) {
 		return u, nil
 	}
 
 	// 2. Try as external_id
 	u, err = h.userService.GetByExternalID(ctx, appID, identifier)
-	if err == nil && u != nil {
+	if err == nil && inScope(u) {
 		return u, nil
 	}
 
 	// 3. Try as email
 	u, err = h.userService.GetByEmail(ctx, appID, identifier)
-	if err == nil && u != nil {
+	if err == nil && inScope(u) {
 		return u, nil
 	}
 

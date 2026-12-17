@@ -5,12 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"testing"
 
-	"github.com/the-monkeys/freerangenotify/internal/domain/application"
 	"github.com/the-monkeys/freerangenotify/internal/domain/attachment"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
@@ -78,52 +74,6 @@ func TestProviderReviewWorkerAttachmentRetryPolicy(t *testing.T) {
 			}))
 			_, err := m.Send(ctx, &notification.Notification{Channel: notification.ChannelEmail, Content: notification.Content{Attachments: []notification.Attachment{{URL: "https://example.test/remote.txt"}}}}, &user.User{Email: "to@example.test"})
 			if err == nil || isNonRetryableError(fmt.Errorf("worker: %w", err)) != tc.terminal || !errors.Is(err, tc.cause) {
-				t.Fatalf("terminal=%v error=%v", isNonRetryableError(err), err)
-			}
-		})
-	}
-}
-
-type workerReviewTwilioTransport struct {
-	target *url.URL
-	base   http.RoundTripper
-}
-
-func (rt workerReviewTwilioTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.URL.Host != "api.twilio.com" {
-		return rt.base.RoundTrip(req)
-	}
-	copy := req.Clone(req.Context())
-	copy.URL.Scheme = rt.target.Scheme
-	copy.URL.Host = rt.target.Host
-	return rt.base.RoundTrip(copy)
-}
-
-func TestProviderReviewWorkerWhatsAppRetryPolicy(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		status   int
-		body     string
-		terminal bool
-	}{
-		{"auth", 401, `{"code":20003,"message":"secret credentials"}`, true},
-		{"rate limit", 429, `{"code":20429}`, false},
-		{"upstream unavailable", 503, `{"message":"temporary"}`, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.status); fmt.Fprint(w, tc.body) }))
-			defer server.Close()
-			target, _ := url.Parse(server.URL)
-			base := http.DefaultTransport
-			http.DefaultTransport = workerReviewTwilioTransport{target, base}
-			defer func() { http.DefaultTransport = base }()
-			p, _ := providers.NewWhatsAppProvider(providers.WhatsAppConfig{AccountSID: "fixture", AuthToken: "fixture", FromNumber: "+123"}, zap.NewNop())
-			m := providers.NewManager(nil, nil, zap.NewNop())
-			m.RegisterProvider(p)
-			ctx := context.WithValue(context.Background(), providers.WhatsAppConfigKey, &application.WhatsAppAppConfig{AccountSID: "customer", AuthToken: "secret", FromNumber: "+123"})
-			_, err := m.Send(ctx, &notification.Notification{Channel: notification.ChannelWhatsApp}, &user.User{Phone: "+456"})
-			var failure *providers.DeliveryError
-			if !errors.As(err, &failure) || isNonRetryableError(fmt.Errorf("worker: %w", err)) != tc.terminal || failure.CredentialSource != providers.CredSourceBYOC {
 				t.Fatalf("terminal=%v error=%v", isNonRetryableError(err), err)
 			}
 		})

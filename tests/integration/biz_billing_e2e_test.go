@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/suite"
+	"github.com/the-monkeys/freerangenotify/internal/testutil"
 	jwtpkg "github.com/the-monkeys/freerangenotify/pkg/jwt"
 )
 
@@ -20,12 +21,13 @@ import (
 // cross-app isolation, and customer portal token access.
 type BizBillingE2ESuite struct {
 	IntegrationTestSuite
-	productID      string
-	planID         string
-	subscriptionID string
-	invoiceID      string
-	billingUserID  string
-	createdIndices []string
+	productID         string
+	planID            string
+	subscriptionID    string
+	invoiceID         string
+	billingUserID     string
+	createdIndices    []string
+	disposableFixture bool
 }
 
 func TestBizBillingE2ESuite(t *testing.T) {
@@ -36,6 +38,11 @@ func TestBizBillingE2ESuite(t *testing.T) {
 }
 
 func (s *BizBillingE2ESuite) SetupSuite() {
+	m := testutil.RequireOwnedBizFixture(s.T())
+	s.Require().True(m.Disposable, "legacy suite clears indices; use a fresh disposable fixture, never the saved walkthrough cluster")
+	s.Require().NotEmpty(m.APIURL)
+	s.Require().Equal(m.APIURL, resolvedBaseURL())
+	s.disposableFixture = true
 	s.IntegrationTestSuite.SetupSuite()
 	s.createdIndices = []string{
 		"frn_biz_products", "frn_biz_plans", "frn_biz_subscriptions",
@@ -45,16 +52,34 @@ func (s *BizBillingE2ESuite) SetupSuite() {
 }
 
 func (s *BizBillingE2ESuite) TearDownSuite() {
+	if !s.disposableFixture {
+		return
+	}
+	if os.Getenv("FRN_BIZ_REQUIRED") == "1" {
+		testutil.RequireOwnedBizFixture(s.T())
+	}
 	s.cleanupBizIndices()
 	s.IntegrationTestSuite.TearDownSuite()
 }
 
 func (s *BizBillingE2ESuite) TearDownTest() {
+	if !s.disposableFixture {
+		return
+	}
+	if os.Getenv("FRN_BIZ_REQUIRED") == "1" {
+		testutil.RequireOwnedBizFixture(s.T())
+	}
 	s.cleanupBizIndices()
 	s.IntegrationTestSuite.TearDownTest()
 }
 
 func (s *BizBillingE2ESuite) cleanupBizIndices() {
+	if !s.disposableFixture {
+		return
+	}
+	if os.Getenv("FRN_BIZ_REQUIRED") == "1" {
+		testutil.RequireOwnedBizFixture(s.T())
+	}
 	for _, index := range s.createdIndices {
 		req, _ := http.NewRequest(http.MethodPost,
 			fmt.Sprintf("%s/%s/_delete_by_query?refresh=true", resolvedESURL(), index),
@@ -143,11 +168,17 @@ func (s *BizBillingE2ESuite) skipIfBizBillingUnavailable(status int, body []byte
 	s.T().Helper()
 	switch status {
 	case http.StatusNotFound:
+		if os.Getenv("FRN_BIZ_REQUIRED") == "1" {
+			s.T().Fatal("required business billing is unavailable")
+		}
 		s.T().Skip("biz billing routes not registered (handler nil / feature disabled at boot)")
 	case http.StatusPaymentRequired:
 		var result map[string]interface{}
 		_ = json.Unmarshal(body, &result)
 		if code, _ := result["code"].(string); code == "billing_module_required" {
+			if os.Getenv("FRN_BIZ_REQUIRED") == "1" {
+				s.T().Fatal("required business billing is unavailable")
+			}
 			s.T().Skip("biz billing feature flag is off (FREERANGE_FEATURES_BIZ_BILLING_ENABLED=false)")
 		}
 	}
@@ -208,6 +239,9 @@ func (s *BizBillingE2ESuite) mintJWT(userID, email string) string {
 		secret = strings.TrimSpace(os.Getenv("JWT_SECRET"))
 	}
 	if secret == "" {
+		if os.Getenv("FRN_BIZ_REQUIRED") == "1" {
+			s.Require().FailNow("required owned fixture signing key is missing")
+		}
 		s.T().Skip("JWT secret not available; cannot mint dashboard tokens for RBAC tests")
 	}
 	mgr := jwtpkg.NewManager(secret, time.Hour, 24*time.Hour)

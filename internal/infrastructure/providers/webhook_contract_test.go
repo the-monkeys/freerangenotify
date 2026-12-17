@@ -6,16 +6,50 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/stretchr/testify/require"
-	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
-	"go.uber.org/zap"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
+	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
+	"go.uber.org/zap"
 )
+
+func TestPlainDiscordWebhookUsesReadablePollWithoutOptIn(t *testing.T) {
+	requests := make(chan map[string]interface{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		requests <- body
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	provider := NewCustomProvider("standard webhook", "webhook", "discord", server.URL, "", "v2", nil, zap.NewNop())
+	notif := &notification.Notification{Content: notification.Content{
+		Title: "Northstar Market pickup",
+		Poll: &notification.Poll{
+			Question: "Which time works?",
+			Choices:  []notification.PollChoice{{Label: "Morning"}, {Label: "Afternoon"}},
+		},
+	}}
+	result, err := provider.Send(context.Background(), notif, nil)
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	payload := <-requests
+	require.NotContains(t, payload, "poll")
+	embeds, err := json.Marshal(payload["embeds"])
+	require.NoError(t, err)
+	require.Contains(t, string(embeds), "Which time works?")
+	require.Contains(t, string(embeds), "Morning")
+	require.Contains(t, string(embeds), "Afternoon")
+}
 
 func TestCustomProviderPollFallbackContract(t *testing.T) {
 	for _, tc := range []struct {
@@ -44,7 +78,9 @@ func TestCustomProviderPollFallbackContract(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			p := NewCustomProvider("fixture", "webhook", "discord", server.URL, "", "v1", nil, zap.NewNop())
+			p := NewCustomProvider("fixture", "webhook", "discord", server.URL, "", "v1", map[string]string{
+				"X-FRN-Discord-Native-Polls": "true",
+			}, zap.NewNop())
 			n := &notification.Notification{Content: notification.Content{Title: "Plan", Body: "Choose", Poll: &notification.Poll{Question: "When?", Choices: []notification.PollChoice{{Label: "Morning"}, {Label: "Afternoon"}}, DurationHours: 24}}}
 			result, err := p.Send(context.Background(), n, nil)
 			require.NoError(t, err)

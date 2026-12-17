@@ -21,10 +21,15 @@ type Application struct {
 	Settings          Settings          `json:"settings" es:"settings"`
 	CreatedAt         time.Time         `json:"created_at" es:"created_at"`
 	UpdatedAt         time.Time         `json:"updated_at" es:"updated_at"`
+	// CreationRequestHash binds an optional retry key to its original intent.
+	// It is persistence metadata, excluded from public application DTOs.
+	CreationRequestHash string `json:"creation_request_hash,omitempty" es:"creation_request_hash"`
 }
 
 // Settings represents application-specific settings
 type Settings struct {
+	StreamOrigins          *[]string                           `json:"stream_origins,omitempty" es:"stream_origins"`
+	APIOrigins             *[]string                           `json:"api_origins,omitempty" es:"api_origins"`
 	RateLimit              int                                 `json:"rate_limit" es:"rate_limit"`             // requests per hour
 	RetryAttempts          int                                 `json:"retry_attempts" es:"retry_attempts"`     // max retry attempts
 	DefaultTemplate        string                              `json:"default_template" es:"default_template"` // default template ID
@@ -117,12 +122,12 @@ type DiscordAppConfig struct {
 	WebhookURL string `json:"webhook_url,omitempty" es:"webhook_url"`
 }
 
-// WhatsAppAppConfig holds per-app WhatsApp credentials (Phase 3).
-// Provider field selects "twilio" (default) or "meta".
+// WhatsAppAppConfig retains the legacy per-app wire/storage representation.
+// Twilio values are historical only; active Meta connections use revisioned setup.
 type WhatsAppAppConfig struct {
-	Provider string `json:"provider,omitempty" es:"provider"` // "twilio" (default) or "meta"
+	Provider string `json:"provider,omitempty" es:"provider"` // Legacy provider identity; Twilio is retired.
 
-	// Twilio fields (used when Provider == "" or "twilio")
+	// Retired Twilio fields are retained for historical reads, never new delivery.
 	AccountSID string `json:"account_sid,omitempty" es:"account_sid"`
 	AuthToken  string `json:"auth_token,omitempty" es:"auth_token"`
 	FromNumber string `json:"from_number,omitempty" es:"from_number"`
@@ -141,7 +146,7 @@ type WhatsAppAppConfig struct {
 	QualityRating      string `json:"quality_rating,omitempty" es:"quality_rating"`
 }
 
-// SMSAppConfig holds per-app Twilio SMS credentials
+// SMSAppConfig preserves retired Twilio SMS data. Use channel connections for MSG91.
 type SMSAppConfig struct {
 	AccountSID string `json:"account_sid" es:"account_sid"`
 	AuthToken  string `json:"auth_token" es:"auth_token"`

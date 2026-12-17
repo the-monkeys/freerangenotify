@@ -42,7 +42,7 @@ const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ user, onLogout }) => {
             <DropdownMenuTrigger asChild>
                 <button
                     type="button"
-                    className="rounded-full ring-offset-background transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    className="inline-flex items-center justify-center size-11 lg:size-8 rounded-full ring-offset-background transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     aria-label="Open user menu"
                 >
                     <Avatar size="default" className="size-8 bg-muted">
@@ -50,13 +50,13 @@ const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ user, onLogout }) => {
                     </Avatar>
                 </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuContent align="end" collisionPadding={8} className="w-64 max-w-[calc(100vw-2rem)]">
                 <DropdownMenuLabel className="py-2">
                     <div className="font-medium text-foreground truncate">{displayName}</div>
                     <div className="text-muted-foreground font-normal truncate">{displayEmail}</div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onSelect={() => { void onLogout(); }}>
+                <DropdownMenuItem className="min-h-11" variant="destructive" onSelect={() => { void onLogout(); }}>
                     <LogOut className="size-4" />
                     Logout
                 </DropdownMenuItem>

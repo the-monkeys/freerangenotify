@@ -2,6 +2,9 @@ package handlers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"strconv"
 	"time"
 
@@ -18,6 +21,7 @@ import (
 
 // ApplicationHandler handles application-related HTTP requests
 type ApplicationHandler struct {
+	ownerPhoneStatus  func(context.Context, string) (bool, error)
 	codeSampleBaseURL string
 	service           usecases.ApplicationService
 	membershipRepo    auth.MembershipRepository
@@ -26,6 +30,25 @@ type ApplicationHandler struct {
 	validator         *validator.Validator
 	logger            *zap.Logger
 	rateLimitEnabled  bool
+}
+
+// Only authorized application responses expose this boolean, never a phone or
+// the caller's personal status. A failed lookup remains unknown (omitted).
+func (h *ApplicationHandler) SetOwnerPhoneStatusResolver(resolve func(context.Context, string) (bool, error)) {
+	h.ownerPhoneStatus = resolve
+}
+
+func (h *ApplicationHandler) applicationResponse(ctx context.Context, app *application.Application) dto.ApplicationResponse {
+	response := dto.ToApplicationResponse(app)
+	if h.ownerPhoneStatus != nil {
+		verified, err := h.ownerPhoneStatus(ctx, app.AdminUserID)
+		if err == nil {
+			response.OwnerPhoneVerified = &verified
+		} else if h.logger != nil {
+			h.logger.Warn("Application owner phone status unavailable")
+		}
+	}
+	return response
 }
 
 // NewApplicationHandler creates a new ApplicationHandler
@@ -92,9 +115,11 @@ func (h *ApplicationHandler) authorizeAppAccess(c *fiber.Ctx, appID, userID stri
 // @Accept json
 // @Produce json
 // @Param body body dto.CreateApplicationRequest true "Application creation request"
+// @Param Idempotency-Key header string false "Optional creation retry key (1-256 characters). Reuse with the same body to return the same application; changed intent returns 409."
 // @Success 201 {object} map[string]interface{}
 // @Failure 400 {object} map[string]interface{}
 // @Failure 401 {object} map[string]interface{}
+// @Failure 409 {object} map[string]interface{}
 // @Failure 500 {object} map[string]interface{}
 // @Router /v1/apps [post]
 // @Security BearerAuth
@@ -141,10 +166,25 @@ func (h *ApplicationHandler) Create(c *fiber.Ctx) error {
 		app.Settings = merged
 	}
 
-	if err := h.service.Create(c.Context(), app); err != nil {
-		return err
+	var createErr error
+	if key := c.Get("Idempotency-Key"); key != "" {
+		creator, supported := h.service.(usecases.IdempotentApplicationCreator)
+		if !supported {
+			return errors.New(errors.ErrCodeServiceUnavailable, "Idempotent application creation is unavailable")
+		}
+		canonical, err := json.Marshal(req)
+		if err != nil {
+			return errors.BadRequest("Invalid application creation request")
+		}
+		hash := sha256.Sum256(canonical)
+		createErr = creator.CreateIdempotent(c.Context(), app, key, hex.EncodeToString(hash[:]))
+	} else {
+		createErr = h.service.Create(c.Context(), app)
 	}
-	createdResponse := dto.ToApplicationResponse(app)
+	if createErr != nil {
+		return createErr
+	}
+	createdResponse := h.applicationResponse(c.Context(), app)
 	createdResponse.APIKey = app.APIKey // owner-only one-time creation response
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
@@ -178,12 +218,13 @@ func (h *ApplicationHandler) GetByID(c *fiber.Ctx) error {
 		return errors.BadRequest("app_id is required")
 	}
 
-	app, _, err := h.authorizeAppAccess(c, appID, userID)
+	app, role, err := h.authorizeAppAccess(c, appID, userID)
 	if err != nil {
 		return err
 	}
 
-	response := dto.ToApplicationResponse(app)
+	response := h.applicationResponse(c.Context(), app)
+	response.Role = string(role)
 	response.RateLimitEnforced = &h.rateLimitEnabled
 
 	return c.JSON(fiber.Map{
@@ -254,8 +295,8 @@ func (h *ApplicationHandler) Update(c *fiber.Ctx) error {
 	if req.AppName != "" {
 		app.AppName = req.AppName
 	}
-	if req.Description != "" {
-		app.Description = req.Description
+	if req.Description != nil {
+		app.Description = *req.Description
 	}
 	if req.TenantID != nil {
 		app.TenantID = *req.TenantID
@@ -283,7 +324,7 @@ func (h *ApplicationHandler) Update(c *fiber.Ctx) error {
 		return err
 	}
 
-	response := dto.ToApplicationResponse(app)
+	response := h.applicationResponse(c.Context(), app)
 
 	return c.JSON(fiber.Map{
 		"success": true,
@@ -548,6 +589,9 @@ func (h *ApplicationHandler) UpdateSettings(c *fiber.Ctx) error {
 		}
 	}
 	settings, err := dto.MergeSettingsPatch(*currentSettings, c.Body(), req.ClearSecrets)
+	if err == application.ErrStreamOrigin {
+		return errors.BadRequest(err.Error())
+	}
 	if err != nil {
 		return errors.BadRequest("Invalid secret clear operation")
 	}

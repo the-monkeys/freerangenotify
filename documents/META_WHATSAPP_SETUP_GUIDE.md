@@ -1,5 +1,7 @@
 # Meta WhatsApp Cloud API — Setup & FRN Integration Guide
 
+> Release note (2026-12-01): Twilio SMS/WhatsApp is retired and WhatsApp UI is Upcoming. This document is historical/future-provider context, not current activation instructions. Use [MSG91 SMS and OTP setup](MSG91_SMS_OTP_SETUP_GUIDE.md) for this release.
+
 ## Overview
 
 This guide walks through creating a Meta (Facebook) App, getting WhatsApp Cloud API access, registering a production phone number, and integrating it into FreeRangeNotify as a provider.

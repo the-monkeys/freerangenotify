@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -7,6 +7,7 @@ import { ChevronsUpDown, Check, X, Loader2 } from 'lucide-react';
 interface ResourcePickerProps<T> {
     label: string;
     value: string | null;
+    selectedLabel?: string;
     onChange: (id: string | null) => void;
     fetcher: () => Promise<T[]>;
     labelKey: keyof T;
@@ -16,11 +17,13 @@ interface ResourcePickerProps<T> {
     placeholder?: string;
     disabled?: boolean;
     required?: boolean;
+    clearable?: boolean;
 }
 
 function ResourcePicker<T>({
     label,
     value,
+    selectedLabel,
     onChange,
     fetcher,
     labelKey,
@@ -30,7 +33,9 @@ function ResourcePicker<T>({
     placeholder = 'Select...',
     disabled = false,
     required = false,
+    clearable = true,
 }: ResourcePickerProps<T>) {
+    const fieldId = useId();
     const [open, setOpen] = useState(false);
     const [items, setItems] = useState<T[]>([]);
     const [loading, setLoading] = useState(false);
@@ -66,56 +71,62 @@ function ResourcePicker<T>({
     });
 
     const selectedItem = items.find(item => String(item[valueKey]) === value);
-    const displayLabel = selectedItem ? String(selectedItem[labelKey]) : null;
+    const displayLabel = selectedItem ? String(selectedItem[labelKey]) : value ? selectedLabel : null;
 
     return (
         <div className="space-y-1.5">
             {label && (
-                <label className="text-sm font-medium text-foreground">
+                <label htmlFor={fieldId} className="text-sm font-medium text-foreground">
                     {label}
                     {required && <span className="text-destructive ml-0.5">*</span>}
                 </label>
             )}
             <Popover open={open} onOpenChange={setOpen}>
-                <PopoverTrigger asChild>
-                    <Button
-                        variant="outline"
-                        role="combobox"
-                        aria-expanded={open}
-                        className="w-full justify-between font-normal"
-                        disabled={disabled}
-                    >
-                        <span className={displayLabel ? 'text-foreground' : 'text-muted-foreground'}>
-                            {displayLabel || placeholder}
-                        </span>
-                        <div className="flex items-center gap-1">
-                            {value && (
-                                <span
-                                    role="button"
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        onChange(null);
-                                    }}
-                                    className="p-0.5 rounded hover:bg-muted"
-                                >
-                                    <X className="h-3.5 w-3.5 text-muted-foreground" />
-                                </span>
-                            )}
+                <div className="flex items-center gap-1">
+                    <PopoverTrigger asChild>
+                        <Button
+                            type="button"
+                            id={fieldId}
+                            variant="outline"
+                            role="combobox"
+                            aria-expanded={open}
+                            aria-required={required || undefined}
+                            aria-describedby={hint ? `${fieldId}-hint` : undefined}
+                            className="flex-1 min-w-0 h-auto min-h-11 justify-between py-2 font-normal"
+                            disabled={disabled}
+                        >
+                            <span className={`min-w-0 whitespace-normal text-left [overflow-wrap:anywhere] ${displayLabel ? 'text-foreground' : 'text-muted-foreground'}`}>
+                                {displayLabel || placeholder}
+                            </span>
                             <ChevronsUpDown className="h-4 w-4 text-muted-foreground shrink-0" />
-                        </div>
-                    </Button>
-                </PopoverTrigger>
+                        </Button>
+                    </PopoverTrigger>
+                    {value && clearable && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-11 w-11"
+                            aria-label={`Clear ${label || 'selection'}`}
+                            disabled={disabled}
+                            onClick={() => onChange(null)}
+                        >
+                            <X className="h-3.5 w-3.5 text-muted-foreground" />
+                        </Button>
+                    )}
+                </div>
                 <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
                     <div className="p-2 border-b border-border">
                         <Input
+                            aria-label={`Search ${label || 'options'}`}
                             placeholder="Search..."
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            className="h-8 text-sm"
+                            className="min-h-11 text-sm"
                             autoFocus
                         />
                     </div>
-                    <div className="max-h-60 overflow-y-auto p-1">
+                    <div className="max-h-[min(15rem,calc(var(--radix-popover-content-available-height)-4rem))] overflow-y-auto p-1">
                         {loading && (
                             <div className="flex items-center justify-center py-4">
                                 <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -133,17 +144,19 @@ function ResourcePicker<T>({
                             return (
                                 <button
                                     key={itemValue}
+                                    type="button"
+                                    aria-pressed={isSelected}
                                     onClick={() => {
                                         if (!isSelected) onChange(itemValue);
                                         setOpen(false);
                                         setSearch('');
                                     }}
-                                    className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-sm rounded-sm hover:bg-muted transition-colors"
+                                    className="flex items-center gap-2 w-full min-h-11 text-left px-2 py-1.5 text-sm rounded-sm hover:bg-muted transition-colors"
                                 >
                                     <Check className={`h-4 w-4 shrink-0 ${isSelected ? 'opacity-100' : 'opacity-0'}`} />
                                     <div className="flex-1 min-w-0">
                                         {renderItem ? renderItem(item) : (
-                                            <span className="truncate">{String(item[labelKey])}</span>
+                                            <span className="block whitespace-normal [overflow-wrap:anywhere]">{String(item[labelKey])}</span>
                                         )}
                                     </div>
                                 </button>
@@ -152,7 +165,7 @@ function ResourcePicker<T>({
                     </div>
                 </PopoverContent>
             </Popover>
-            {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+            {hint && <p id={`${fieldId}-hint`} className="text-xs text-muted-foreground">{hint}</p>}
         </div>
     );
 }

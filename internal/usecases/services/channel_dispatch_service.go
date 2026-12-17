@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/go-redis/redis/v8"
+	"github.com/the-monkeys/freerangenotify/internal/domain/billing"
 	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
@@ -28,11 +29,20 @@ type ChannelDispatchService struct {
 	Logger        *zap.Logger
 	GraphVersion  string
 	RichTemplates WhatsAppRichTemplateService
-	// System-gateway sends retain the existing verified-owner requirement.
+	// Customer SMS requires the verified application owner for every provider
+	// and credential source. System WhatsApp keeps its compatibility gate.
 	VerifySystemOwner func(context.Context, string) error
 }
 
 func (s *ChannelDispatchService) PrepareChannelDelivery(ctx context.Context, n *notification.Notification, u *user.User) (*channelconnection.PreparedDelivery, error) {
+	if n != nil {
+		_, stored := n.Metadata[channelconnection.DeliveryMetadataKey]
+		if stored || !channelconnection.IsMSG91Admission(ctx) {
+			if err := channelconnection.CheckStoredAdmission(n); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if n == nil || u == nil || u.Phone == "" {
 		return nil, fmt.Errorf("messaging recipient phone required")
 	}
@@ -61,14 +71,13 @@ func (s *ChannelDispatchService) PrepareChannelDelivery(ctx context.Context, n *
 		if snap.ConnectionID != safe.ConnectionID || snap.AppID != safe.AppID || snap.EnvironmentID != safe.EnvironmentID || snap.Channel != safe.Channel || snap.Provider != safe.Provider || snap.AccountID != safe.AccountID || strings.TrimPrefix(snap.SenderID, "whatsapp:") != strings.TrimPrefix(safe.SenderID, "whatsapp:") || snap.CredentialSource != safe.CredentialSource {
 			return nil, fmt.Errorf("admitted connection identity changed; reconciliation required")
 		}
+		// System defaults may change, but authenticated old admissions retain
+		// their original binding and policy. The envelope authenticates this copy.
+		if snap.Provider == "msg91" && safe.Revision == 0 {
+			snap.MSG91 = safe.MSG91.Clone()
+		}
 	} else {
 		snap, err = s.Connections.ResolveDeliveryConnection(ctx, n.AppID, n.EnvironmentID, n.Channel)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if snap.CredentialSource == "system" && snap.Revision == 0 && snap.Provider != "meta" && n.Channel == notification.ChannelWhatsApp && (n.Content.Data["whatsapp_template"] != nil || n.Content.Data["whatsapp_rich"] != nil || n.Content.Data["whatsapp_interactive"] != nil || n.Content.Data["whatsapp_location"] != nil || n.Content.Data["whatsapp_video"] != nil) {
-		snap, err = s.Connections.LegacyProviderSnapshot(ctx, n.AppID, n.EnvironmentID, n.Channel, "meta")
 		if err != nil {
 			return nil, err
 		}
@@ -84,10 +93,15 @@ func (s *ChannelDispatchService) PrepareChannelDelivery(ctx context.Context, n *
 		return nil, fmt.Errorf("messaging account and sender required")
 	}
 	switch snap.Provider {
-	case "twilio":
-		if snap.Credentials["auth_token"] == "" {
-			return nil, fmt.Errorf("messaging credentials unavailable")
+	case "msg91":
+		if n.Channel != notification.ChannelSMS || !channelconnection.ValidMSG91AuthKey(snap.Credentials["authkey"]) || snap.AccountID != channelconnection.MSG91AccountID(snap.Credentials["authkey"]) || snap.MSG91 == nil || snap.MSG91.Validate() != nil {
+			return nil, fmt.Errorf("MSG91 connection unavailable")
 		}
+		copy := *u
+		copy.Phone = notification.NormalizePhone(u.Phone)
+		u = &copy
+	case "twilio", "whatsapp":
+		return nil, channelconnection.ErrProviderRetired
 	case "meta":
 		if n.Channel != notification.ChannelWhatsApp || snap.Credentials["access_token"] == "" {
 			return nil, fmt.Errorf("Meta connection unavailable")
@@ -109,9 +123,42 @@ func (s *ChannelDispatchService) PrepareChannelDelivery(ctx context.Context, n *
 	default:
 		return nil, fmt.Errorf("unsupported messaging provider")
 	}
-	if snap.CredentialSource == "system" && s.VerifySystemOwner != nil {
+	if n.Channel == notification.ChannelSMS {
+		if s.VerifySystemOwner == nil {
+			return nil, &notification.AdmissionError{Message: "phone_verification_required: application owner verification unavailable"}
+		}
+		if err := s.VerifySystemOwner(ctx, n.AppID); err != nil {
+			return nil, &notification.AdmissionError{Message: "phone_verification_required: verify the application owner's phone before sending SMS", Cause: err}
+		}
+	} else if snap.CredentialSource == "system" && s.VerifySystemOwner != nil {
 		if err := s.VerifySystemOwner(ctx, n.AppID); err != nil {
 			return nil, err
+		}
+	}
+	var msg91Payload *channelconnection.MSG91Payload
+	if snap.Provider == "msg91" {
+		if n.Metadata[msg91DeliveryKey] != nil {
+			msg91Payload, err = s.OpenMSG91Delivery(n, snap)
+		} else if channelconnection.IsMSG91Admission(ctx) && n.Metadata[channelconnection.DeliveryMetadataKey] == nil {
+			msg91Payload, err = snap.MSG91.Resolve(n, u, channelconnection.MSG91OTPFromContext(ctx))
+			if err == nil {
+				_, units, unitErr := billing.SMSUnits(msg91Payload.Body)
+				limits := snap.MSG91.Limits
+				if unitErr != nil || units > limits.MaxSegments || units > limits.UnitsPerMinute || units > limits.DailyUnits || units*limits.CostMinorPerUnit > limits.DailySpendMinor {
+					err = fmt.Errorf("MSG91 message exceeds its configured per-message policy ceilings")
+				}
+			}
+			if err == nil {
+				err = s.SealMSG91Delivery(n, snap, msg91Payload)
+			}
+		} else {
+			err = fmt.Errorf("MSG91 requires a new explicit admission; legacy delivery cannot be rerouted")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if msg91Payload.Phone != u.Phone {
+			return nil, fmt.Errorf("admitted destination changed; reconciliation required")
 		}
 	}
 	kind := "text"
@@ -196,6 +243,7 @@ func (s *ChannelDispatchService) PrepareChannelDelivery(ctx context.Context, n *
 	safe.Credentials = nil
 	n.Metadata[channelconnection.DeliveryMetadataKey] = safe
 	d := &channelconnection.PreparedDelivery{Snapshot: snap, PayloadKind: kind, Notification: n, User: u}
+	d.MSG91 = msg91Payload
 	if s.Quotes != nil {
 		if _, err := s.Quotes.QuoteChannelDelivery(ctx, d); err != nil {
 			return nil, err
@@ -217,12 +265,30 @@ func (s *ChannelDispatchService) DispatchPrepared(ctx context.Context, d *channe
 	var p providers.Provider
 	var err error
 	switch snap.Provider {
-	case "twilio":
-		if snap.Channel == notification.ChannelSMS {
-			p, err = providers.NewTwilioProvider(providers.TwilioConfig{Config: cfg, AccountSID: snap.AccountID, AuthToken: snap.Credentials["auth_token"], FromNumber: snap.SenderID}, logger)
-		} else {
-			p, err = providers.NewWhatsAppProvider(providers.WhatsAppConfig{Config: cfg, AccountSID: snap.AccountID, AuthToken: snap.Credentials["auth_token"], FromNumber: snap.SenderID}, logger)
+	case "msg91":
+		payload, e := s.OpenMSG91Delivery(d.Notification, snap)
+		if e != nil || payload.Phone != d.User.Phone || snap.AccountID != channelconnection.MSG91AccountID(snap.Credentials["authkey"]) {
+			return nil, fmt.Errorf("MSG91 admitted delivery unavailable")
 		}
+		if payload.Purpose == "otp" {
+			if payload.OTPExpiresAt.IsZero() || !payload.OTPExpiresAt.After(time.Now()) {
+				return nil, &providers.DeliveryError{Provider: "msg91", Stage: "configuration", ErrorType: providers.ErrorTypeConfiguration, Err: fmt.Errorf("MSG91 OTP expired or deadline unavailable")}
+			}
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(ctx, payload.OTPExpiresAt)
+			defer cancel()
+		}
+		_, units, e := billing.SMSUnits(payload.Body)
+		if e != nil {
+			return nil, e
+		}
+		identity := fmt.Sprintf("%s:%d", d.Notification.NotificationID, d.Notification.RetryCount)
+		if e = s.Budget.AcquireDeliveryBudget(WithDeliveryBudgetIdentity(ctx, identity), snap, units); e != nil {
+			return nil, e
+		}
+		p, err = providers.NewMSG91Provider(providers.MSG91Config{Config: cfg, AuthKey: snap.Credentials["authkey"], Payload: *payload, CredentialSource: snap.CredentialSource}, logger)
+	case "twilio", "whatsapp":
+		return nil, channelconnection.ErrProviderRetired
 	case "exotel":
 		if !s.ExotelEnabled {
 			return nil, fmt.Errorf("domestic SMS disabled")
@@ -242,13 +308,17 @@ func (s *ChannelDispatchService) DispatchPrepared(ctx context.Context, d *channe
 	if err != nil {
 		return nil, &providers.DeliveryError{Provider: snap.Provider, Stage: "configuration", ErrorType: providers.ErrorTypeConfiguration, CredentialSource: snap.CredentialSource, Err: err}
 	}
+	return s.sendBoundProvider(ctx, p, snap, d.Notification, d.User)
+}
+
+func (s *ChannelDispatchService) sendBoundProvider(ctx context.Context, p providers.Provider, snap *channelconnection.Snapshot, n *notification.Notification, u *user.User) (*providers.Result, error) {
 	defer p.Close()
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return nil, &providers.DeliveryError{Provider: snap.Provider, Stage: "send", ErrorType: providers.ErrorTypeNetwork, Err: err}
 	}
-	result, err := p.Send(ctx, d.Notification, d.User)
+	result, err := p.Send(ctx, n, u)
 	if err == nil && result != nil && !result.Success {
 		err = result.Error
 	}
