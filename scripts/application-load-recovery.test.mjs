@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {loadUI, React} from './ui-render-helper.mjs';
 
-function fixture(get) {
+function fixture(get, tab = 'overview') {
+  const providerReads = [];
   const state=[],effects=[],memory=[];
   let slot=0;
   const hooks={...React,useState(initial) {
@@ -12,8 +13,11 @@ function fixture(get) {
   },useRef:value=>({current:value}),useEffect(fn){effects.push(fn);},useMemo:f=>f(),useCallback:f=>f};
   const Page=loadUI('pages/AppDetail.tsx',{
     react:hooks,
-    'react-router-dom':{useParams:()=>({id:'bindery'}),useNavigate:()=>()=>{},useSearchParams:()=>[new URLSearchParams(),()=>{}]},
-    '../hooks/use-app-providers':{useAppProviders:()=>({webhooks:[]})},
+    'react-router-dom':{useParams:()=>({id:'bindery'}),useNavigate:()=>()=>{},useSearchParams:()=>[new URLSearchParams({tab}),()=>{}]},
+    '../hooks/use-app-providers':{useAppProviders:(id, view = 'providers') => {
+      if (id && view !== null) providerReads.push([id, view]);
+      return { webhooks: {}, refetch() { providerReads.push(['manual']); } };
+    }},
     '../contexts/AppNavContext':{useAppNav:()=>({setAppId(){},setAppName(){},setUnreadCount(){}})},
     '../contexts/AuthContext':{useAuth:()=>({user:{user_id:'local'}})},
     '../services/api':{applicationsAPI:{get}},
@@ -41,7 +45,7 @@ function fixture(get) {
     await new Promise(resolve=>setImmediate(resolve));
     return ()=>cleanup.forEach(fn=>fn?.());
   };
-  return {render,request,memory};
+  return {render,request,memory,providerReads};
 }
 
 test('temporary failure offers a deliberate retry without fabricating a missing app',async()=>{
@@ -94,4 +98,25 @@ test('a mismatched application cannot populate the dashboard or last app storage
   await f.request();
   assert.deepEqual(f.memory,[]);
   assert.equal(f.render().tree.props.children,'Application not found');
+});
+
+test('unrelated routes and the provider management shell never initiate a provider lookup', async () => {
+  for (const tab of ['overview', 'users', 'files', 'settings', 'providers', 'workflows']) {
+    const page = fixture(async () => ({ app_id: 'bindery', settings: {} }), tab);
+    await page.request();
+    page.render();
+    assert.deepEqual(page.providerReads, [], tab);
+  }
+});
+
+test('direct messaging routes wait for the matching application then use one scoped lookup', async () => {
+  for (const tab of ['templates', 'notifications']) {
+    for (const id of ['other', 'bindery']) {
+      const page = fixture(async () => ({ app_id: id, settings: {} }), tab);
+      await page.request();
+      assert.deepEqual(page.providerReads, []);
+      page.render();
+      assert.deepEqual(page.providerReads, id === 'bindery' ? [['bindery', tab]] : []);
+    }
+  }
 });

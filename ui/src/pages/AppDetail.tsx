@@ -85,7 +85,10 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
     const overviewSaveInFlight = useRef(false);
     const [webhookUrl, setWebhookUrl] = useState('');
     const [settings, setSettings] = useState<ApplicationSettings>({});
-    const { webhooks, loading: providersLoading, error: providersError, refetch: refreshProviders } = useAppProviders(id);
+    const providerView = activeTab === 'notifications' || activeTab === 'templates' ? activeTab : null;
+    const { webhooks, loading: providersLoading, error: providersError } = useAppProviders(
+        app?.app_id === id ? id : undefined, providerView,
+    );
     const overviewDirty = !!app && (appName !== app.app_name || description !== (app.description || ''));
     const overviewDirtyRef = useRef(overviewDirty);
     overviewDirtyRef.current = overviewDirty;
@@ -206,8 +209,6 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
             setNavAppName(appData.app_name);
             setWebhookUrl(appData.webhook_url || '');
             setSettings(appData.settings || {});
-            // Fetch webhook endpoints from providers
-            void refreshProviders();
 
             // Persist for standalone pages
             localStorage.setItem('last_api_key', appData.api_key);
@@ -289,12 +290,6 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
             setConfirmLoading(false);
         }
     };
-
-    useEffect(() => {
-        if (activeTab === 'notifications') {
-            void refreshProviders();
-        }
-    }, [activeTab, id]);
 
     if (loading || (app && app.app_id !== id)) return <div className="flex justify-center items-center min-h-screen"><Spinner /></div>;
     if (!app && entryFailed) return (

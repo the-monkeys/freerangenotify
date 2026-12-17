@@ -18,7 +18,13 @@ import { useApiQuery } from './use-api-query';
  * the matching `mutateApiQueryCache` call from anywhere in the app will
  * propagate to all subscribers.
  */
-export function useAppProviders(appId: string | undefined) {
+export function useAppProviders(
+    appId: string | undefined,
+    view: 'providers' | 'templates' | 'notifications' | null = 'providers',
+) {
+    // An idle shell can receive cache updates after edits without making a request.
+    // Changing consumers revalidates the same scoped cache once per tab entry.
+    const enabled = !!appId && view !== null;
     const fetcher = useCallback(
         async () => ({ appId, providers: appId ? await providersAPI.list(appId) : [] }),
         [appId],
@@ -26,9 +32,9 @@ export function useAppProviders(appId: string | undefined) {
 
     const query = useApiQuery<{ appId: string | undefined; providers: CustomProvider[] }>(
         fetcher,
-        [appId],
+        [appId, view],
         {
-            enabled: !!appId,
+            enabled,
             cacheKey: appId ? `app-providers-${appId}` : undefined,
         },
     );
@@ -52,7 +58,7 @@ export function useAppProviders(appId: string | undefined) {
     return {
         providers,
         webhooks,
-        loading: query.loading || (!!appId && query.data?.appId !== appId && !query.error),
+        loading: enabled && (query.loading || (query.data?.appId !== appId && !query.error)),
         error: query.error,
         refetch: query.refetch,
     };
