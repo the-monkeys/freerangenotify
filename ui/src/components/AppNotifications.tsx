@@ -1967,11 +1967,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                         </div>
                                     </button>
                                     {quickScheduleEnabled && (
-                                        <div className="px-4 pb-4 pt-1 space-y-2">
+                                        <div className="px-2 sm:px-4 pb-4 pt-1 space-y-2">
                                             <Label htmlFor="quickScheduledAt">Send at</Label>
                                             <Input
                                                 id="quickScheduledAt"
                                                 type="datetime-local"
+                                                className="min-h-11 min-w-0 w-full max-sm:px-1 max-sm:text-xs"
                                                 required
                                                 min={nowInTimezone(scheduleTimezone)}
                                                 value={quickScheduledAt}
@@ -2438,12 +2439,13 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                         </div>
                                     </button>
                                     {advScheduleEnabled && (
-                                        <div className="px-4 pb-4 pt-1 space-y-4">
+                                        <div className="px-2 sm:px-4 pb-4 pt-1 space-y-4">
                                             <div className="space-y-2">
                                                 <Label htmlFor="scheduledAt">Send at</Label>
                                                 <Input
                                                     id="scheduledAt"
                                                     type="datetime-local"
+                                                    className="min-h-11 min-w-0 w-full max-sm:px-1 max-sm:text-xs"
                                                     required
                                                     min={nowInTimezone(scheduleTimezone)}
                                                     value={formData.scheduled_at ? (() => {
@@ -2524,6 +2526,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                                 <Input
                                                                     id="recurrenceEnd"
                                                                     type="datetime-local"
+                                                                    className="min-h-11 min-w-0 w-full max-sm:px-1 max-sm:text-xs"
                                                                     min={nowInTimezone(scheduleTimezone)}
                                                                     value={formData.recurrence?.end_date ? (() => {
                                                                         try {
@@ -2963,11 +2966,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 </div>
                                             </button>
                                             {broadcastScheduleEnabled && (
-                                                <div className="px-4 pb-4 pt-1 space-y-2">
+                                                <div className="px-2 sm:px-4 pb-4 pt-1 space-y-2">
                                                     <Label htmlFor="broadcastScheduled">Send at</Label>
                                                     <Input
                                                         id="broadcastScheduled"
                                                         type="datetime-local"
+                                                        className="min-h-11 min-w-0 w-full max-sm:px-1 max-sm:text-xs"
                                                         required
                                                         min={nowInTimezone(scheduleTimezone)}
                                                         value={formData.scheduled_at ? (() => {

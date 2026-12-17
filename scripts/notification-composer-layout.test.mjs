@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {loadUI, React} from './ui-render-helper.mjs';
 
-function composer() {
+function composer(enableSchedules = false) {
   const query = {useApiQuery: (_fn,_deps,options) => ({
     data: options?.cacheKey?.startsWith('workflows-list-')
       ? {workflows:[{app_id:'cedar',id:'local',name:'Parcel updates',trigger_id:'parcel_updates'}]}
@@ -38,6 +38,12 @@ function composer() {
     return nodes;
   }
   render().find(n=>n.props.children==='Create Notification').props.onClick();
+  if (enableSchedules) {
+    const toggles = render().filter(n=>n.type==='button' && React.Children.toArray(n.props.children)
+      .some(child=>React.Children.toArray(child.props?.children).some(text=>typeof text==='string' && text.includes('Schedule for later'))));
+    assert.equal(toggles.length, 3);
+    toggles.forEach(n=>n.props.onClick());
+  }
   return render();
 }
 
@@ -66,4 +72,10 @@ test('history filters align with the available column and wrap long selected val
       assert.match(control.props.className, /whitespace-normal/);
     }
   }
+});
+
+test('scheduled time fields in all three send modes provide touch sized inputs',()=>{
+  const controls=composer(true).filter(n=>n.props.type==='datetime-local');
+  assert.equal(controls.length,3);
+  for (const field of controls) assert.match(field.props.className||'', /min-h-11/);
 });

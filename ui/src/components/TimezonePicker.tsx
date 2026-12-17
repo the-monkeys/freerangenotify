@@ -29,7 +29,9 @@ function getTimezones(): string[] {
     return FALLBACK_TIMEZONES;
 }
 
-const TIMEZONES = getTimezones();
+// Some browsers omit UTC and list only one of the two supported India IDs.
+// Keep saved values selectable without rewriting an existing schedule.
+const TIMEZONES = Array.from(new Set(['UTC', ...getTimezones(), 'Asia/Kolkata', 'Asia/Calcutta']));
 
 function formatTimezoneLabel(tz: string): string {
     try {
@@ -43,7 +45,7 @@ function formatTimezoneLabel(tz: string): string {
         });
         const parts = formatter.formatToParts(now);
         const tzName = parts.find(p => p.type === 'timeZoneName')?.value || tz;
-        return `${tz} (${tzName})`;
+        return tzName === tz ? tz : `${tz} (${tzName})`;
     } catch {
         return tz;
     }
