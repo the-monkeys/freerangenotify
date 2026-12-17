@@ -1,7 +1,7 @@
 import { useWorkflowAccess } from './useWorkflowAccess';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { readDashboardScope, withDashboardScope } from '../../lib/dashboardScope';
+import { readDashboardScope, withDashboardScope, localWorkflows } from '../../lib/dashboardScope';
 import { workflowsAPI, applicationsAPI } from '../../services/api';
 import type { WorkflowExecution, ExecutionStatus, Application, Workflow } from '../../types';
 import { useApiQuery } from '../../hooks/use-api-query';
@@ -85,7 +85,7 @@ const WorkflowExecutions: React.FC = () => {
         [apiKey],
         { enabled: !!apiKey }
     );
-    const workflows: Workflow[] = workflowsData?.workflows ?? [];
+    const workflows: Workflow[] = localWorkflows(workflowsData?.workflows, apiKey, selectedAppId);
 
     const handleAppSelect = async (appId: string | null) => {
         if (!appId) return;

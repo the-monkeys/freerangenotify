@@ -1,3 +1,4 @@
+import { localWorkflows } from '../../lib/dashboardScope';
 import { useWorkflowAccess } from '../workflows/useWorkflowAccess';
 import React, { useState, useCallback, useId } from 'react';
 import { topicsAPI, applicationsAPI, workflowsAPI } from '../../services/api';
@@ -72,7 +73,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
         [apiKey],
         { enabled: !!apiKey }
     );
-    const workflows: Workflow[] = workflowsData?.workflows ?? [];
+    const workflows: Workflow[] = localWorkflows(workflowsData?.workflows, apiKey, selectedAppId);
 
     // Topic editor state
     const [showEditor, setShowEditor] = useState(false);

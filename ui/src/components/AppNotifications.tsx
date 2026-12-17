@@ -1,3 +1,4 @@
+import { localWorkflows } from '../lib/dashboardScope';
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { expireApiQueryCache, getApiQueryCacheRevision, mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
 import { mergeFetchedHistory, startHistoryRevalidation, upsertCreatedHistory } from '../lib/history-revalidation';
@@ -157,7 +158,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
         [apiKey],
         { cacheKey: `workflows-list-${apiKey}`, staleTime: 60000 }
     );
-    const workflows = useMemo(() => workflowsData?.workflows || [], [workflowsData]);
+    const workflows = useMemo(() => localWorkflows(workflowsData?.workflows, apiKey, appId), [workflowsData, apiKey, appId]);
 
     // 5. Topics
     const { data: topicsData } = useApiQuery(

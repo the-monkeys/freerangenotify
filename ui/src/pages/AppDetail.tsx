@@ -1,3 +1,4 @@
+import { localWorkflows } from '../lib/dashboardScope';
 import { channelSettingsPatch } from "../lib/channelSettingsPatch";
 import React, { lazy, Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { Navigate, useParams, useNavigate, useSearchParams } from 'react-router-dom';
@@ -127,7 +128,9 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
             cacheKey: `app-workflows-settings-${app?.app_id}`
         }
     );
-    const workflows: WorkflowType[] = workflowsData?.workflows ?? [];
+    const workflows: WorkflowType[] = localWorkflows(workflowsData?.workflows, app?.api_key, app?.app_id);
+    const savedHook = settings.on_user_created_trigger_id;
+    const canEditInbound = workflows.length > 0 || !!app?.settings?.inbound_webhook_config;
 
 
     useEffect(() => {
@@ -397,7 +400,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                     e.preventDefault();
                                     try {
                                         // Validate event mapping JSON before save (if Inbound Webhooks section exists)
-                                        if (workflows.length > 0 && eventMappingText.trim()) {
+                                        if (canEditInbound && eventMappingText.trim()) {
                                             try {
                                                 const parsed = JSON.parse(eventMappingText);
                                                 if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
@@ -495,7 +498,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                         </AccordionContent>
                                     </AccordionItem>
 
-                                    {workflows.length > 0 && (
+                                    {(workflows.length > 0 || savedHook) && (
                                         <AccordionItem value="workflow-hooks" className="border bg-card rounded-lg px-4">
                                             <AccordionTrigger className="text-base font-semibold hover:no-underline">Workflow Hooks</AccordionTrigger>
                                             <AccordionContent className="pt-4 pb-4">
@@ -510,6 +513,9 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                         </SelectTrigger>
                                                         <SelectContent>
                                                             <SelectItem value="none">None</SelectItem>
+                                                            {savedHook && savedHook !== 'none' && !workflows.some(w => w.trigger_id === savedHook) && (
+                                                                <SelectItem value={savedHook} disabled>Unavailable ({savedHook})</SelectItem>
+                                                            )}
                                                             {workflows.map((w) => (
                                                                 <SelectItem key={w.id} value={w.trigger_id}>{w.name} ({w.trigger_id})</SelectItem>
                                                             ))}
@@ -521,7 +527,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                         </AccordionItem>
                                     )}
 
-                                    {workflows.length > 0 && (
+                                    {canEditInbound && (
                                         <AccordionItem value="inbound-webhooks" className="border bg-card rounded-lg px-4">
                                             <AccordionTrigger className="text-base font-semibold hover:no-underline">Inbound Webhooks</AccordionTrigger>
                                             <AccordionContent className="pt-4 pb-4">

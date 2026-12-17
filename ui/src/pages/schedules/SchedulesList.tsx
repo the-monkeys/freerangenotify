@@ -38,7 +38,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Badge } from '../../components/ui/badge';
 import { Timer, Plus, MoreHorizontal, Pencil, Trash2, Loader2, ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { withDashboardScope } from '../../lib/dashboardScope';
+import { withDashboardScope, localWorkflows } from '../../lib/dashboardScope';
 import { timeAgo } from '../../lib/utils';
 import { toast } from 'sonner';
 import { TimezonePicker } from '../../components/TimezonePicker';
@@ -82,7 +82,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
         [apiKey],
         { enabled: !!apiKey }
     );
-    const workflows: Workflow[] = workflowsData?.workflows ?? [];
+    const workflows: Workflow[] = localWorkflows(workflowsData?.workflows, apiKey, selectedAppId);
 
     const { data: topicsData } = useApiQuery(
         () => topicsAPI.list(apiKey!, 100, 0, { ownedOnly: true }),

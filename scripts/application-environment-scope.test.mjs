@@ -3,7 +3,7 @@ import test from 'node:test';
 import {loadUI,React} from './ui-render-helper.mjs';
 
 // Exercise the actual page's panel binding; replace only router/auth/query boundaries.
-function panelKeys(tab,environment, inspect = () => {}){
+function panelKeys(tab,environment, inspect = () => {}, workflows = []){
  let stateIndex=0;
  const app={app_id:'owned-app',app_name:'Local scope review',api_key:'dashboard:owned-app',settings:{validation_url:'https://example.invalid/check'},role:'owner'};
  const hooks={...React,useState:initial=>{const index=stateIndex++;return [index===0?app:index===1?false:index===6?app.settings:typeof initial==='function'?initial():initial,()=>{}];},useRef:value=>({current:value}),useEffect(){},useCallback:fn=>fn,useMemo:fn=>fn()};
@@ -11,7 +11,7 @@ function panelKeys(tab,environment, inspect = () => {}){
   react:hooks,'react-router-dom':{useParams:()=>({id:'owned-app'}),useNavigate:()=>()=>{},useSearchParams:()=>[new URLSearchParams({tab,...environment?{environment}:{}}),()=>{}]},
   '../services/api':{},'../contexts/AuthContext':{useAuth:()=>({user:{user_id:'owner'}})},
   '../contexts/AppNavContext':{useAppNav:()=>({setAppId(){},setAppName(){},setUnreadCount(){}})},
-  '../hooks/use-api-query':{useApiQuery:()=>({data:null})},
+  '../hooks/use-api-query':{useApiQuery:()=>({data:{workflows}})},
  }).default;
  const page=Page();const tree=page.type(page.props);const keys=[];
  const visit=node=>{if(!node||typeof node!=='object')return;if(Array.isArray(node)){node.forEach(visit);return;}if(node.props)inspect(node);if(node.props?.apiKey)keys.push(node.props.apiKey);visit(node.props?.children);};visit(tree);return keys;
@@ -59,4 +59,25 @@ test('settings save, fields and toggle labels provide large targets on small scr
   assert.ok(nodes.some(node => node.props.htmlFor === id), id);
   assert.ok(nodes.some(node => node.props.id === id), id);
  }
+});
+
+
+test('user creation can only select a workflow from this application', () => {
+ const nodes = [];
+ panelKeys('settings','',node => nodes.push(node),[
+  {app_id:'source', id:'linked', name:'Linked reading', trigger_id:'other'},
+  {app_id:'owned-app', id:'local', name:'Local reading', trigger_id:'mine'},
+ ]);
+ assert.ok(nodes.some(n => n.props.value === 'mine'));
+ assert.ok(!nodes.some(n => n.props.value === 'other'));
+});
+
+test('workflow choices prefer the current app reference without mutating the read-only catalog', () => {
+ const {localWorkflows} = loadUI('lib/dashboardScope.ts');
+ const rows = [{app_id:'cedar',id:'one'},{app_id:'willow',id:'two'},{id:'legacy'}];
+ for (const key of ['dashboard:cedar','dashboard:cedar:development']) {
+  assert.deepEqual(localWorkflows(rows,key,'willow'), [rows[0],rows[2]]);
+ }
+ assert.deepEqual(localWorkflows(rows,null,'willow'), [rows[1],rows[2]]);
+ assert.equal(rows.length,3);
 });
