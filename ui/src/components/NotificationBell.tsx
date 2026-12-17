@@ -102,7 +102,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ isAuthentica
         <DropdownMenu open={open} onOpenChange={setOpen}>
             <DropdownMenuTrigger asChild>
                 <button
-                    className="relative p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                    className="relative inline-flex items-center justify-center size-11 lg:size-8 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                     aria-label="Notifications"
                 >
                     <Bell className="h-5 w-5" />
@@ -113,7 +113,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ isAuthentica
                     )}
                 </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-80 max-h-[min(24rem,80vh)] overflow-y-auto">
+            <DropdownMenuContent align="end" collisionPadding={8} className="w-80 max-w-[calc(100vw-2rem)] max-h-[min(24rem,80vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto">
                 <div className="px-2 py-2 border-b border-border">
                     <h3 className="text-sm font-medium">Notifications</h3>
                 </div>
