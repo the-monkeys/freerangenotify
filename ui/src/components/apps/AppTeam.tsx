@@ -1,3 +1,4 @@
+import { automationMenuClass } from '../../lib/automation-select';
 import React, { useState, useCallback, useId } from 'react';
 import { teamAPI } from '../../services/api';
 import type { AppMembership, TeamRole } from '../../types';
@@ -120,7 +121,7 @@ const TeamManagement = ({ appId }: { appId: string }) => {
                 ) : error ? (
                     <div className="text-center py-8">
                         <p className="text-sm text-destructive">{error}</p>
-                        <Button variant="outline" size="sm" className="mt-2" onClick={refetch}>Retry</Button>
+                        <Button variant="outline" size="sm" className="mt-2 min-h-11" onClick={refetch}>Retry</Button>
                     </div>
                 ) : !members || members.length === 0 ? (
                     <EmptyState
@@ -155,7 +156,7 @@ const TeamManagement = ({ appId }: { appId: string }) => {
                                                 <SelectTrigger className="min-h-11 w-[120px]" aria-label={`Change role for ${m.user_email}`}>
                                                     <SelectValue />
                                                 </SelectTrigger>
-                                                <SelectContent>
+                                                <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                                     {ROLE_OPTIONS.filter(r => r !== 'owner').map(r => (
                                                         <SelectItem key={r} value={r}>{r}</SelectItem>
                                                     ))}
@@ -222,7 +223,7 @@ const TeamManagement = ({ appId }: { appId: string }) => {
                             <SelectTrigger className="w-full min-h-11" id={`${inviteFormId}-role`}>
                                 <SelectValue />
                             </SelectTrigger>
-                            <SelectContent>
+                            <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                 {ROLE_OPTIONS.filter(r => r !== 'owner').map(r => (
                                     <SelectItem key={r} value={r}>{r}</SelectItem>
                                 ))}

@@ -25,3 +25,17 @@ for (const canManage of [undefined, false, true]) {
    }
  });
 }
+
+test('team invite and saved role menus both give options a touch-sized row',()=>{
+ let menus=0;
+ const Page=loadUI('components/apps/AppTeam.tsx',{
+  '../../services/api':{},
+  '../../hooks/use-api-query':{useApiQuery:()=>({data:[{membership_id:'one',user_email:'elena@example.com',role:'viewer'}]})},
+  '../ui/select':{
+    Select:({children})=>children,SelectTrigger:()=>null,SelectValue:()=>null,SelectItem:()=>null,
+    SelectContent:({className})=>{assert.match(className||'',/min-h-11/);menus++;return null},
+  },
+ }).default;
+ renderToStaticMarkup(React.createElement(Page,{appId:'app',canManage:true}));
+ assert.equal(menus,2);
+});

@@ -81,3 +81,16 @@ test('workflow choices prefer the current app reference without mutating the rea
  assert.deepEqual(localWorkflows(rows,null,'willow'), [rows[1],rows[2]]);
  assert.equal(rows.length,3);
 });
+
+test('settings scope long provider names and dropdown options to the field width',()=>{
+ const nodes=[];
+ panelKeys('settings','',n=>nodes.push(n),[{trigger_id:'new_order',name:'New order',app_id:'owned-app'}]);
+ for(const id of ['validationMethod','tokenPlacement','emailProvider']){
+  const trigger=nodes.find(n=>n.props.id===id);
+  assert.match(trigger.props.className||'',/w-full/,id);
+  assert.match(trigger.props.className,/whitespace-normal/,id);
+ }
+ const menus=nodes.filter(n=>n.props.position==='popper');
+ assert.ok(menus.length>=3);
+ for (const menu of menus) assert.match(menu.props.className,/min-h-11/);
+});

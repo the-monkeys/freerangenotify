@@ -7,8 +7,11 @@ test('adding another environment initially selects an available name instead of 
  const hooks={...React,useState:initial=>[initial,()=>{}],useEffect(){},useRef:value=>({current:value}),useMemo:fn=>fn(),useCallback:fn=>fn};
  const Component=loadUI('components/apps/AppEnvironments.tsx',{react:hooks,'../../services/api':{},'../../hooks/use-api-query':{useApiQuery:()=>({data:environments,loading:false})}}).default;
  const tree=Component({isOwner:true,appId:'owned-app',currentApiKey:'dashboard:owned-app:dev-id',currentEnvironmentId:'dev-id',onApiKeyChange(){}});
- const selectors=[];const visit=node=>{if(!node||typeof node!=='object')return;if(Array.isArray(node)){node.forEach(visit);return;}if(node.props?.onValueChange)selectors.push(node.props);visit(node.props?.children);};visit(tree);
+ const nodes=[]; const selectors=[];const visit=node=>{if(!node||typeof node!=='object')return;if(Array.isArray(node)){node.forEach(visit);return;}if(node.props)nodes.push(node.props);if(node.props?.onValueChange)selectors.push(node.props);visit(node.props?.children);};visit(tree);
  assert.equal(selectors[0].value,'staging');
+ const create=nodes.find(n=>Array.isArray(n.children)&&n.children.includes('Create Environment'));
+ assert.match(create?.className||'',/min-h-11/);
+ assert.equal(nodes.filter(n=>n.position==='popper'&&n.className?.includes('min-h-11')).length,3);
 });
 
 test('create uses the available name displayed in the selector',async()=>{

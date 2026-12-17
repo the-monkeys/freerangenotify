@@ -1,3 +1,4 @@
+import { automationTriggerClass, automationMenuClass } from '../lib/automation-select';
 import { loadWorkflowCatalog } from '../lib/workflowCatalog';
 import { localWorkflows } from '../lib/dashboardScope';
 import { channelSettingsPatch } from "../lib/channelSettingsPatch";
@@ -509,10 +510,10 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                         value={settings.on_user_created_trigger_id || 'none'}
                                                         onValueChange={(val) => setSettings({ ...settings, on_user_created_trigger_id: val === 'none' ? '' : val })}
                                                     >
-                                                        <SelectTrigger id="onUserCreated">
+                                                        <SelectTrigger id="onUserCreated" className={automationTriggerClass}>
                                                             <SelectValue placeholder="None" />
                                                         </SelectTrigger>
-                                                        <SelectContent>
+                                                        <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                                             <SelectItem value="none">None</SelectItem>
                                                             {savedHook && savedHook !== 'none' && !workflows.some(w => w.trigger_id === savedHook) && (
                                                                 <SelectItem value={savedHook} disabled>Unavailable ({savedHook})</SelectItem>
@@ -626,10 +627,10 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                                         }
                                                                     })}
                                                                 >
-                                                                    <SelectTrigger id="validationMethod" className="text-sm">
+                                                                    <SelectTrigger id="validationMethod" className={automationTriggerClass}>
                                                                         <SelectValue />
                                                                     </SelectTrigger>
-                                                                    <SelectContent>
+                                                                    <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                                                         <SelectItem value="POST">POST</SelectItem>
                                                                         <SelectItem value="GET">GET</SelectItem>
                                                                     </SelectContent>
@@ -649,10 +650,10 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                                         }
                                                                     })}
                                                                 >
-                                                                    <SelectTrigger id="tokenPlacement" className="text-sm">
+                                                                    <SelectTrigger id="tokenPlacement" className={automationTriggerClass}>
                                                                         <SelectValue />
                                                                     </SelectTrigger>
-                                                                    <SelectContent>
+                                                                    <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                                                         <SelectItem value="body_json">Body (JSON)</SelectItem>
                                                                         <SelectItem value="body_form">Body (Form URL Encoded)</SelectItem>
                                                                         <SelectItem value="header">Header</SelectItem>
@@ -739,10 +740,10 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                             setSettings({ ...settings, email_config: updated });
                                                         }}
                                                     >
-                                                        <SelectTrigger id="emailProvider">
+                                                        <SelectTrigger id="emailProvider" className={automationTriggerClass}>
                                                             <SelectValue />
                                                         </SelectTrigger>
-                                                        <SelectContent>
+                                                        <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                                             <SelectItem value="system">System Default (Global SMTP/SendGrid)</SelectItem>
                                                             <SelectItem value="smtp">Custom SMTP (Direct Gmail, Outlook, etc.)</SelectItem>
                                                             <SelectItem value="sendgrid">Custom SendGrid API</SelectItem>

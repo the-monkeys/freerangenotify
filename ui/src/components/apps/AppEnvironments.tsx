@@ -1,3 +1,4 @@
+import { automationMenuClass } from '../../lib/automation-select';
 import React, { useState, useCallback, useEffect } from 'react';
 import { environmentsAPI } from '../../services/api';
 import type { Environment, EnvironmentName } from '../../types';
@@ -271,14 +272,14 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, isOwner, curre
                                 <SelectTrigger id="new-environment-name" className="w-full min-h-11">
                                     <SelectValue placeholder="Select an environment" />
                                 </SelectTrigger>
-                                <SelectContent>
+                                <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                     {availableNames.map(n => (
                                         <SelectItem key={n} value={n}>{n}</SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
                         </div>
-                        <Button onClick={handleCreate} className="w-full" disabled={creating || !selectedNewEnvName}>
+                        <Button onClick={handleCreate} className="w-full min-h-11" disabled={creating || !selectedNewEnvName}>
                             {creating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                             Create Environment
                         </Button>
@@ -304,7 +305,7 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, isOwner, curre
                                 <SelectTrigger id="promotion-source" className="w-full min-h-11">
                                     <SelectValue placeholder="Select source…" />
                                 </SelectTrigger>
-                                <SelectContent>
+                                <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                     {(environments || []).map(e => (
                                         <SelectItem className="min-h-11" key={e.id} value={e.id}>{e.name}</SelectItem>
                                     ))}
@@ -317,7 +318,7 @@ const AppEnvironments: React.FC<AppEnvironmentsProps> = ({ appId, isOwner, curre
                                 <SelectTrigger id="promotion-target" className="w-full min-h-11">
                                     <SelectValue placeholder="Select target…" />
                                 </SelectTrigger>
-                                <SelectContent>
+                                <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                     {(environments || []).filter(e => e.id !== promoteSource).map(e => (
                                         <SelectItem className="min-h-11" key={e.id} value={e.id}>{e.name}</SelectItem>
                                     ))}
