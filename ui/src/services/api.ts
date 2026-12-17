@@ -117,72 +117,71 @@ api.interceptors.request.use(
   }
 );
 
-// Handle token refresh on 401 (with deduplication to prevent concurrent refresh calls)
-let isRefreshing = false;
-let refreshSubscribers: ((token: string) => void)[] = [];
+// All requests for one session share the same success or failure. An old response
+// must never replay an application request using a different login.
+type PendingRefresh = { access: string; refresh: string; result: Promise<string> };
+let pendingRefresh: PendingRefresh | undefined;
 
-function onTokenRefreshed(token: string) {
-  refreshSubscribers.forEach((cb) => cb(token));
-  refreshSubscribers = [];
-}
+function renewSession(access: string, refresh: string) {
+  if (pendingRefresh?.access === access && pendingRefresh.refresh === refresh) {
+    return pendingRefresh.result;
+  }
+  const current = () => localStorage.getItem('access_token') === access
+    && localStorage.getItem('refresh_token') === refresh;
+  const rotate = async () => {
+    if (!current()) throw new Error('Session changed during refresh');
+    try {
+      const { data } = await api.post('/auth/refresh', { refresh_token: refresh });
+      if (!current()) throw new Error('Session changed during refresh');
+      if (!data?.access_token || !data.refresh_token) throw new Error('Incomplete refresh response');
+      localStorage.setItem('access_token', data.access_token);
+      localStorage.setItem('refresh_token', data.refresh_token);
+      return data.access_token as string;
+    } catch (error) {
+      const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+      if (current() && (status === 401 || status === 403)) {
+        localStorage.removeItem('access_token');
+        localStorage.removeItem('refresh_token');
+        window.dispatchEvent(new Event('auth:logout'));
+      }
+      throw error;
+    }
+  };
 
-function addRefreshSubscriber(cb: (token: string) => void) {
-  refreshSubscribers.push(cb);
+  // Coordinate rotating credentials across tabs where Web Locks are available.
+  const locks = typeof navigator !== 'undefined' && navigator.locks;
+  const withLock = async () => {
+    if (locks && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return locks.request('frn-session-refresh', { signal: AbortSignal.timeout(35000) }, rotate);
+    }
+    return rotate();
+  };
+  const result = withLock().finally(() => {
+    if (pendingRefresh?.result === result) pendingRefresh = undefined;
+  });
+  pendingRefresh = { access, refresh, result };
+  return result;
 }
 
 api.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    const originalRequest = error.config;
-
-    // Don't attempt refresh for auth endpoints (prevents infinite loop)
-    const isAuthEndpoint = originalRequest.url?.includes('/auth/refresh') ||
-      originalRequest.url?.includes('/auth/login');
-
-    if (error.response?.status === 401 && !originalRequest._retry && !isAuthEndpoint) {
-      originalRequest._retry = true;
-
-      if (isRefreshing) {
-        // Another refresh is already in-flight — wait for it
-        return new Promise((resolve) => {
-          addRefreshSubscriber((newToken: string) => {
-            originalRequest.headers.Authorization = `Bearer ${newToken}`;
-            resolve(api(originalRequest));
-          });
-        });
-      }
-
-      isRefreshing = true;
-
-      try {
-        const refreshToken = localStorage.getItem('refresh_token');
-        if (refreshToken) {
-          const { data } = await api.post('/auth/refresh', {
-            refresh_token: refreshToken,
-          });
-
-          localStorage.setItem('access_token', data.access_token);
-          localStorage.setItem('refresh_token', data.refresh_token);
-
-          originalRequest.headers.Authorization = `Bearer ${data.access_token}`;
-          onTokenRefreshed(data.access_token);
-          return api(originalRequest);
-        }
-      } catch (refreshError) {
-        // Clear tokens and dispatch event for AuthProvider to handle
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        refreshSubscribers = [];
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new Event('auth:logout'));
-        }
-        return Promise.reject(refreshError);
-      } finally {
-        isRefreshing = false;
-      }
+  response => response,
+  async error => {
+    const request = error.config;
+    if (error.response?.status !== 401 || !request || request._retry
+      || request.url?.includes('/auth/refresh') || request.url?.includes('/auth/login')) {
+      throw error;
     }
 
-    return Promise.reject(error);
+    const access = localStorage.getItem('access_token');
+    const refresh = localStorage.getItem('refresh_token');
+    const sent = request.headers?.Authorization || request.headers?.authorization;
+    if (!access || !refresh || sent !== `Bearer ${access}`) throw error;
+
+    request._retry = true;
+    const token = await renewSession(access, refresh);
+    if (localStorage.getItem('access_token') !== token) throw error;
+    request.headers.Authorization = `Bearer ${token}`;
+    return api(request);
   }
 );
 

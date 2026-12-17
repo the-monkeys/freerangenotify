@@ -40,13 +40,24 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, []);
 
   const fetchCurrentUser = useCallback(async () => {
+    const initial = localStorage.getItem('access_token');
     try {
-      const response = await api.get('/admin/me');
-      setUser(response.data);
-    } catch (error) {
-      console.error('Failed to fetch current user:', error);
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
+      // A different tab can rotate the login while /me is in flight. Only
+      // this identity read may be retried under the newly stored session.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const response = await api.get('/admin/me');
+          const current = localStorage.getItem('access_token');
+          if (!current) return;
+          if (response.config?.headers?.Authorization === `Bearer ${current}`) {
+            setUser(response.data);
+            return;
+          }
+        } catch {
+          const current = localStorage.getItem('access_token');
+          if (!current || current === initial) return;
+        }
+      }
     } finally {
       setLoading(false);
     }
