@@ -403,6 +403,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
                             <div className="space-y-2">
                                 <Label htmlFor="phone">Phone Number</Label>
                                 <PhoneInput
+                                    key={editingUser === null ? 'create' : 'edit:' + editingUser}
                                     id="phone"
                                     value={formData.phone || ''}
                                     onChange={(value) => setFormData({ ...formData, phone: value })}
@@ -626,10 +627,10 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
                                                     <div className="flex items-center gap-2 max-md:justify-end">
                                                         <button
                                                             onClick={() => handleEditClick(user)}
-                                                            disabled={savingUser}
+                                                            disabled={savingUser || editingUser === user.user_id}
                                                             aria-label={`Edit subscriber ${user.full_name || user.email || user.user_id}`}
                                                             title="Edit subscriber"
-                                                            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-muted"
+                                                            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-muted disabled:opacity-50"
                                                         >
                                                             <Edit className="h-4 w-4 inline" />
                                                         </button>
