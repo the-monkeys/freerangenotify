@@ -143,9 +143,9 @@ const LandingPage: React.FC = () => {
                                         onClick={() => {
                                             const el = document.getElementById('pricing');
                                             if (el) {
-                                                el.scrollIntoView({ behavior: 'smooth' });
+                                                el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
                                             } else {
-                                                navigate('/docs');
+                                                navigate('/pricing');
                                             }
                                         }}
                                     >
@@ -199,7 +199,7 @@ const LandingPage: React.FC = () => {
                 <motion.section
                     initial={{ opacity: 0, x: -20 }}
                     whileInView={{ opacity: 1, x: 0 }}
-                    viewport={{ once: true, amount: 0.25 }}
+                    viewport={{ once: true }}
                     transition={{ duration: 0.45, ease: 'easeOut' }}
                     className="py-14 sm:py-20"
                 >
@@ -229,27 +229,20 @@ const LandingPage: React.FC = () => {
                 </motion.section>
 
                 {/* Pricing Section */}
-                <motion.div
-                    initial={{ opacity: 0, x: 20 }}
-                    whileInView={{ opacity: 1, x: 0 }}
-                    viewport={{ once: true, amount: 0.3 }}
-                    transition={{ duration: 0.5, ease: 'easeOut' }}
-                >
-                    <PricingSection
-                        id="pricing"
-                        heading="Transparent monthly plans with PAYG overage"
-                        description={"Shared credit wallet pricing and 12-month credit validity."}
-                        sectionClassName="py-14 sm:py-20 bg-linear-to-b from-background via-card/30 to-background border-y border-border/60"
-                        footerNote="GST shown at 18% for India. Outside India, local taxes may differ."
-                        onPlanSelect={() => navigate(isAuthenticated ? '/billing' : '/register')}
-                    />
-                </motion.div>
+                <PricingSection
+                    id="pricing"
+                    heading="Transparent monthly plans with PAYG overage"
+                    description={"Shared credit wallet pricing and 12-month credit validity."}
+                    sectionClassName="py-14 sm:py-20 bg-linear-to-b from-background via-card/30 to-background border-y border-border/60"
+                    footerNote="GST shown at 18% for India. Outside India, local taxes may differ."
+                    onPlanSelect={() => navigate(isAuthenticated ? '/billing' : '/register')}
+                />
 
                 {/* Showcase Section */}
                 <motion.section
                     initial={{ opacity: 0, x: -20 }}
                     whileInView={{ opacity: 1, x: 0 }}
-                    viewport={{ once: true, amount: 0.25 }}
+                    viewport={{ once: true }}
                     transition={{ duration: 0.45, ease: 'easeOut' }}
                     className="relative overflow-hidden py-14 sm:py-20 border-y border-border/60"
                 >
@@ -274,7 +267,7 @@ const LandingPage: React.FC = () => {
                                     key={product.name}
                                     initial={{ opacity: 0, x: -16 }}
                                     whileInView={{ opacity: 1, x: 0 }}
-                                    viewport={{ once: true, amount: 0.3 }}
+                                    viewport={{ once: true }}
                                     transition={{ duration: 0.35, delay: index * 0.08, ease: 'easeOut' }}
                                 >
                                     <Card className="group h-full border-border/70 bg-background/90 backdrop-blur-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-foreground/30 hover:shadow-sm">
