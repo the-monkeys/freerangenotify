@@ -53,7 +53,7 @@ The estimate covers focused local work after access resumes. It cannot guarantee
 
 ## Scope and next actions
 
-- Baseline on 17 December before the preview retest was 59 P, 2 F, 13 N and 2 B. Keep the denominator fixed and log status changes. Before the Digest form and font changes, full serial UI regression passed 587/587 (output/dec17-after-panelfocus-ui.log). Automated test counts are tracked separately.
+- Baseline on 17 December before the preview retest was 59 P, 2 F, 13 N and 2 B. Keep the denominator fixed and log status changes. Full serial UI regression at 9db42eb0 passed 593/593 in 89 files with zero skips (output/dec17-ui-9db42eb0.log). Automated test counts are tracked separately.
 - A05 logical expiry and physical cleanup after explicit deletion passed, including a real worker retry on 17 December. Automatic physical expiry is unsupported. Its original checkpoint remains unverified.
 - A14 subscriber SSE passed with two local websites, two live apps and a restricted Viewer. API restrictions also passed for two separate apps via the local proxy with scoped preflight, authenticated reads, removal and restoration. The API list is opt-in. Without app_id the generic preflight cannot select a policy, so the authenticated request checks the key’s application. See the 17 December A14 record for compatibility limits.
 - Billing evidence covers scratch mock payments only. Original mounts and 64 fingerprints were restored. Enabled role and metering tests need safe isolation. Keep the original data untouched. ENV passed the two-process contention test using shared temporary Redis with simulated repositories and a live browser retry with a temporary reservation. This does not guarantee atomic storage across repositories.
