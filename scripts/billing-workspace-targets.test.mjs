@@ -34,3 +34,10 @@ test('billing workspace sizes actions and form controls without resizing checkbo
   assert.notEqual(minHeight(doc.querySelector('#outside')), '2.75rem');
   dom.window.close();
 });
+
+test('billing section header reserves space for keyboard focus in short landscape views', () => {
+  const source = readFileSync(new URL('../ui/src/components/AppBizBilling.tsx', import.meta.url), 'utf8');
+  const header = source.match(/<CardHeader className="([^"]+)"/)?.[1] ?? '';
+  assert.ok(!header.split(' ').includes('sticky'));
+  assert.ok(header.includes('[@media(min-height:36rem)]:sticky'));
+});

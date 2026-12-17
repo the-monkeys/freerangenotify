@@ -49,7 +49,7 @@ function BillingShell({ apiKey, appId, role, ownerId }: Props) {
   }
   return <section className="billing-workspace min-w-0" aria-label="Business billing">
     <Card className="min-w-0 overflow-visible bg-card/60 shadow-sm">
-    <CardHeader className="sticky top-14 z-30 rounded-t-xl bg-card pb-4">
+    <CardHeader className="[@media(min-height:36rem)]:sticky top-14 z-30 rounded-t-xl bg-card pb-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-1 sm:flex-1"><CardTitle className="text-xl"><h2>Business billing</h2></CardTitle><p className="text-sm text-muted-foreground">Bill your own customers for your products and services.</p></div>
         <BillingSectionNavigation view={view} onNavigate={navigate} />

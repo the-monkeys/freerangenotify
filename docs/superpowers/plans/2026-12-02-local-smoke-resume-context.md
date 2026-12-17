@@ -1415,3 +1415,8 @@ All rows refer to the same retained local project and fictional Cedar Parcel Dis
 
 - At 320 px, the second paging button extended beyond the card in Subscriptions by 66 px, Payments by 18 and Messages / receipts by 16. Three regressions failed before allowing the button rows to wrap. Twelve focused checks and UI build passed. Updated those three modules on the existing UI. Repeated all nine business billing views across 18 sizes in dark and light. 324/324 initial layouts had minimum 44 px form controls and no measured button intersection, clipped control text or panel/document overflow. Separate scroll and focus checks are still required. This is layout evidence for the disabled fixture only, no payment operation.
 - Legacy fixture integrity rechecked. Initial direct read timed out. Read-only retry of output/northstar-check-9db42eb0.py matched checksum 9319d799a295 for all 90 documents, 86 active, with 85 original IDs and versions (29 email, 28 SMS and 28 webhook).
+
+### 17 December 2026 IST — landscape billing keyboard visibility
+
+- At 700x320 the sticky billing section header covered the focused Insights control at y=122–166 after Tab from Operations. Hit testing returned the overlaid section picker instead. The header now stays in flow below 36rem viewport height. Failing test first, then 13 passing checks and successful UI build.
+- Same inbuilt fixture after update. Repeated Operations arrow-key navigation and Tab at 700x320. Insights at y=138–182 with its center receiving input, followed by visible Refresh and Connectors. Focus remained reachable in all six settings (actual CSS sizes 577x324, 700x320, 844x390, 1024x500, 768x1023 and 1440x900). The header was static on the first four and sticky on the two tall settings. No data changed.
