@@ -15,3 +15,12 @@ test('untitled notifications show the exact template and a native details button
   assert.equal(notificationLabel({...row, content:{title:'  ',body:'private text'}},[]),'No title');
   assert.equal(notificationLabel({...row,content:{title:'Dispatch confirmed'}},library),'Dispatch confirmed');
 });
+
+test('long notification identifiers can wrap at punctuation without changing the actual text',()=>{
+  const {wrapIdentifier}=loadUI('components/notifications/NotificationHistoryTitle.tsx');
+  for(const value of ['weekend_letterpress_confirmation','maya.bennett+letterpress@example.com']){
+    const html=renderToStaticMarkup(React.createElement('span',null,wrapIdentifier(value)));
+    assert.match(html,/<wbr/);
+    assert.equal(html.replace(/<[^>]+>/g,''),value);
+  }
+});

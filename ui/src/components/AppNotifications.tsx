@@ -44,7 +44,7 @@ import CostEstimate from './notifications/CostEstimate';
 import FailureContext from './notifications/FailureContext';
 import { DeliveryChannelOptions } from './notifications/DeliveryChannelOptions';
 import { WebhookProviderGuidance } from './notifications/WebhookProviderGuidance';
-import { NotificationHistoryTitle, notificationLabel } from './notifications/NotificationHistoryTitle';
+import { NotificationHistoryTitle, notificationLabel, wrapIdentifier } from './notifications/NotificationHistoryTitle';
 import { NotificationSnoozeActions } from './notifications/NotificationSnoozeActions';
 
 interface AppNotificationsProps {
@@ -3277,57 +3277,62 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                             </div>}
 
                             <div className="overflow-x-auto">
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            {canWrite && <TableHead className="w-10">
-                                                <Checkbox
-                                                    aria-label="Select all notifications on this page"
-                                                    checked={notifications.length > 0 && selectedIds.size === notifications.length}
-                                                    onCheckedChange={toggleSelectAll}
-                                                />
+                                <Table className="max-lg:block">
+                                    <TableHeader className={canWrite ? "max-lg:block" : "max-lg:sr-only"}>
+                                        <TableRow className="max-lg:block">
+                                            {canWrite && <TableHead className="h-11 w-11 p-0 max-lg:block max-lg:w-full">
+                                                <label className="flex size-11 cursor-pointer items-center justify-center max-lg:w-full max-lg:justify-start max-lg:gap-3 max-lg:pl-3.5 [&_[role=checkbox]]:translate-y-0">
+                                                    <Checkbox
+                                                        aria-label="Select all notifications on this page"
+                                                        checked={notifications.length > 0 && selectedIds.size === notifications.length}
+                                                        onCheckedChange={toggleSelectAll}
+                                                    />
+                                                    <span className="lg:hidden">Select page</span>
+                                                </label>
                                             </TableHead>}
-                                            <TableHead className="hidden md:table-cell">ID</TableHead>
+                                            <TableHead className="hidden lg:table-cell">ID</TableHead>
                                             <TableHead className="hidden lg:table-cell">User</TableHead>
-                                            <TableHead>Message</TableHead>
-                                            <TableHead className="hidden sm:table-cell">Channel</TableHead>
-                                            <TableHead><span className="sm:hidden">Delivery</span><span className="hidden sm:inline">Status</span></TableHead>
-                                            <TableHead className="hidden md:table-cell">Scheduled At</TableHead>
-                                            <TableHead className="hidden md:table-cell">Sent At</TableHead>
-                                            {canWrite && <TableHead className="w-10" />}
+                                            <TableHead className="max-lg:sr-only">Message</TableHead>
+                                            <TableHead className="hidden lg:table-cell">Channel</TableHead>
+                                            <TableHead className="max-lg:sr-only"><span className="sm:hidden">Delivery</span><span className="hidden sm:inline">Status</span></TableHead>
+                                            <TableHead className="hidden lg:table-cell">Scheduled At</TableHead>
+                                            <TableHead className="hidden lg:table-cell">Sent At</TableHead>
+                                            {canWrite && <TableHead className="w-11 max-lg:sr-only" />}
                                         </TableRow>
                                     </TableHeader>
-                                    <TableBody>
+                                    <TableBody className="max-lg:block">
                                         {(notifications || []).map((n) => (
                                             <TableRow
                                                 key={n.notification_id}
-                                                className="cursor-pointer hover:bg-muted/50"
+                                                className="cursor-pointer hover:bg-muted/50 max-lg:grid max-lg:grid-cols-[auto_minmax(0,1fr)_auto] max-lg:items-center max-lg:py-2"
                                                 onClick={() => setDetailNotif(n)}
                                             >
-                                                {canWrite && <TableCell onClick={e => e.stopPropagation()}>
-                                                    <Checkbox
-                                                        aria-label={`Select notification ${notificationLabel(n, templates)} (${n.notification_id})`}
-                                                        checked={selectedIds.has(n.notification_id)}
-                                                        onCheckedChange={() => toggleSelect(n.notification_id)}
-                                                    />
+                                                {canWrite && <TableCell className="p-0" onClick={e => e.stopPropagation()}>
+                                                    <label className="flex size-11 cursor-pointer items-center justify-center [&_[role=checkbox]]:translate-y-0">
+                                                        <Checkbox
+                                                            aria-label={`Select notification ${notificationLabel(n, templates)} (${n.notification_id})`}
+                                                            checked={selectedIds.has(n.notification_id)}
+                                                            onCheckedChange={() => toggleSelect(n.notification_id)}
+                                                        />
+                                                    </label>
                                                 </TableCell>}
-                                                <TableCell className="hidden md:table-cell text-xs text-muted-foreground font-mono">{n.notification_id?.substring(0, 8)}...</TableCell>
-                                                <TableCell className="hidden lg:table-cell text-foreground">
+                                                <TableCell className="hidden lg:table-cell text-xs text-muted-foreground font-mono">{n.notification_id?.substring(0, 8)}...</TableCell>
+                                                <TableCell className="text-foreground whitespace-normal [overflow-wrap:anywhere] max-lg:col-span-full max-lg:row-start-3 max-lg:py-1 max-lg:text-balance max-lg:text-xs max-lg:text-muted-foreground">
                                                     {n.user_id ?
-                                                        (users?.find(u => u.user_id === n.user_id)?.email || n.user_id) :
+                                                        wrapIdentifier(users?.find(u => u.user_id === n.user_id)?.email || n.user_id) :
                                                         <span className="text-muted-foreground italic">Anonymous (Webhook)</span>
                                                     }
                                                 </TableCell>
-                                                <TableCell className="text-foreground">
+                                                <TableCell className="text-foreground max-lg:col-span-full max-lg:row-start-2 max-lg:py-0">
                                                     <NotificationHistoryTitle item={n} templates={templates} onOpen={setDetailNotif} />
                                                 </TableCell>
-                                                <TableCell className="hidden sm:table-cell">
+                                                <TableCell className="hidden lg:table-cell">
                                                     <Badge variant="outline" className="text-xs">
                                                         {n.channel}
                                                     </Badge>
                                                 </TableCell>
-                                                <TableCell>
-                                                    <span className="mb-1 block text-xs sm:hidden">{n.channel}</span>
+                                                <TableCell className="max-lg:col-start-2 max-lg:row-start-1 max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-1 max-lg:whitespace-normal max-lg:px-1">
+                                                    <span className="text-xs lg:hidden [overflow-wrap:anywhere]">{n.channel === 'in_app' ? 'In-App' : n.channel}</span>
                                                     <Badge
                                                         variant="outline"
                                                         className={`text-xs uppercase ${getStatusBadgeClass(n.status)}`}
@@ -3335,7 +3340,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                         {n.status}
                                                     </Badge>
                                                 </TableCell>
-                                                <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
+                                                <TableCell className={`lg:table-cell lg:text-sm text-muted-foreground whitespace-normal [overflow-wrap:anywhere] max-lg:col-span-full max-lg:text-xs max-lg:py-1 ${n.scheduled_at ? '' : 'hidden'}`}>
+                                                    <span className="lg:hidden">Scheduled </span>
                                                     {n.scheduled_at ? (
                                                         <div className="flex flex-col">
                                                             <span>{new Date(n.scheduled_at).toLocaleString()}</span>
@@ -3349,17 +3355,18 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                         <span className="text-muted-foreground">Now</span>
                                                     )}
                                                 </TableCell>
-                                                <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
+                                                <TableCell className={`lg:table-cell lg:text-sm text-muted-foreground whitespace-normal [overflow-wrap:anywhere] max-lg:col-span-full max-lg:text-xs max-lg:py-1 ${n.sent_at ? '' : 'hidden'}`}>
+                                                    <span className="lg:hidden">Sent </span>
                                                     {n.sent_at ? new Date(n.sent_at).toLocaleString() : '-'}
                                                 </TableCell>
-                                                {canWrite && <TableCell onClick={e => e.stopPropagation()} className="space-x-1">
+                                                {canWrite && <TableCell onClick={e => e.stopPropagation()} className="space-x-1 max-lg:col-start-3 max-lg:row-start-1 max-lg:flex max-lg:flex-col max-lg:space-x-0 max-lg:p-0">
                                                     {(n.status === 'pending' || n.status === 'queued') && (
                                                         <Button
                                                             variant="ghost"
                                                             size="sm"
                                                             title="Cancel"
                                                             onClick={() => handleCancel(n.notification_id)}
-                                                            className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                                                            className="size-11 p-0 text-red-600 hover:text-red-700 hover:bg-red-50"
                                                         >
                                                             <XCircle className="h-3.5 w-3.5" />
                                                         </Button>
@@ -3395,7 +3402,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                     title="Notification Detail"
                 >
                     {detailNotif && (
-                        <div className="space-y-4">
+                        <div className="space-y-4 [overflow-wrap:anywhere]">
                             <div>
                                 <Label className="text-xs text-muted-foreground">ID</Label>
                                 <p className="font-mono text-sm">{detailNotif.notification_id}</p>
@@ -3411,7 +3418,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <Label className="text-xs text-muted-foreground">Channel</Label>
-                                    <p className="text-sm">{detailNotif.channel}</p>
+                                    <p className="text-sm">{detailNotif.channel === 'in_app' ? 'In-App' : detailNotif.channel}</p>
                                 </div>
                                 <div>
                                     <Label className="text-xs text-muted-foreground">Priority</Label>
@@ -3477,7 +3484,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                             {detailNotif.user_id && (
                                 <div>
                                     <Label className="text-xs text-muted-foreground">User</Label>
-                                    <p className="text-sm font-mono">
+                                    <p className="text-sm">
                                         {users?.find(u => u.user_id === detailNotif.user_id)?.email || detailNotif.user_id}
                                     </p>
                                 </div>
@@ -3491,12 +3498,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                             {detailNotif.content?.data && Object.keys(detailNotif.content.data).length > 0 && (
                                 <div>
                                     <Label className="text-xs text-muted-foreground">Custom Data</Label>
-                                    <pre className="text-xs bg-muted p-3 rounded-md overflow-auto max-h-40 font-mono mt-1">
+                                    <pre className="text-xs bg-muted p-3 rounded-md whitespace-pre-wrap overflow-auto max-h-40 font-mono mt-1">
                                         {JSON.stringify(detailNotif.content.data, null, 2)}
                                     </pre>
                                 </div>
                             )}
-                            {canWrite && <div className="flex items-center gap-2 pt-2 border-t border-border flex-wrap">
+                            {canWrite && <div className="grid grid-cols-2 items-center gap-2 pt-2 border-t border-border sm:flex sm:flex-wrap [&>button]:h-auto [&>button]:min-h-11 [&>button]:whitespace-normal [&>button]:py-2">
                                 {(detailNotif.status === 'pending' || detailNotif.status === 'queued') && (
                                     <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700"
                                         onClick={() => handleCancel(detailNotif.notification_id)}
@@ -3512,7 +3519,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                 <NotificationSnoozeActions status={detailNotif.status}
                                     onSnooze={hours => handleSnooze(detailNotif.notification_id, hours)}
                                     onUnsnooze={() => handleUnsnooze(detailNotif.notification_id)} />
-                                <Button variant="outline" size="sm"
+                                <Button variant="outline" size="sm" className="min-h-11"
                                     onClick={() => {
                                         notificationsAPI.bulkArchive(apiKey, { notification_ids: [detailNotif.notification_id], user_id: detailNotif.user_id })
                                             .then(() => { toast.success('Archived'); setDetailNotif(null); refresh(); })

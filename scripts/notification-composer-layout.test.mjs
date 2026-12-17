@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {loadUI, React} from './ui-render-helper.mjs';
 
-function composer(enableSchedules = false, repeat = false, confirm = false) {
+function composer(enableSchedules = false, repeat = false, confirm = false, populated = false) {
   const query = {useApiQuery: (_fn,_deps,options) => ({
     data: options?.cacheKey?.startsWith('workflows-list-')
       ? {workflows:['active','inactive','draft'].map(status=>({app_id:'cedar',id:status,name:'Parcel updates',trigger_id:'parcel_'+status,status}))}
-      : null,
+      : populated && options?.cacheKey?.startsWith('notifs-')
+        ? {notifications:[{notification_id:'receipt-1',user_id:'maya',channel:'in_app',status:'sent',content:{title:'Workshop confirmation',body:'Message details'}}],total:1}
+        : null,
     loading:false, error:null, refetch(){},
   })};
   const auth = {useAuth:()=>({user:{user_id:'owner',phone_verified:true}})};
@@ -123,4 +125,13 @@ test('workflow menus identify unavailable choices and block inactive and draft w
 test('empty broadcast has no delivery action until a template or workflow is selected',()=>{
  const nodes=composer();
  assert.equal(nodes.find(n=>n.props.children==='Send Broadcast').props.disabled,true);
+});
+
+test('notification selection has a 44px target and phone details have room for the recipient',()=>{
+ const nodes=composer(false,false,false,true);
+ const targets=nodes.filter(n=>n.type==='label'&&React.Children.toArray(n.props.children).some(c=>c.props?.['aria-label']?.startsWith('Select ')&&c.props?.onCheckedChange));
+ assert.equal(targets.length,2);
+ for(const target of targets)assert.match(target.props.className,/size-11/);
+ assert.ok(nodes.some(n=>n.props.className?.includes('max-lg:grid')&&n.props.onClick));
+ assert.ok(nodes.some(n=>n.props.children==='maya'&&n.props.className?.includes('overflow-wrap:anywhere')));
 });
