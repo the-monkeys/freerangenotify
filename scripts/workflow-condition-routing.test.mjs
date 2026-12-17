@@ -68,6 +68,7 @@ test('the card describes an unread check by earlier send and preserves legacy fi
     step, index: previous.length, previous, onEdit() {}, onRemove() {},
   }));
   const html = render(receipt, [notice, delay]);
+  assert.match(html, /flex-col.*sm:flex-row/, 'phone actions leave room for the step name');
   assert.match(html, /If the notification from step 1 .*Dispatch notice.* is unread/);
   assert.doesNotMatch(html, /not_read|&quot;/);
   assert.match(render(receipt, [delay]), /Check the earlier notification/);

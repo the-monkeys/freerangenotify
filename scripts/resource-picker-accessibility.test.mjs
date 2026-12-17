@@ -54,15 +54,19 @@ test('clear invokes only the existing null-selection callback', () => {
 
 test('open picker names search and exposes selection without submit buttons', () => {
   let state = 0;
-  const hooks = { ...React, useState: initial => React.useState(state++ === 0 ? true : state === 2 ? [{ id: 'owned-template', name: 'Owned template' }] : initial) };
+  const hooks = { ...React, useState: initial => React.useState(state++ === 0 ? true : state === 2 ? [{ id: 'owned-template', name: 'Weekend Letterpress Workshop Reminders' }] : initial) };
   // Render only the SSR portal boundary inline; real trigger/controls stay intact.
   const Content = ({ children }) => React.createElement('div', { role: 'dialog' }, children);
   const popover = loadUI('components/ui/popover.tsx');
   const C = loadUI('components/ResourcePicker.tsx', { react: hooks, './ui/popover': { ...popover, PopoverContent: Content } }).default;
   const doc = documentFor(React.createElement(C, props));
   assert.ok(doc.querySelector('input[aria-label="Search Template"]'));
-  const choice = [...doc.querySelectorAll('[role="dialog"] button')].find(button => button.textContent === 'Owned template');
+  const choice = [...doc.querySelectorAll('[role="dialog"] button')].find(button => button.textContent === 'Weekend Letterpress Workshop Reminders');
   assert.ok(choice);
+  const trigger = doc.querySelector('[role="combobox"]');
+  assert.match(trigger.className, /h-auto/);
+  assert.match(trigger.querySelector('span').className, /whitespace-normal/);
+  assert.match(choice.querySelector('span').className, /overflow-wrap:anywhere/);
   assert.equal(choice.type, 'button');
   assert.equal(choice.getAttribute('aria-pressed'), 'true');
 });

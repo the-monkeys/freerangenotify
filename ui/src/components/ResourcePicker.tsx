@@ -92,10 +92,10 @@ function ResourcePicker<T>({
                             aria-expanded={open}
                             aria-required={required || undefined}
                             aria-describedby={hint ? `${fieldId}-hint` : undefined}
-                            className="flex-1 min-w-0 min-h-11 justify-between font-normal"
+                            className="flex-1 min-w-0 h-auto min-h-11 justify-between py-2 font-normal"
                             disabled={disabled}
                         >
-                            <span className={`min-w-0 truncate text-left ${displayLabel ? 'text-foreground' : 'text-muted-foreground'}`}>
+                            <span className={`min-w-0 whitespace-normal text-left [overflow-wrap:anywhere] ${displayLabel ? 'text-foreground' : 'text-muted-foreground'}`}>
                                 {displayLabel || placeholder}
                             </span>
                             <ChevronsUpDown className="h-4 w-4 text-muted-foreground shrink-0" />
@@ -126,7 +126,7 @@ function ResourcePicker<T>({
                             autoFocus
                         />
                     </div>
-                    <div className="max-h-60 overflow-y-auto p-1">
+                    <div className="max-h-[min(15rem,calc(var(--radix-popover-content-available-height)-4rem))] overflow-y-auto p-1">
                         {loading && (
                             <div className="flex items-center justify-center py-4">
                                 <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -156,7 +156,7 @@ function ResourcePicker<T>({
                                     <Check className={`h-4 w-4 shrink-0 ${isSelected ? 'opacity-100' : 'opacity-0'}`} />
                                     <div className="flex-1 min-w-0">
                                         {renderItem ? renderItem(item) : (
-                                            <span className="truncate">{String(item[labelKey])}</span>
+                                            <span className="block whitespace-normal [overflow-wrap:anywhere]">{String(item[labelKey])}</span>
                                         )}
                                     </div>
                                 </button>

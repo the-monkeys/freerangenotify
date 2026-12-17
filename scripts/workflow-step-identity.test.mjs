@@ -136,6 +136,10 @@ for (const [panel, placeholder, submit, field] of [
       change(valid);
       const tree = h.render();
       const button = h.button(tree, submit);
+      if(field==='topic_id') {
+        assert.match(button.props.className,/whitespace-normal/);
+        assert.match(button.props.className,/w-full/);
+      }
       assert.equal(button.props.disabled, false);
       assert.ok(!h.nodes(tree).find(n => n.props?.label === 'Payload').props.validationError);
       await button.props.onClick();

@@ -591,7 +591,7 @@ const WorkflowBuilder: React.FC = () => {
                                 rows={4}
                             />
                             <Button
-                                type="button" className="min-h-11"
+                                type="button" className="h-auto min-h-11 w-full whitespace-normal py-2 sm:w-auto"
                                 onClick={handleTriggerByTopic}
                                 disabled={testsBlocked || !testTopicId || !topicPayload || triggeringByTopic}
                             >

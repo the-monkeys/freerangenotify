@@ -56,7 +56,7 @@ const WorkflowStepCard: React.FC<WorkflowStepCardProps> = ({
 
     return (
         <div className={`group border border-border rounded-lg ${meta.color} border-l-[3px] bg-card`}>
-            <div className="flex items-center justify-between px-4 py-3">
+            <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3 min-w-0">
                     <span className="text-muted-foreground">{meta.icon}</span>
                     <div className="min-w-0">
@@ -68,7 +68,7 @@ const WorkflowStepCard: React.FC<WorkflowStepCardProps> = ({
                         </p>
                     </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center justify-end gap-1">
                     <Button variant="ghost" size="sm" type="button" aria-label={`Edit step ${index + 1}`} onClick={onEdit} className="h-11 w-11 p-0">
                         <Pencil className="h-3.5 w-3.5" />
                     </Button>
