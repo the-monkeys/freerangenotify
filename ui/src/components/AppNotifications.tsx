@@ -520,6 +520,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
     };
     const [batchCsv, setBatchCsv] = useState<{ file: File; rows: any[] } | null>(null);
     const batchCsvFile = batchCsv?.file;
+    const restoreBatchInput = useRef(false);
+    const batchInputRef = useRef<HTMLInputElement>(null);
+    useEffect(() => {
+        if (!batchCsvFile && restoreBatchInput.current) {
+            restoreBatchInput.current = false;
+            batchInputRef.current?.focus();
+        }
+    }, [batchCsvFile]);
     const batchRows = batchCsv?.rows ?? [];
     const [batchSending, setBatchSending] = useState(false);
     const [batchOutcome, setBatchOutcome] = useState<{ sent: number; total: number; rejectedRows: number[] } | null>(null);
@@ -3622,45 +3630,44 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
 
                 {/* Batch Send Dialog */}
                 <Dialog open={canWrite && showBatchSend} onOpenChange={handleBatchOpenChange}>
-                    <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col"
+                    <DialogContent className="max-w-3xl max-h-[94dvh] flex flex-col gap-3 [&>[data-slot=dialog-close]]:min-w-11 [&>[data-slot=dialog-close]]:min-h-11"
                         onOpenAutoFocus={handleBatchOpenAutoFocus} onCloseAutoFocus={handleBatchCloseAutoFocus}>
                         <DialogHeader>
-                            <div className="flex items-center justify-between pr-6">
-                                <div>
+                            <div className="flex flex-col items-start gap-2 pr-10 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="min-w-0">
                                     <DialogTitle>Send Batch Notifications</DialogTitle>
-                                    <DialogDescription>
-                                        Upload a CSV file to dispatch multiple personalized notifications.
+                                    <DialogDescription className="[@media(max-height:400px)]:sr-only">
+                                        Upload a CSV file to personalize each notification.
                                     </DialogDescription>
                                 </div>
-                                <Button variant="outline" size="sm" onClick={downloadSampleCSV} className="text-xs">
+                                <Button variant="outline" size="sm" onClick={downloadSampleCSV} className="min-h-11 shrink-0 text-xs">
                                     <Download className="h-3 w-3 mr-1.5" />
                                     Sample CSV
                                 </Button>
                             </div>
                         </DialogHeader>
 
-                        <div className="flex-1 overflow-y-auto py-2 space-y-4 pr-1">
+                        <div className="min-h-0 flex-1 overflow-y-auto py-2 space-y-4 pr-1">
                             {!batchCsvFile ? (
                                 <div
-                                    className={`relative rounded-xl border-2 border-dashed transition-all duration-200 p-12 flex flex-col items-center justify-center text-center group cursor-pointer focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/50 ${dragActive ? 'border-primary bg-primary/5' : 'border-muted-foreground/20 bg-muted/30 hover:bg-muted/50 hover:border-muted-foreground/40'}`}
+                                    className={`relative rounded-xl border-2 border-dashed transition-colors duration-200 p-6 sm:p-10 [@media(max-height:480px)]:p-3 flex flex-col items-center justify-center text-center group cursor-pointer focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/50 ${dragActive ? 'border-primary bg-primary/5' : 'border-muted-foreground/20 bg-muted/30 hover:bg-muted/50 hover:border-muted-foreground/40'}`}
                                     onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
                                     onDragLeave={(e) => { e.preventDefault(); setDragActive(false); }}
                                     onDrop={onDrop}
-                                    onClick={() => document.getElementById('batch-file-input')?.click()}
                                 >
                                     <Input
+                                        ref={batchInputRef}
                                         id="batch-file-input"
                                         type="file"
                                         aria-label="Choose CSV file"
                                         accept=".csv"
-                                        onClick={(event) => event.stopPropagation()}
                                         onChange={(e) => {
                                             const file = e.target.files?.[0];
                                             if (file) handleFile(file);
                                         }}
-                                        className="sr-only"
+                                        className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
                                     />
-                                    <div className="w-16 h-16 rounded-full bg-background border border-border flex items-center justify-center mb-4 group-hover:scale-110 transition-transform duration-200">
+                                    <div className="w-16 h-16 rounded-full bg-background border border-border flex items-center justify-center mb-4 [@media(max-height:480px)]:hidden motion-safe:group-hover:scale-110 motion-safe:transition-transform duration-200">
                                         <UploadCloud className={`h-8 w-8 ${dragActive ? 'text-primary' : 'text-muted-foreground'}`} />
                                     </div>
                                     <div className="space-y-1">
@@ -3676,11 +3683,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 <FileText className="h-5 w-5 text-primary" />
                                             </div>
                                             <div className="min-w-0">
-                                                <p className="text-sm font-medium truncate">{batchCsvFile.name}</p>
-                                                <p className="text-xs text-muted-foreground">{(batchCsvFile.size / 1024).toFixed(1)} KB • {batchRows.length} rows detected</p>
+                                                <p className="text-sm font-medium truncate" title={batchCsvFile.name}>{batchCsvFile.name}</p>
+                                                <p className="text-xs text-muted-foreground">{(batchCsvFile.size / 1024).toFixed(1)} KB • {batchRows.length} {batchRows.length === 1 ? 'row' : 'rows'} detected</p>
                                             </div>
                                         </div>
-                                        <Button variant="ghost" size="sm" aria-label="Remove CSV file" onClick={() => setBatchCsv(null)} className="min-h-11 min-w-11 shrink-0 p-0">
+                                        <Button variant="ghost" size="sm" aria-label="Remove CSV file" autoFocus onClick={() => {
+                                            restoreBatchInput.current = true;
+                                            setBatchCsv(null);
+                                        }} className="min-h-11 min-w-11 shrink-0 p-0">
                                             <X className="h-4 w-4" />
                                         </Button>
                                     </div>
@@ -3734,7 +3744,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                     <FileText className="h-3 w-3" />
                                     CSV Format Guide
                                 </p>
-                                <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-muted-foreground">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-muted-foreground">
                                     <p><span className="text-foreground">Required:</span> user_id, channel</p>
                                     <p><span className="text-foreground">Content:</span> template_id OR (title & body)</p>
                                     <p><span className="text-foreground">Optional:</span> priority, scheduled_at</p>
@@ -3743,7 +3753,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                             </div>
                         </div>
 
-                        <div className="flex justify-end gap-3 pt-4 border-t border-border bg-background mt-auto">
+                        <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-border bg-background mt-auto">
                             <Button variant="outline" className="min-h-11" onClick={() => handleBatchOpenChange(false)}>Cancel</Button>
                             <Button
                                 onClick={handleBatchSend}
@@ -3753,7 +3763,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                 {batchSending ? 'Processing...' : (
                                     <>
                                         <Send className="h-3.5 w-3.5 mr-2" />
-                                        Send {batchRows.length > 0 ? `${batchRows.length} Notifications` : 'Batch'}
+                                        Send {batchRows.length === 1 ? '1 Notification' : batchRows.length > 1 ? `${batchRows.length} Notifications` : 'Batch'}
                                     </>
                                 )}
                             </Button>

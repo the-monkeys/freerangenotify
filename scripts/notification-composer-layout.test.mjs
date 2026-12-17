@@ -171,3 +171,19 @@ test('Quick Send shows the pinned provider and never carries a previous template
   assert.equal(send().disabled, false, 'legacy application webhooks are still supported');
   assert.ok(render().some(n => String(n.props.children).includes('outside the current provider list')));
 });
+
+test('batch upload reserves room for Close and keeps the whole drop area operable', () => {
+  const nodes = composer();
+  const dialog = nodes.find(n => n.props.onOpenAutoFocus?.name === 'handleBatchOpenAutoFocus');
+  const sample = nodes.find(n => n.props.onClick?.name === 'downloadSampleCSV');
+  const input = nodes.find(n => n.props.id === 'batch-file-input');
+  assert.match(dialog.props.className, /dialog-close.*min-w-11/);
+  assert.match(dialog.props.className, /dialog-close.*min-h-11/);
+  assert.match(sample.props.className, /min-h-11/);
+  for (const token of ['absolute', 'inset-0', 'h-full', 'w-full']) {
+    assert.ok(input.props.className.split(' ').includes(token), token);
+  }
+  assert.equal(input.props['aria-label'], 'Choose CSV file');
+  assert.equal(input.props.accept, '.csv');
+  assert.ok(nodes.some(n => n.props.onDrop && n.props.className.includes('focus-within:ring-2')));
+});
