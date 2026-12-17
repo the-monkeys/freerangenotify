@@ -23,7 +23,12 @@ const SlidePanel: React.FC<SlidePanelProps> = ({ open, onClose, title, size = 'd
         const panel = panelRef.current;
         if (!open || !panel) return;
 
-        const opener = document.activeElement;
+        // The focused item is unmounted when its dropdown dismisses. Remember
+        // the persistent trigger while the menu still identifies it.
+        const active = document.activeElement;
+        const triggerId = active?.closest('[role="menu"]')?.getAttribute('aria-labelledby');
+        const trigger = triggerId ? document.getElementById(triggerId) : null;
+        const opener = trigger?.getAttribute('aria-haspopup') === 'menu' ? trigger : active;
         const overflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
         if (!panel.contains(opener)) closeRef.current?.focus({ preventScroll: true });
