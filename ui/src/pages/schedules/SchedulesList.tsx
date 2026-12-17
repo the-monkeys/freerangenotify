@@ -1,3 +1,4 @@
+import { automationMenuClass, automationTriggerClass } from '../../lib/automation-select';
 import { loadWorkflowCatalog } from '../../lib/workflowCatalog';
 import { useWorkflowAccess } from '../workflows/useWorkflowAccess';
 import React, { useId, useState } from 'react';
@@ -423,10 +424,10 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                                     setFormWorkflowTriggerId(val === 'none' ? '' : val)
                                 }
                             >
-                                <SelectTrigger id={`${fieldId}-workflow`} aria-required="true">
+                                <SelectTrigger className={automationTriggerClass} id={`${fieldId}-workflow`} aria-required="true">
                                     <SelectValue placeholder="Select workflow" />
                                 </SelectTrigger>
-                                <SelectContent>
+                                <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                     <SelectItem value="none">— Select —</SelectItem>
                                     {workflows.map((w) => (
                                         <SelectItem key={w.id} value={w.trigger_id}>
@@ -494,10 +495,10 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                                 setFormTargetType(val as ScheduleTargetType)
                             }
                         >
-                            <SelectTrigger id={`${fieldId}-target`}>
+                            <SelectTrigger className={automationTriggerClass} id={`${fieldId}-target`}>
                                 <SelectValue />
                             </SelectTrigger>
-                            <SelectContent>
+                            <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                 <SelectItem value="all">All users</SelectItem>
                                 <SelectItem value="topic">Topic subscribers</SelectItem>
                             </SelectContent>
@@ -512,10 +513,10 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                                     setFormTopicId(val === 'none' ? '' : val)
                                 }
                             >
-                                <SelectTrigger id={`${fieldId}-topic`}>
+                                <SelectTrigger className={automationTriggerClass} id={`${fieldId}-topic`}>
                                     <SelectValue placeholder="Select topic" />
                                 </SelectTrigger>
-                                <SelectContent>
+                                <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                     <SelectItem value="none">— Select —</SelectItem>
                                     {topics.map((t) => (
                                         <SelectItem key={t.id} value={t.id}>
@@ -549,10 +550,10 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
                                     setFormStatus(val as 'active' | 'inactive')
                                 }
                             >
-                                <SelectTrigger id={`${fieldId}-status`}>
+                                <SelectTrigger className={automationTriggerClass} id={`${fieldId}-status`}>
                                     <SelectValue />
                                 </SelectTrigger>
-                                <SelectContent>
+                                <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                     <SelectItem value="active">Active</SelectItem>
                                     <SelectItem value="inactive">Inactive</SelectItem>
                                 </SelectContent>

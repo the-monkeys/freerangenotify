@@ -91,25 +91,30 @@ export const TimezonePicker: React.FC<TimezonePickerProps> = ({
                     variant="outline"
                     role="combobox"
                     aria-expanded={open}
-                    className={cn('w-full justify-between font-normal', className)}
+                    className={cn('h-auto min-h-11 min-w-0 w-full justify-between whitespace-normal text-left font-normal', className)}
                 >
-                    <span className="truncate">
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
                         {value ? formatTimezoneLabel(value) : formatTimezoneLabel(displayValue)}
                     </span>
                     <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                 </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
-                <div className="flex items-center border-b px-2">
+            <PopoverContent
+                className="flex max-h-(--radix-popover-content-available-height) w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-1.5rem)] flex-col p-0"
+                align="start"
+                collisionPadding={12}
+            >
+                <div className="flex shrink-0 items-center border-b px-2">
                     <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
                     <Input
                         placeholder={placeholder}
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
-                        className="border-0 shadow-none focus-visible:ring-0"
+                        aria-label="Search timezones"
+                        className="min-h-11 min-w-0 flex-1 border-0 shadow-none focus-visible:ring-0"
                     />
                 </div>
-                <div className="max-h-[240px] overflow-y-auto py-1">
+                <div className="min-h-0 max-h-[240px] overflow-y-auto py-1">
                     {filtered.length === 0 ? (
                         <div className="py-6 text-center text-sm text-muted-foreground">
                             No timezone found
@@ -120,7 +125,7 @@ export const TimezonePicker: React.FC<TimezonePickerProps> = ({
                                 key={tz}
                                 type="button"
                                 className={cn(
-                                    'w-full px-2 py-2 text-left text-sm hover:bg-muted',
+                                    'block min-h-11 w-full whitespace-normal px-2 py-2 text-left text-sm [overflow-wrap:anywhere] hover:bg-muted',
                                     value === tz && 'bg-muted'
                                 )}
                                 onClick={() => handleSelect(tz)}

@@ -1,3 +1,4 @@
+import { automationMenuClass, automationTriggerClass } from '../../lib/automation-select';
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { digestRulesAPI, applicationsAPI, notificationsAPI, templatesAPI } from '../../services/api';
 import type { DigestRule, DigestRuleStatus, CreateDigestRuleRequest, Application, Notification, Template } from '../../types';
@@ -543,10 +544,10 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
                             setFormChannel(value);
                             if (value !== formChannel) setFormTemplateId('');
                         }}>
-                            <SelectTrigger id={`${formId}-channel`} className="w-full min-h-11">
+                            <SelectTrigger id={`${formId}-channel`} className={automationTriggerClass}>
                                 <SelectValue />
                             </SelectTrigger>
-                            <SelectContent>
+                            <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                 {CHANNELS.map(ch => (
                                     <SelectItem key={ch} value={ch}>{ch}</SelectItem>
                                 ))}
@@ -556,10 +557,10 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, a
                     <div className="space-y-2">
                         <Label htmlFor={`${formId}-template`}> Template <span className="text-destructive">*</span></Label>
                         <Select value={formTemplateId} onValueChange={setFormTemplateId} disabled={loadingTemplates}>
-                            <SelectTrigger id={`${formId}-template`} className="w-full min-h-11" aria-required="true">
+                            <SelectTrigger id={`${formId}-template`} className={automationTriggerClass} aria-required="true">
                                 <SelectValue placeholder="Select a template" />
                             </SelectTrigger>
-                            <SelectContent>
+                            <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                 {filteredTemplates.map((tpl) => (
                                     <SelectItem key={tpl.id} value={tpl.id}>
                                         {tpl.name} ({tpl.channel})

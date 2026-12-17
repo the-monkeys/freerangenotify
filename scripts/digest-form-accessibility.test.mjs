@@ -6,3 +6,12 @@ test('no-template guidance cannot be selected as a fabricated custom template ID
 function channelChange(value){let index=0;const updates=[];const hooks={...React,useId:()=> 'digest-form',useEffect(){},useMemo:fn=>fn(),useState:initial=>{const i=index++;return[i===10?'email-template':initial,v=>updates.push({index:i,value:v})]}};const Page=loadUI('pages/digest/DigestRulesList.tsx',{react:hooks,'../../contexts/AuthContext':{useAuth:()=>({user:{user_id:'owner'}})},'../../services/api':{},'../../hooks/use-api-query':{useApiQuery:()=>({data:{data:[],total:0},loading:false,refetch(){}})}},{localStorage:{getItem:()=>null}}).default;let handler;function visit(n){if(!n||typeof n!=='object')return;if(Array.isArray(n)){n.forEach(visit);return;}if(n.props?.value==='email'&&typeof n.props?.onValueChange==='function')handler=n.props.onValueChange;visit(n.props?.children);}visit(Page({apiKey:'dashboard:owned-local-app',embedded:true,canWrite:true}));assert.ok(handler,'actual Channel selector handler');handler(value);return updates;}
 test('changing digest channel clears the incompatible previous template selection',()=>{const updates=channelChange('push');assert.ok(updates.some(u=>u.index===9&&u.value==='push'));assert.ok(updates.some(u=>u.index===10&&u.value===''),'old template must be cleared');});
 test('reselecting the same digest channel preserves the chosen template',()=>{const updates=channelChange('email');assert.ok(!updates.some(u=>u.index===10));});
+
+test('digest channel and template selectors wrap long names',()=>{
+ const controls=render().querySelectorAll('[role=combobox]');
+ assert.equal(controls.length,2);
+ for(const control of controls) {
+  assert.match(control.className,/h-auto/);
+  assert.match(control.className,/whitespace-normal/);
+ }
+});

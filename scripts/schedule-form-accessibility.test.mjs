@@ -66,3 +66,14 @@ test('a schedule row names its actions for keyboard and screen reader users', ()
   assert.ok(menu);
   assert.equal(menu.getAttribute('aria-haspopup'), 'menu');
 });
+
+test('schedule selectors allow long workflow, topic and timezone labels to wrap',()=>{
+  const doc = render();
+  const fields = [...doc.querySelectorAll('label')].map(l=>l.control).filter(c=>c?.getAttribute('role')==='combobox');
+  assert.equal(fields.length,5);
+  for(const field of fields) {
+    assert.match(field.className,/h-auto/);
+    assert.match(field.className,/whitespace-normal/);
+    assert.doesNotMatch(field.querySelector('span')?.className || '',/truncate/);
+  }
+});
