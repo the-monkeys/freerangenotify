@@ -30,7 +30,7 @@ const EmptyState: React.FC<EmptyStateProps> = ({
                 </p>
             )}
             {action && (
-                <Button onClick={action.onClick} size="sm" className="max-lg:min-h-11">
+                <Button type="button" onClick={action.onClick} size="sm" className="h-auto min-h-11 min-w-11 max-w-full whitespace-normal wrap-anywhere">
                     {action.label}
                 </Button>
             )}
