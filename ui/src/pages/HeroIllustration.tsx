@@ -118,16 +118,16 @@ const HeroIllustration: React.FC = () => {
     const visibleMessages: Message[] = MESSAGES_BY_TAB[activeTab];
 
     return (
-        <div className="relative w-full max-w-160 font-sans">
+        <div className="@container relative mx-auto w-full max-w-160 font-sans">
             {/* ambient backdrop glow */}
             <div className="pointer-events-none rounded-[56px] bg-[radial-gradient(ellipse_at_70%_5%,rgba(var(--brand-orange-rgb),0.07),transparent_55%)]" />
 
-            {/* layout: inbox card gets right padding so phone can overlap */}
-            <div className="relative">
+            {/* Keep the decorative handset off the inbox controls when its column narrows. */}
+            <div className="relative @min-[460px]:pr-43 @min-[560px]:pr-51">
 
                 {/* ── Inbox card ──────────────────────────────────── */}
                 <motion.div
-                    className="relative flex flex-col w-120 h-120 -ml-12 rounded-[18px] border border-black/9 dark:border-white/9 bg-white/90 dark:bg-neutral-950/90 backdrop-blur-xl shadow-[0_1px_2px_rgba(0,0,0,0.04),0_3px_16px_rgba(0,0,0,0.04)] overflow-hidden"
+                    className="relative flex flex-col mx-auto w-full max-w-120 min-h-120 rounded-[18px] border border-black/9 dark:border-white/9 bg-white/90 dark:bg-neutral-950/90 backdrop-blur-xl shadow-[0_1px_2px_rgba(0,0,0,0.04),0_3px_16px_rgba(0,0,0,0.04)] overflow-hidden"
                     initial={{ opacity: 0, x: -22 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ duration: 0.48, ease: [0.16, 1, 0.3, 1] }}
@@ -153,12 +153,14 @@ const HeroIllustration: React.FC = () => {
                     </div>
 
                     {/* Tab bar */}
-                    <div className="relative z-10 shrink-0 flex items-center gap-0.5 px-3.5 py-2 border-b border-black/5.5 dark:border-white/5.5">
+                    <div className="relative z-10 shrink-0 flex flex-wrap items-center gap-0.5 px-2 py-2 border-b border-black/5.5 dark:border-white/5.5">
                         {TABS.map((tab: Tab) => (
                             <button
                                 key={tab}
+                                type="button"
+                                aria-pressed={activeTab === tab}
                                 onClick={() => setActiveTab(tab)}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] text-[12.5px] font-medium tracking-tight border-none cursor-pointer transition-colors duration-150 ${activeTab === tab
+                                className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-2 py-1 rounded-[7px] text-[12.5px] font-medium tracking-tight border-none cursor-pointer transition-colors duration-150 ${activeTab === tab
                                     ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100'
                                     : 'bg-transparent text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:text-neutral-900 dark:hover:text-neutral-100'
                                     }`}
@@ -230,7 +232,8 @@ const HeroIllustration: React.FC = () => {
 
                 {/* ── Phone mockup ────────────────────────────────── */}
                 <motion.div
-                    className="absolute right-0 -bottom-8"
+                    aria-hidden="true"
+                    className="absolute right-0 -bottom-8 hidden w-44 @min-[460px]:block @min-[560px]:w-52"
                     initial={{ opacity: 0, x: -20, scale: 0.95 }}
                     animate={{ opacity: 1, x: 0, scale: 1 }}
                     transition={{ duration: 0.55, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
@@ -251,7 +254,7 @@ const HeroIllustration: React.FC = () => {
                         {/* inner bezel ring */}
                         <div className="rounded-[37px] overflow-hidden bg-neutral-200 dark:bg-black">
                             {/* screen */}
-                            <div className="relative flex flex-col bg-neutral-100 dark:bg-[#0f1013] overflow-hidden min-h-120">
+                            <div className="relative flex flex-col bg-neutral-100 dark:bg-[#0f1013] overflow-hidden min-h-96">
                                 {/* wallpaper glow */}
                                 <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_-10%,rgba(var(--brand-orange-rgb),0.10)_0%,transparent_52%)] dark:bg-[radial-gradient(ellipse_at_50%_-10%,rgba(var(--brand-orange-rgb),0.13)_0%,transparent_52%)] z-0" />
 
