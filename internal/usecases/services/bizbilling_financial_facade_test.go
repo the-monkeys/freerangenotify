@@ -19,12 +19,13 @@ import (
 func financialFacadesFixture(t *testing.T, faults ...*lostBillingResponse) (*BizLifecycleService, *BizCreditService, *BizOperationService, *elasticsearch.Client, bizbilling.Scope) {
 	t.Helper()
 	ops, es, scope := financialFixture(t, faults...)
-	ctx := context.Background()
 	templates := &database.IndexTemplates{}
-	ensureBillingIndex(t, es, "users", templates.GetUsersTemplate())
 	ensureBillingIndex(t, es, "frn_biz_configs", templates.GetBizConfigsTemplate())
 	users := repository.NewUserRepository(es, zap.NewNop())
-	require.NoError(t, users.Create(ctx, &user.User{UserID: scope.UserID, AppID: scope.AppID, Email: "facade-test@example.invalid"}))
+	// financialFixture already created this customer. Verify the shared scope.
+	customer, err := users.GetByID(context.Background(), scope.UserID)
+	require.NoError(t, err)
+	require.Equal(t, scope.AppID, customer.AppID)
 	state := bizbilling.DefaultLifecycleState(scope.AppID)
 	state.LifecycleVersion = 2
 	state.Status = "active"
@@ -161,6 +162,7 @@ func TestBizCreditSourceRequiresOwnedCustomer(t *testing.T) {
 	templates := &database.IndexTemplates{}
 	ensureBillingIndex(t, es, "users", templates.GetUsersTemplate())
 	ensureBillingIndex(t, es, bizbillingrepo.RetainerIndex, templates.GetBizRetainersTemplate())
+	scope.UserID = uuid.NewString()
 	require.NoError(t, repository.NewUserRepository(es, zap.NewNop()).Create(ctx, &user.User{UserID: scope.UserID, AppID: "another-app", Email: "other@example.invalid"}))
 	_, err := ops.Apply(ctx, bizbilling.Command{Kind: bizbilling.CommandCreditSourceCreate, Scope: scope, CreditSourceCreate: &bizbilling.CreditSourceCreate{Type: "retainer", AmountPaisa: 100}})
 	require.True(t, apperrors.IsNotFound(err), "a customer in another app cannot own this business credit: %v", err)

@@ -123,7 +123,9 @@ func TestBizCurrencylessCreditRequest(t *testing.T) {
 	state.PrimaryCurrency = "INR"
 	require.NoError(t, bizbillingrepo.NewStore[bizbilling.LifecycleState](es, bizbillingrepo.LifecycleStateIndex, zap.NewNop()).Create(ctx, scope.AppID, &state))
 	users := repository.NewUserRepository(es, zap.NewNop())
-	require.NoError(t, users.Create(ctx, &user.User{UserID: scope.UserID, AppID: scope.AppID, Email: "fixture@example.invalid"}))
+	before, err := users.GetByID(ctx, scope.UserID)
+	require.NoError(t, err)
+	require.NotEmpty(t, before.Email)
 	gate := NewBizLifecycleGate(bizbillingrepo.NewLifecycleStateRepo(es))
 	ops.SetLifecycleGate(gate)
 	credit := NewBizCreditService(ops.stores, nil, users, nil, zap.NewNop())
@@ -144,7 +146,7 @@ func TestBizCurrencylessCreditRequest(t *testing.T) {
 	profile, err := users.GetByID(ctx, scope.UserID)
 	require.NoError(t, err)
 	require.Equal(t, int64(100), profile.BalancePaisa)
-	require.Equal(t, "fixture@example.invalid", profile.Email)
+	require.Equal(t, before.Email, profile.Email)
 }
 
 func TestBizReadRequiresProjectionVerifier(t *testing.T) {
@@ -263,8 +265,6 @@ func TestBizAllMoneyWritersUseJournal(t *testing.T) {
 	svc, es, scope := financialFixture(t)
 	ctx := context.Background()
 	ensureBillingIndex(t, es, "frn_biz_configs", (&database.IndexTemplates{}).GetBizConfigsTemplate())
-	ensureBillingIndex(t, es, "users", (&database.IndexTemplates{}).GetUsersTemplate())
-	require.NoError(t, repository.NewUserRepository(es, zap.NewNop()).Create(ctx, &user.User{UserID: scope.UserID, AppID: scope.AppID, Email: "journal@example.invalid"}))
 	// Creation, amendment and issuance are frozen financial facts, not direct writes.
 	draft := bizbilling.Command{Kind: bizbilling.CommandInvoiceDraft, Scope: scope, IdempotencyKey: "draft", InvoiceDraft: &bizbilling.InvoiceDraft{Request: bizbilling.CreateInvoiceRequest{UserID: scope.UserID, Currency: scope.Currency, LineItems: []bizbilling.InvoiceLineItem{{Description: "Service", Quantity: 1, UnitPrice: 1000}}}}}
 	result, err := svc.Apply(ctx, draft)
@@ -331,8 +331,6 @@ func TestBizMoneyFacadePaymentReplay(t *testing.T) {
 	require.NoError(t, bizbillingrepo.NewStore[bizbilling.LifecycleState](es, bizbillingrepo.LifecycleStateIndex, zap.NewNop()).Create(ctx, scope.AppID, &state))
 	gate := NewBizLifecycleGate(bizbillingrepo.NewLifecycleStateRepo(es))
 	ops.SetLifecycleGate(gate)
-	ensureBillingIndex(t, es, "users", (&database.IndexTemplates{}).GetUsersTemplate())
-	require.NoError(t, repository.NewUserRepository(es, zap.NewNop()).Create(ctx, &user.User{UserID: scope.UserID, AppID: scope.AppID, Email: "facade@example.invalid"}))
 	ensureBillingIndex(t, es, "frn_biz_configs", (&database.IndexTemplates{}).GetBizConfigsTemplate())
 	lifecycle := &BizLifecycleService{configSvc: ops.config, repo: bizbillingrepo.NewLifecycleRepo(es, zap.NewNop()), stores: ops.stores, gate: gate, operations: ops, logger: zap.NewNop()}
 	inv := seedFinancialInvoice(t, es, scope, 1000)
