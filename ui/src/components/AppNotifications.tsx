@@ -614,7 +614,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
         { label: 'Every 12 hours', value: 'every_12h', cron: '0 */12 * * *' },
         { label: 'Daily', value: 'daily', cron: '0 9 * * *' },
         { label: 'Weekly', value: 'weekly', cron: '0 9 * * 1' },
-        { label: 'Bi-weekly', value: 'biweekly', cron: '0 9 1,15 * *' },
+        { label: 'Twice monthly (1st and 15th)', value: 'biweekly', cron: '0 9 1,15 * *' },
         { label: 'Monthly', value: 'monthly', cron: '0 9 1 * *' },
     ];
 
@@ -1414,6 +1414,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
             return;
         }
 
+        const limit = formData.recurrence?.count;
+        if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
+            toast.error('Max occurrences must be a whole number of at least 1.');
+            return;
+        }
         if (formData.recurrence?.end_date === '') {
             toast.error('Choose a valid end time or remove the end date.');
             return;
@@ -2492,7 +2497,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                             <div className="rounded-md border border-border">
                                                 <button
                                                     type="button"
-                                                    className="flex w-full items-center justify-between px-3 py-2.5 text-sm hover:bg-muted/50 transition-colors"
+                                                    className="flex min-h-11 w-full items-center justify-between px-3 py-2.5 text-sm hover:bg-muted/50 transition-colors"
                                                     onClick={() => {
                                                         const next = !advRecurrenceEnabled;
                                                         setAdvRecurrenceEnabled(next);
@@ -2579,12 +2584,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                                 <Input
                                                                     id="recurrenceCount"
                                                                     type="number"
-                                                                    value={formData.recurrence?.count || ''}
+                                                                    min={1}
+                                                                    step={1}
+                                                                    className="min-h-11"
+                                                                    value={formData.recurrence?.count ?? ''}
                                                                     onChange={(e) => setFormData({
                                                                         ...formData,
                                                                         recurrence: {
                                                                             ...formData.recurrence || { cron_expression: '' },
-                                                                            count: parseInt(e.target.value) || undefined
+                                                                            count: e.target.value === '' ? undefined : e.target.valueAsNumber
                                                                         }
                                                                     })}
                                                                     placeholder="e.g. 10"

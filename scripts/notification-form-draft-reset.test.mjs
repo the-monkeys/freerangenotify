@@ -138,6 +138,18 @@ test('webhook fan-out stays busy until every launched endpoint settles after a f
  assert.equal(state.rich.attachments[0].file_id,'file_recipient_a');
 });
 
+test('invalid maximum occurrences never become an unlimited or truncated series',async()=>{
+ for(const count of [0,-2,1.5,Number.MAX_SAFE_INTEGER+1]){
+  const state=exercise('bulk');
+  await state.handler({advScheduleEnabled:true,advRecurrenceEnabled:true,formData:{
+   channel:'email',priority:'normal',template_id:'template-a',scheduled_at:'2030-01-15T06:30:00.000Z',
+   recurrence:{cron_expression:'0 9 * * 1',count},
+  }})({preventDefault(){}});
+  assert.equal(state.requests.length,0);
+  assert.match(state.errors[0],/occurrences/i);
+ }
+});
+
 test('an invalid optional end date must not turn into an unbounded schedule',async()=>{
  const state=exercise('bulk');
  await state.handler({advScheduleEnabled:true,advRecurrenceEnabled:true,formData:{
