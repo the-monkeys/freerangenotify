@@ -19,3 +19,14 @@ function documentFor(status='completed'){
 test('execution history filters have accessible names',()=>{const d=documentFor();for(const name of ['Workflow filter','Execution status'])assert.ok(d.querySelector(`[role="combobox"][aria-label="${name}"]`),name)});
 test('execution timeline disclosure is a named native non-submit control',()=>{const d=documentFor(),b=d.querySelector('button[aria-label="Expand execution owned-execution"]');assert.ok(b);assert.equal(b.getAttribute('type'),'button');assert.equal(b.getAttribute('aria-expanded'),'false')});
 test('running execution cancellation has an explicit target name',()=>{const d=documentFor('running'),b=d.querySelector('button[aria-label="Cancel execution owned-execution"]');assert.ok(b);assert.equal(b.getAttribute('type'),'button')});
+
+test('execution summaries keep status and actions accessible without horizontal phone scrolling',()=>{
+ const d=documentFor('running');
+ const row=d.querySelector('button[aria-label="Expand execution owned-execution"]').closest('tr');
+ assert.match(row.className,/max-lg:grid/);
+ assert.match(row.closest('table').className,/max-lg:block/);
+ assert.ok(row.querySelector('button[aria-label="Cancel execution owned-execution"]'));
+ for(const label of ['Execution ID','Workflow','User','Started']){
+  assert.ok([...row.querySelectorAll('span')].some(el=>el.textContent.trim()===label&&el.className.includes('lg:hidden')),label);
+ }
+});

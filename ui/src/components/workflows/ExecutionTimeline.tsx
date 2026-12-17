@@ -69,11 +69,11 @@ const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({ stepResults, appI
 
                         {/* Content */}
                         <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                 <span className="text-sm font-medium text-foreground">
                                     Step {index + 1}
                                 </span>
-                                <span className="font-mono text-xs text-muted-foreground truncate">
+                                <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
                                     {result.step_id}
                                 </span>
                             </div>
@@ -91,7 +91,7 @@ const ExecutionTimeline: React.FC<ExecutionTimelineProps> = ({ stepResults, appI
                                     appId ? (
                                         <Link
                                             to={`/apps/${appId}?tab=notifications${environmentQuery}`}
-                                            className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline"
+                                            className="inline-flex min-h-11 max-w-full items-center gap-1 font-mono text-xs text-primary hover:underline"
                                             title={`View notification ${result.notification_id}`}
                                         >
                                             <ExternalLink className="h-3 w-3" />

@@ -219,8 +219,8 @@ const WorkflowExecutions: React.FC = () => {
             ) : (
                 <>
                     <div className="border border-border rounded-lg overflow-hidden">
-                        <Table>
-                            <TableHeader>
+                        <Table className="max-lg:block">
+                            <TableHeader className="max-lg:sr-only">
                                 <TableRow>
                                     <TableHead className="w-8" />
                                     <TableHead>Execution ID</TableHead>
@@ -231,7 +231,7 @@ const WorkflowExecutions: React.FC = () => {
                                     <TableHead className="text-right">Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
-                            <TableBody>
+                            <TableBody className="max-lg:block">
                                 {filtered.map((exec) => {
                                     const isExpanded = expandedId === exec.id;
                                     const badge = statusBadge[exec.status] || statusBadge.running;
@@ -239,10 +239,10 @@ const WorkflowExecutions: React.FC = () => {
                                     return (
                                         <React.Fragment key={exec.id}>
                                             <TableRow
-                                                className="cursor-pointer hover:bg-muted/50"
+                                                className="cursor-pointer hover:bg-muted/50 max-lg:grid max-lg:grid-cols-[auto_minmax(0,1fr)_auto] max-lg:items-center max-lg:p-2"
                                                 onClick={() => setExpandedId(isExpanded ? null : exec.id)}
                                             >
-                                                <TableCell>
+                                                <TableCell className="max-lg:p-0">
                                                     <Button type="button" variant="ghost" className="h-11 w-11 p-0" aria-label={`${isExpanded ? 'Collapse' : 'Expand'} execution ${exec.id}`} aria-expanded={isExpanded} onClick={(e) => { e.stopPropagation(); setExpandedId(isExpanded ? null : exec.id); }}>
                                                     {isExpanded
                                                         ? <ChevronDown className="h-4 w-4 text-muted-foreground" />
@@ -250,22 +250,26 @@ const WorkflowExecutions: React.FC = () => {
                                                     }
                                                     </Button>
                                                 </TableCell>
-                                                <TableCell className="font-mono text-xs">
+                                                <TableCell className="font-mono text-xs max-lg:col-span-full max-lg:flex max-lg:flex-wrap max-lg:justify-between max-lg:gap-x-2 max-lg:py-1 max-lg:whitespace-normal max-lg:[overflow-wrap:anywhere]">
+                                                    <span aria-hidden="true" className="font-sans text-muted-foreground lg:hidden">Execution ID</span>
                                                     {exec.id.slice(0, 12)}…
                                                 </TableCell>
-                                                <TableCell className="font-mono text-xs text-muted-foreground">
+                                                <TableCell className="font-mono text-xs text-muted-foreground max-lg:col-span-full max-lg:flex max-lg:flex-wrap max-lg:justify-between max-lg:gap-x-2 max-lg:py-1 max-lg:whitespace-normal max-lg:[overflow-wrap:anywhere]">
+                                                    <span aria-hidden="true" className="font-sans text-muted-foreground lg:hidden">Workflow</span>
                                                     {exec.workflow_id.slice(0, 12)}…
                                                 </TableCell>
-                                                <TableCell className="font-mono text-xs text-muted-foreground">
+                                                <TableCell className="font-mono text-xs text-muted-foreground max-lg:col-span-full max-lg:flex max-lg:flex-wrap max-lg:justify-between max-lg:gap-x-2 max-lg:py-1 max-lg:whitespace-normal max-lg:[overflow-wrap:anywhere]">
+                                                    <span aria-hidden="true" className="font-sans text-muted-foreground lg:hidden">User</span>
                                                     {exec.user_id.slice(0, 12)}…
                                                 </TableCell>
-                                                <TableCell>
+                                                <TableCell className="max-lg:col-start-2 max-lg:row-start-1 max-lg:px-1">
                                                     <Badge variant={badge.variant}>{badge.label}</Badge>
                                                 </TableCell>
-                                                <TableCell className="text-xs text-muted-foreground">
+                                                <TableCell className="text-xs text-muted-foreground max-lg:col-span-full max-lg:flex max-lg:flex-wrap max-lg:justify-between max-lg:gap-x-2 max-lg:py-1 max-lg:whitespace-normal max-lg:[overflow-wrap:anywhere]">
+                                                    <span aria-hidden="true" className="font-sans text-muted-foreground lg:hidden">Started</span>
                                                     {timeAgo(exec.started_at)}
                                                 </TableCell>
-                                                <TableCell className="text-right">
+                                                <TableCell className="text-right max-lg:col-start-3 max-lg:row-start-1 max-lg:p-0">
                                                     {canWrite && exec.status === 'running' && (
                                                         <Button
                                                             type="button" className="h-11 w-11 p-0" aria-label={`Cancel execution ${exec.id}`}
@@ -288,9 +292,9 @@ const WorkflowExecutions: React.FC = () => {
 
                                             {/* Expanded detail row */}
                                             {isExpanded && (
-                                                <TableRow>
-                                                    <TableCell colSpan={7} className="bg-muted/30 px-8 py-4">
-                                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                                <TableRow className="max-lg:block">
+                                                    <TableCell colSpan={7} className="bg-muted/30 px-3 py-4 whitespace-normal max-lg:block lg:px-8 [overflow-wrap:anywhere]">
+                                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 [&>div]:min-w-0">
                                                             <div>
                                                                 <h4 className="text-sm font-medium text-foreground mb-3">
                                                                     Step Timeline
@@ -306,7 +310,7 @@ const WorkflowExecutions: React.FC = () => {
                                                                 <h4 className="text-sm font-medium text-foreground mb-2">
                                                                     Payload
                                                                 </h4>
-                                                                <pre className="text-xs bg-muted p-3 rounded-md overflow-auto max-h-48 font-mono">
+                                                                <pre className="text-xs bg-muted p-3 rounded-md whitespace-pre-wrap overflow-auto max-h-48 font-mono">
                                                                     {JSON.stringify(exec.payload, null, 2)}
                                                                 </pre>
                                                                 {exec.transaction_id && (
