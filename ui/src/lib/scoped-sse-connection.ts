@@ -12,6 +12,8 @@ interface ScopedSSEOptions {
   onConnected?: (event: MessageEvent) => void;
   onNotification?: (event: MessageEvent) => void;
   onError?: () => void;
+  streamRetryMs?: number;
+  tokenRetryMs?: number;
 }
 
 // One immutable recipient scope, one token request, one stream and one timer.
@@ -62,7 +64,7 @@ export function startScopedSSE(options: ScopedSSEOptions): () => void {
         closeSource(); // Disable native reconnection with the old capability URL.
         options.onConnecting?.();
         options.onURL?.('');
-        schedule(1000);
+        schedule(options.streamRetryMs ?? 1000);
       };
       // Renew before expiry. Error recovery replaces this same timer.
       schedule(Math.min(2147483647, Math.max(1, Math.floor(lease.expires_in * 900))));
@@ -71,7 +73,7 @@ export function startScopedSSE(options: ScopedSSEOptions): () => void {
         closeSource();
         options.onURL?.('');
         options.onError?.();
-        schedule(1000);
+        schedule(options.tokenRetryMs ?? 1000);
       }
     } finally {
       inFlight = false;

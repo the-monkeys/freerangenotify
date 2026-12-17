@@ -104,7 +104,7 @@ const Topbar: React.FC = () => {
                     >
                         <RefreshCcw className="h-4 w-4" />
                     </Button>
-                    <NotificationBell isAuthenticated={!!user} />
+                    <NotificationBell key={user?.user_id} isAuthenticated={!!user} />
                 </div>
             </div>
         </header>

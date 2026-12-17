@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { startScopedSSE } from '../lib/scoped-sse-connection';
 import { Bell } from 'lucide-react';
 import {
     DropdownMenu,
@@ -18,9 +19,6 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ isAuthentica
     const [unreadCount, setUnreadCount] = useState(0);
     const [notifications, setNotifications] = useState<DashboardNotification[]>([]);
     const [open, setOpen] = useState(false);
-    const eventSourceRef = useRef<EventSource | null>(null);
-    const tokenRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
     const fetchUnreadCount = useCallback(async () => {
         if (!isAuthenticated) return;
         try {
@@ -41,67 +39,35 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ isAuthentica
         }
     }, [isAuthenticated]);
 
-    // Poll unread count when tab becomes visible
     useEffect(() => {
         if (!isAuthenticated) return;
-        fetchUnreadCount();
+
+        // Count after subscription so a delivery during setup cannot be missed.
+        // Slow or offline streams must not leave the badge empty indefinitely.
+        const fallback = setTimeout(fetchUnreadCount, 1000);
+        const refresh = () => {
+            clearTimeout(fallback);
+            void fetchUnreadCount();
+        };
         const onVisibilityChange = () => {
-            if (document.visibilityState === 'visible') fetchUnreadCount();
+            if (document.visibilityState === 'visible') refresh();
         };
         document.addEventListener('visibilitychange', onVisibilityChange);
-        return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-    }, [isAuthenticated, fetchUnreadCount]);
-
-    // SSE connection for real-time notifications
-    useEffect(() => {
-        if (!isAuthenticated) return;
-
-        let mounted = true;
-        const connectSSE = async () => {
-            try {
-                const { sse_token } = await adminAPI.createDashboardSSEToken();
-                const url = buildApiUrl(`/sse?sse_token=${encodeURIComponent(sse_token)}`);
-                const es = new EventSource(url);
-                eventSourceRef.current = es;
-
-                es.addEventListener('connected', () => {
-                    if (mounted) fetchUnreadCount();
-                });
-
-                es.addEventListener('notification', () => {
-                    if (mounted) {
-                        fetchUnreadCount();
-                        fetchNotifications();
-                    }
-                });
-
-                es.onerror = () => {
-                    es.close();
-                    eventSourceRef.current = null;
-                    // Reconnect after a delay
-                    if (mounted) {
-                        setTimeout(connectSSE, 5000);
-                    }
-                };
-            } catch {
-                // Token creation failed (e.g. not logged in) - retry later
-                if (mounted) {
-                    tokenRefreshRef.current = setTimeout(connectSSE, 10000);
-                }
-            }
-        };
-
-        connectSSE();
-
+        const disconnect = startScopedSSE({
+            getToken: () => adminAPI.createDashboardSSEToken(),
+            urlForToken: token => buildApiUrl(`/sse?sse_token=${encodeURIComponent(token)}`),
+            onConnected: refresh,
+            onNotification: () => {
+                refresh();
+                void fetchNotifications();
+            },
+            streamRetryMs: 5000,
+            tokenRetryMs: 10000,
+        });
         return () => {
-            mounted = false;
-            if (tokenRefreshRef.current) {
-                clearTimeout(tokenRefreshRef.current);
-            }
-            if (eventSourceRef.current) {
-                eventSourceRef.current.close();
-                eventSourceRef.current = null;
-            }
+            disconnect();
+            clearTimeout(fallback);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
         };
     }, [isAuthenticated, fetchUnreadCount, fetchNotifications]);
 

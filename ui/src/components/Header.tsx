@@ -87,7 +87,7 @@ const Header: React.FC = () => {
 
                 </div>
 
-                <div className="hidden lg:flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1 lg:gap-2 shrink-0">
                     <nav className="hidden lg:block">
                         <ul className="flex items-center gap-1">
                             {navItems.map((item) => (
@@ -101,22 +101,7 @@ const Header: React.FC = () => {
                     </nav>
                     {isAuthenticated ? (
                         <>
-                            <NotificationBell isAuthenticated={isAuthenticated} />
-                            <UserAvatarMenu user={user} onLogout={handleLogout} />
-                        </>
-                    ) : (
-                        <Button asChild variant="ghost" size="sm" className="text-foreground">
-                            <Link to="/login">
-                                Login
-                            </Link>
-                        </Button>
-                    )}
-                </div>
-
-                <div className="lg:hidden flex items-center gap-1">
-                    {isAuthenticated ? (
-                        <>
-                            <NotificationBell isAuthenticated={isAuthenticated} />
+                            <NotificationBell key={user?.user_id} isAuthenticated={isAuthenticated} />
                             <UserAvatarMenu user={user} onLogout={handleLogout} />
                         </>
                     ) : (
@@ -130,6 +115,7 @@ const Header: React.FC = () => {
                         variant="ghost"
                         size="icon-sm"
                         onClick={() => setMobileOpen(!mobileOpen)}
+                        className="lg:hidden"
                         aria-label="Toggle menu"
                     >
                         {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
