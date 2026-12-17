@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {loadUI,React} from './ui-render-helper.mjs';
 const {JSDOM}=createRequire(new URL('../ui/package.json',import.meta.url))('jsdom');
 
-function fixture(){
+function fixture(withFilter = false){
  const dom=new JSDOM('<button id="first">Delete first file</button><button id="second">Delete second file</button><button id="cancel">Cancel</button>');
  const {document,HTMLElement}=dom.window,focusRef={current:null};
  const Content=()=>null,Button=()=>null;
@@ -14,7 +14,10 @@ function fixture(){
   './ui/button':{Button},
  },{document,HTMLElement}).default;
  const changed=[];let confirmed=0;
- const tree=Component({open:true,onOpenChange:v=>changed.push(v),title:'Delete file?',description:'Local fixture only',onConfirm:()=>confirmed++});
+ const filter = document.createElement('input');
+ filter.setAttribute('aria-label', 'Filter files');
+ document.body.appendChild(filter);
+ const tree=Component({fallbackFocusRef: withFilter ? {current:filter} : undefined, open:true,onOpenChange:v=>changed.push(v),title:'Delete file?',description:'Local fixture only',onConfirm:()=>confirmed++});
  let content;const buttons=[];
  function visit(node){if(!node||typeof node!=='object')return;if(Array.isArray(node)){node.forEach(visit);return;}if(node.type===Content)content=node;if(node.type===Button)buttons.push(node);visit(node.props?.children);}
  visit(tree);assert.ok(content);assert.equal(buttons.length,2);
@@ -45,4 +48,20 @@ test('long IDs can wrap inside a constrained confirmation without widening its a
  assert.match(content.props.className,/grid-cols-1/);
  assert.match(content.props.className,/overflow-wrap:anywhere/);
  assert.match(content.props.className,/overflow-y-auto/);
+});
+
+test('a removed file returns focus to the filter, while cancel still returns to its row', () => {
+ const f = fixture(true);
+ const row = f.document.getElementById('first');
+ const cancel = f.document.getElementById('cancel');
+ row.focus();
+ f.open();
+ cancel.focus();
+ f.close();
+ assert.equal(f.document.activeElement, row);
+ f.open();
+ cancel.focus();
+ row.remove();
+ assert.equal(f.close().prevented, true);
+ assert.equal(f.document.activeElement, f.document.querySelector('input'));
 });

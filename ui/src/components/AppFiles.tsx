@@ -44,6 +44,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey, canWrite = true }) => {
     const [search, setSearch] = useState('');
     const [pendingDelete, setPendingDelete] = useState<FileObject | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
+    const filterRef = useRef<HTMLInputElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const load = useCallback(async () => {
@@ -184,6 +185,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey, canWrite = true }) => {
             <CardContent>
                 <div className="mb-3">
                     <Input
+                        ref={filterRef}
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder="Filter by name, ID, or MIME type"
@@ -312,6 +314,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey, canWrite = true }) => {
             <ConfirmDeleteDialog
                 open={canWrite && !!pendingDelete}
                 onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+                fallbackFocusRef={filterRef}
                 title="Delete file?"
                 description={
                     pendingDelete

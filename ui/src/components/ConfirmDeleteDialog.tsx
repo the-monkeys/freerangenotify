@@ -19,6 +19,7 @@ interface ConfirmDeleteDialogProps {
 	cancelLabel?: string;
 	confirmVariant?: 'destructive' | 'default';
 	loading?: boolean;
+	fallbackFocusRef?: React.RefObject<HTMLElement | null>;
 	onConfirm: () => void | Promise<void>;
 }
 
@@ -31,6 +32,7 @@ const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
 	cancelLabel = 'Cancel',
 	confirmVariant = 'destructive',
 	loading = false,
+	fallbackFocusRef,
 	onConfirm,
 }) => {
 	const openerRef = React.useRef<HTMLElement | null>(null);
@@ -41,9 +43,10 @@ const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
 	const handleCloseAutoFocus = (event: Event) => {
 		const opener = openerRef.current;
 		openerRef.current = null;
-		if (opener?.isConnected) {
+		const target = opener?.isConnected ? opener : fallbackFocusRef?.current;
+		if (target?.isConnected) {
 			event.preventDefault();
-			opener.focus();
+			target.focus();
 		}
 	};
 
