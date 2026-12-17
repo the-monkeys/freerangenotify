@@ -3198,7 +3198,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                         onValueChange={v => { setFilters({ ...filters, status: v === 'scheduled' ? 'pending' : undefined }); setPage(1); }}
                     >
                         <TabsList className="h-auto shrink-0">
-                            <TabsTrigger value="all" className="min-h-11 text-xs">All</TabsTrigger>
+                            <TabsTrigger value="all" className="min-h-11 min-w-11 text-xs">All</TabsTrigger>
                             <TabsTrigger value="scheduled" className="min-h-11 text-xs flex items-center gap-1">
                                 <Clock className="h-3.5 w-3.5" /> Scheduled
                             </TabsTrigger>
