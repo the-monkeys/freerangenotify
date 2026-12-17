@@ -15,6 +15,7 @@ interface EditablePreviewPanelProps {
     activePreviews: Record<string, { data: string; rendered: string; loading: boolean }>;
     savingDefaults: Record<string, boolean>;
     showDefaultActions?: boolean;
+    audience?: string;
     onClose: () => void;
     onRenderPreview: (templateId: string) => void;
     onSaveDefaults: (template: Template) => void;
@@ -151,6 +152,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
     activePreviews,
     savingDefaults,
     showDefaultActions = true,
+    audience,
     onClose,
     onRenderPreview,
     onSaveDefaults,
@@ -217,6 +219,11 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
         >
             {slidePreview ? (
                 <div className="flex flex-col h-full -m-5">
+                    {audience && (
+                        <p aria-label="Preview audience" className="whitespace-pre-line shrink-0 max-h-24 overflow-y-auto border-b border-border px-4 py-2 text-sm font-medium [overflow-wrap:anywhere]">
+                            {audience}
+                        </p>
+                    )}
                     {/* Compact toolbar */}
                     <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-border bg-muted/30 shrink-0">
                         {!hasVariables && (
@@ -229,7 +236,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                                 onClick={() => setShowVariables((v) => !v)}
                                 aria-label={showVariables ? 'Hide Variables' : 'Show Variables'}
                                 aria-expanded={showVariables}
-                                className="flex min-h-11 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors flex-1 text-left sm:min-h-7"
+                                className="flex min-h-11 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors flex-1 text-left"
                             >
                                 <span
                                     aria-hidden="true"
@@ -242,7 +249,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                         )}
                         <Button
                             size="sm"
-                            className="min-h-11 text-xs sm:min-h-7 sm:h-7"
+                            className="min-h-11 text-xs"
                             onClick={() => onRenderPreview(slidePreview.templateId)}
                             disabled={!!currentPreview?.loading}
                         >
@@ -252,7 +259,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                             <Button
                                 size="sm"
                                 variant="outline"
-                                className="min-h-11 text-xs sm:min-h-7 sm:h-7"
+                                className="min-h-11 text-xs"
                                 onClick={() => onSaveDefaults(currentTemplate)}
                                 disabled={!!savingDefaults[currentTemplate.id]}
                             >
@@ -263,7 +270,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                             <Button
                                 size="sm"
                                 variant="ghost"
-                                className="min-h-11 text-xs text-muted-foreground sm:min-h-7 sm:h-7"
+                                className="min-h-11 text-xs text-muted-foreground"
                                 onClick={() => onResetDefaults(currentTemplate)}
                                 disabled={!!savingDefaults[currentTemplate.id]}
                             >
@@ -304,7 +311,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                                                                     onVariableEdit(slidePreview.templateId, varName, e.target.value)
                                                                 }
                                                                 placeholder="https://..."
-                                                                className="min-h-11 text-base sm:min-h-7 sm:h-7 sm:text-xs"
+                                                                className="min-h-11 text-base sm:text-xs"
                                                             />
                                                             {value && (
                                                                 <img
@@ -326,7 +333,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                                                                 onVariableEdit(slidePreview.templateId, varName, e.target.value)
                                                             }
                                                             placeholder="https://..."
-                                                            className="min-h-11 text-base sm:min-h-7 sm:h-7 sm:text-xs"
+                                                            className="min-h-11 text-base sm:text-xs"
                                                         />
                                                     ) : (
                                                         <Input
@@ -336,7 +343,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                                                                 onVariableEdit(slidePreview.templateId, varName, e.target.value)
                                                             }
                                                             placeholder={varName}
-                                                            className="min-h-11 text-base sm:min-h-7 sm:h-7 sm:text-xs"
+                                                            className="min-h-11 text-base sm:text-xs"
                                                         />
                                                     )}
                                                 </div>

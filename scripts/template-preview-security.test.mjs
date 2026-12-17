@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import test from 'node:test';
-import {loadUI, React, renderToStaticMarkup} from './ui-render-helper.mjs';
+import {loadUI, loadUIHandler, React, renderToStaticMarkup} from './ui-render-helper.mjs';
 const require=createRequire(new URL('../ui/package.json',import.meta.url));
 const {JSDOM}=require('jsdom');
 const purifier=require('dompurify')(new JSDOM('').window);
 const overrides={dompurify:purifier};
 const attack='<p>Hello <span contenteditable="true" data-frn-var="customer_name" class="frn-editable">Ada</span></p><img src="data:image/png;base64,broken" onerror="document.body.dataset.probe=\'executed\'"><script>document.body.dataset.probe="executed"</script><a href="javascript:alert(1)">unsafe link</a>';
 
-function panel(channel,html=attack){
+function panel(channel,html=attack,audience){
  const Component=loadUI('components/templates/EditablePreviewPanel.tsx',overrides,{localStorage:{getItem:()=>null}}).default;
  return new JSDOM(renderToStaticMarkup(React.createElement(Component,{
-  slidePreview:{templateId:'owned-template',templateName:'Local review',channel},
+  slidePreview:{templateId:'owned-template',templateName:'Local review',channel},audience,
   templates:[{id:'owned-template',name:'Local review',channel,variables:['customer_name'],body:'Hello {{.customer_name}}'}],
   activePreviews:{'owned-template':{data:'{"customer_name":"Ada"}',rendered:html,loading:false}},savingDefaults:{},
   onClose(){},onRenderPreview(){},onSaveDefaults(){},onResetDefaults(){},onVariableEdit(){},
@@ -52,4 +52,34 @@ test('preview variable bridge rejects unrelated senders, undeclared variables an
  const source={},event={source,data:{type:'frn-var-edit',variable:'customer_name',value:'Ada'}};
  assert.deepEqual(JSON.parse(JSON.stringify(readPreviewVariableEdit(event,source,['customer_name']))),{variable:'customer_name',value:'Ada'});
  for(const changed of [{source:{}},{source:null},{data:{...event.data,variable:'unknown'}},{data:{...event.data,value:{html:'unsafe'}}},{data:{...event.data,type:'other'}}])assert.equal(readPreviewVariableEdit({...event,...changed},source,['customer_name']),null);
+});
+
+test('recipient summary renders as text only on send previews with touch sized toolbar actions',()=>{
+ const doc=panel('in_app','Workshop confirmation','Maya Bennett <maya@example.com>');
+ assert.equal(doc.querySelector('[aria-label="Preview audience"]')?.textContent,'Maya Bennett <maya@example.com>');
+ assert.equal(panel('email').querySelector('[aria-label="Preview audience"]'),null);
+ const toolbar=Array.from(doc.querySelectorAll('button')).filter(b=>/Re-render|Variables|Save Defaults|Reset/.test(b.textContent));
+ assert.ok(toolbar.length>=3);
+ for(const b of toolbar){
+  assert.match(b.className,/min-h-11/);
+  assert.doesNotMatch(b.className,/sm:(min-)?h-7/);
+ }
+});
+test('preview audience follows the active mode without exposing endpoint URLs',()=>{
+ const describe=(overrides)=>loadUIHandler('components/AppNotifications.tsx','describePreviewAudience',{
+  previewSource:'quick',users:[{user_id:'maya',full_name:'Maya Bennett',email:'maya@example.com'}],quickTo:'maya',quickToManual:false,
+  isQuickWebhookLike:false,quickWebhookTarget:'',quickSelectedTemplate:null,selectedUsers:['ravi','maya'],selectedTargets:[],
+  formData:{channel:'in_app'},WEBHOOK_LIKE_CHANNELS:['webhook'],formSelectedTemplate:null,broadcastAudience:'subscribers of topic “workshop”',
+  ...overrides,
+ })();
+ assert.equal(describe({}),'To: Maya Bennett\nmaya@example.com');
+ assert.match(describe({quickTo:''}),/no recipient/i);
+ assert.match(describe({quickToManual:true,quickTo:'ravi@example.com'}),/ravi@example.com/);
+ assert.match(describe({previewSource:'advanced'}),/2 subscribers/);
+ assert.match(describe({previewSource:'advanced',selectedUsers:['ravi']}),/ravi/);
+ assert.match(describe({previewSource:'broadcast'}),/topic.*workshop/);
+ const target='https://hooks.example.com/private';
+ for(const data of [{isQuickWebhookLike:true,quickWebhookTarget:target},{previewSource:'advanced',formData:{channel:'webhook'},selectedTargets:[target]}]){
+  const text=describe(data);assert.match(text,/webhook/i);assert.doesNotMatch(text,/private|maya|ravi/i);
+ }
 });

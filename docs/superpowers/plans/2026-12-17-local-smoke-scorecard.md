@@ -1,6 +1,6 @@
 # FreeRange Notify local release checks, 17 December 2026 IST
 
-**59/76 passed (77.6%). 61/76 executed (80.3%).** 2 failed, 13 unverified and 2 awaiting external access. Release sign-off remains open.
+**60/76 passed (78.9%). 61/76 executed (80.3%).** 1 failed, 13 unverified and 2 awaiting external access. Release sign-off remains open.
 
 The 5 December count of 3/16 measured checkpointed areas. It predates the return of Environments to scope. This new fixed sample tracks four named checkpoints per area plus eight release checks. Each has equal weight regardless of effort. The percentages apply only to these checkpoints. Full case inventory across controls, roles, states and viewports is unfinished. Earlier passes still belong to their original builds. Recheck affected paths on the final candidate.
 
@@ -11,7 +11,7 @@ See the [running record](2026-12-02-local-smoke-resume-context.md) for dates, fi
 | A01 Overview | P Edit description and reload | P | P Viewer cannot save | P Switch apps and retain correct identity | 391, 502–527, 556 |
 | A02 Subscribers | P Edit and preserve ID | P | P Viewer can search without write actions | P Invalid CSV rejected and repeat import skips duplicates | 392, 502–527, 556 |
 | A03 Templates and Library | P Save two versions then roll back to v3 | P | P Viewer can preview without editing | P 85 reference templates retain IDs and versions | 393, 502–527, 556, legacy hash 9319d799a295 |
-| A04 Notifications | P Mailpit attachment matches sent content | P | P Viewer has read-only history | F Show intended recipient before sending from a template | 495–558, missing audience reproduced in output/audience-red.log |
+| A04 Notifications | P Mailpit attachment matches sent content | P | P Viewer has read-only history | P Show intended recipient before sending from a template | 495–558, 17 December preview retest |
 | A05 Files | P Upload then download matching bytes | P | P Viewer can read without uploading | N Physical cleanup of expired files beyond the 410 response | 395, 502–527, 556 |
 | A06 Digest Rules | P Batch per recipient | P | P Viewer history and Editor edit | P Disable queued In-App digest and confirm suppression | 598–660 |
 | A07 Workflows | P Trigger once per reader for 16 topic members | P | P Viewer cannot cancel, Editor can | P Waiting Digest survives worker restart | 665–710, 869, 953 |

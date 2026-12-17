@@ -970,6 +970,27 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
         });
     }, [previewSource]);
 
+    // Keep delivery context outside rendered template data, including on re-render.
+    const describePreviewAudience = () => {
+        if (!previewSource) return undefined;
+        if (previewSource === 'broadcast') return `Audience: ${broadcastAudience}`;
+        const quick = previewSource === 'quick';
+        if (quick ? isQuickWebhookLike : WEBHOOK_LIKE_CHANNELS.includes(formData.channel)) {
+            const count = quick
+                ? (quickWebhookTarget || quickSelectedTemplate?.webhook_target ? 1 : 0)
+                : selectedTargets.length || (formSelectedTemplate?.webhook_target ? 1 : 0);
+            return count ? `${count} webhook endpoint${count === 1 ? '' : 's'} selected` : 'No webhook endpoint selected';
+        }
+        if (!quick && selectedUsers.length > 1) return `${selectedUsers.length} subscribers selected`;
+        const target = quick ? quickTo.trim() : selectedUsers[0] || formData.user_id;
+        if (!target) return 'No recipient selected';
+        const user = quick && quickToManual ? undefined : users.find(u => u.user_id === target);
+        const recipient = user?.full_name
+            ? `${user.full_name}\n${user.email || target}`
+            : user?.email || target;
+        return `To: ${recipient}`;
+    };
+
     const renderTemplatePreview = useCallback(async (template: Template, data: Record<string, any>, source: PreviewSource) => {
         const templateId = template.id;
         const serialized = JSON.stringify(data || {}, null, 2);
@@ -3535,6 +3556,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
 
                 <EditablePreviewPanel
                     slidePreview={slidePreview}
+                    audience={describePreviewAudience()}
                     templates={templates}
                     activePreviews={activePreviews}
                     savingDefaults={{}}
