@@ -67,7 +67,7 @@ func (h *ApplicationHandler) GetCodeSamples(c *fiber.Ctx) error {
 			if channel == "sse" {
 				item.Auth = &integrationSnippet{Title: "Backend: issue a short-lived SSE token", Code: integrationHTTP(lang, base+"/sse/tokens", `{"user_id":"YOUR_USER_ID"}`)}
 				if lang == "javascript" {
-					item.Receiver = &integrationSnippet{Title: "Browser: use only your backend-issued token", Code: "// Get sseToken from your authenticated backend. Never embed an app key.\nconst url = new URL(" + jsonLiteral(base+"/sse") + ");\nurl.searchParams.set('sse_token', sseToken);\nconst stream = new EventSource(url);\nstream.addEventListener('notification', (event) => {\n  console.log(JSON.parse(event.data));\n});\n// Close on logout; obtain a fresh token after expiry.\n// stream.close();"}
+					item.Receiver = &integrationSnippet{Title: "Browser: use only your backend-issued token", Code: "// Get sseToken from your authenticated backend. Never embed an app key.\nconst url = new URL(" + jsonLiteral(base+"/sse") + ");\nurl.searchParams.set('app_id', " + jsonLiteral(appID) + ");\nurl.searchParams.set('sse_token', sseToken);\nconst stream = new EventSource(url);\nstream.addEventListener('notification', (event) => {\n  console.log(JSON.parse(event.data));\n});\n// Close on logout; obtain a fresh token after expiry.\n// stream.close();"}
 				}
 			}
 			channels[channel] = item

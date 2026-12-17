@@ -589,6 +589,9 @@ func (h *ApplicationHandler) UpdateSettings(c *fiber.Ctx) error {
 		}
 	}
 	settings, err := dto.MergeSettingsPatch(*currentSettings, c.Body(), req.ClearSecrets)
+	if err == application.ErrStreamOrigin {
+		return errors.BadRequest(err.Error())
+	}
 	if err != nil {
 		return errors.BadRequest("Invalid secret clear operation")
 	}

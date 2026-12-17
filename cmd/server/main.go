@@ -121,6 +121,7 @@ func main() {
 		Next:   middleware.IsBizPortalRequest,
 		Format: "[${time}] ${status} - ${latency} ${method} ${path}\n",
 	}))
+	app.Use(c.SSEHandler.StreamPreflight)
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:  "*",
 		AllowHeaders:  "Origin, Content-Type, Accept, Authorization, X-API-Key, Idempotency-Key, X-Idempotency-Key",

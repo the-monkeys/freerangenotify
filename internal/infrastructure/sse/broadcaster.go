@@ -268,8 +268,7 @@ func (b *Broadcaster) HandleSSE(c *fiber.Ctx, userID string, identities ...Clien
 	c.Set("Content-Type", "text/event-stream")
 	c.Set("Cache-Control", "no-cache")
 	c.Set("Connection", "keep-alive")
-	c.Set("Access-Control-Allow-Origin", "*")
-	c.Set("Access-Control-Allow-Headers", "Cache-Control")
+	// Origin headers are owned by the HTTP handler and must stay app-scoped.
 
 	// Disable write deadline for long-lived stream
 	if c.Context().Conn() != nil {

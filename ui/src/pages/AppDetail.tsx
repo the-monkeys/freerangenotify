@@ -9,6 +9,7 @@ import { useAppProviders } from '../hooks/use-app-providers';
 import type { Application, ApplicationSettings, Workflow as WorkflowType } from '../types';
 
 import { Button } from '../components/ui/button';
+import { StreamOrigins } from '../components/apps/StreamOrigins';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
@@ -424,7 +425,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                         await fetchAppDetails();
                                         toast.success('Settings saved successfully!');
                                     } catch (err: any) {
-                                        toast.error('Error saving settings: ' + (err.response?.data?.message || err.message));
+                                        toast.error('Error saving settings: ' + (err.response?.data?.error?.message || err.response?.data?.message || err.message));
                                     }
                                 }}
                                 className="space-y-4 max-lg:[&_[data-slot=input]]:min-h-11 max-lg:[&_[data-slot=select-trigger]]:min-h-11 max-lg:[&_[data-slot=button]]:min-h-11 max-lg:[&_[data-slot=checkbox]]:after:-inset-[15px]"
@@ -594,6 +595,11 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                         <AccordionTrigger className="text-base font-semibold hover:no-underline">Authentication & Security</AccordionTrigger>
                                         <AccordionContent className="pt-4 pb-4">
                                             <div className="space-y-4">
+                                                <StreamOrigins
+                                                    origins={settings.stream_origins}
+                                                    saved={app.settings?.stream_origins}
+                                                    onChange={origins => setSettings({ ...settings, stream_origins: origins })}
+                                                />
                                                 <div className="space-y-2">
                                                     <Label htmlFor="validationUrl">Validation URL (Zero-Trust API)</Label>
                                                     <Input

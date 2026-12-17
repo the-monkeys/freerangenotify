@@ -15,6 +15,9 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
+      // Forward preflights to the API instead of letting the dev server
+      // reflect a loopback origin before app-specific rules run.
+      cors: false,
       headers: { "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" },
       port: 3000,
       host: "0.0.0.0",

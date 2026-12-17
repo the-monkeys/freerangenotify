@@ -414,6 +414,11 @@ func (h *SSEHandler) Connect(c *fiber.Ctx) error {
 		}
 	}
 
+	if !identity.Dashboard && !identity.Playground {
+		if err := h.checkStreamOrigin(c, identity.AppID, sseToken != ""); err != nil {
+			return err
+		}
+	}
 	if h.broadcaster == nil {
 		return c.Status(503).JSON(fiber.Map{"error": "SSE streaming unavailable"})
 	}

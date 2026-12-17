@@ -63,6 +63,7 @@ export interface ChangePasswordRequest {
 }
 
 export interface ApplicationSettings {
+    stream_origins?: string[];
   secret_configured?: Record<string, boolean>;
     rate_limit?: number;
     retry_attempts?: number;
