@@ -1004,3 +1004,9 @@ All rows refer to the same retained local project and fictional Cedar Parcel Dis
 - Two failing UI tests and two failing API subcases reproduced the defect. All 11 DTO tests and 23 focused UI tests then passed, as did TypeScript and Vite with the existing bundle size warning. Activated API eventmap-1217 and the verified UI files in the existing project only.
 - Inbuilt browser retest after reload at each step showed both names after invalid input, only reading.reserved after deleting its sibling, and {} after clearing. Storage confirmed zero mappings, unchanged other settings (569f1543bf33), 16 readers, 18 executions and no notifications. The 90 Northstar records still match 9319d799a295 including 85 original v1 IDs. No signed inbound event fired during this editor check.
 - Settings fits at 390, 768 and 1440 CSS pixels. Save Configuration and several other fields measured only 32 pixels tall on mobile and tablet. Tracking that separately.
+
+### 17 December 2026 IST - Settings touch and keyboard checks
+
+- Confirmed a 32 px submit button, inputs and selects in the dashboard Settings form. Enlarged small-screen targets within this form, including the six checkbox labels, and connected Method and Token Placement labels to the two conditional dropdowns.
+- Regression failed on the original form and passed with the other 23 focused tests. TypeScript and Vite passed. Applied the one byte-checked UI file to the same project.
+- The inbuilt browser measured 44 px inputs, select triggers, checkbox labels and Save Configuration at 390 and 768. At 1440 the original 32 px inputs, triggers and submit remained. No horizontal page overflow at any width. Opening Method showed POST and GET. Token Placement showed five choices. Escape dismissed both. The example.invalid draft was discarded without saving and the original validation URL was still empty on reload.

@@ -3,10 +3,10 @@ import test from 'node:test';
 import {loadUI,React} from './ui-render-helper.mjs';
 
 // Exercise the actual page's panel binding; replace only router/auth/query boundaries.
-function panelKeys(tab,environment){
+function panelKeys(tab,environment, inspect = () => {}){
  let stateIndex=0;
- const app={app_id:'owned-app',app_name:'Local scope review',api_key:'dashboard:owned-app',settings:{},role:'owner'};
- const hooks={...React,useState:initial=>{const index=stateIndex++;return [index===0?app:index===1?false:typeof initial==='function'?initial():initial,()=>{}];},useRef:value=>({current:value}),useEffect(){},useCallback:fn=>fn,useMemo:fn=>fn()};
+ const app={app_id:'owned-app',app_name:'Local scope review',api_key:'dashboard:owned-app',settings:{validation_url:'https://example.invalid/check'},role:'owner'};
+ const hooks={...React,useState:initial=>{const index=stateIndex++;return [index===0?app:index===1?false:index===6?app.settings:typeof initial==='function'?initial():initial,()=>{}];},useRef:value=>({current:value}),useEffect(){},useCallback:fn=>fn,useMemo:fn=>fn()};
  const Page=loadUI('pages/AppDetail.tsx',{
   react:hooks,'react-router-dom':{useParams:()=>({id:'owned-app'}),useNavigate:()=>()=>{},useSearchParams:()=>[new URLSearchParams({tab,...environment?{environment}:{}}),()=>{}]},
   '../services/api':{},'../contexts/AuthContext':{useAuth:()=>({user:{user_id:'owner'}})},
@@ -14,7 +14,7 @@ function panelKeys(tab,environment){
   '../hooks/use-api-query':{useApiQuery:()=>({data:null})},
  }).default;
  const page=Page();const tree=page.type(page.props);const keys=[];
- const visit=node=>{if(!node||typeof node!=='object')return;if(Array.isArray(node)){node.forEach(visit);return;}if(node.props?.apiKey)keys.push(node.props.apiKey);visit(node.props?.children);};visit(tree);return keys;
+ const visit=node=>{if(!node||typeof node!=='object')return;if(Array.isArray(node)){node.forEach(visit);return;}if(node.props)inspect(node);if(node.props?.apiKey)keys.push(node.props.apiKey);visit(node.props?.children);};visit(tree);return keys;
 }
 for(const tab of ['templates','users','notifications','files','digest-rules','topics','workflows','schedules']){
  test(`${tab} receives the selected environment reference`,()=>assert.deepEqual(panelKeys(tab,'development-id'),['dashboard:owned-app:development-id']));
@@ -41,4 +41,22 @@ test('Library loading and return navigation retain the selected environment',asy
  assert.deepEqual(calls,['dashboard:owned-app:development-id']);
  const visit=node=>{if(!node||typeof node!=='object')return;if(Array.isArray(node)){node.forEach(visit);return;}const children=node.props?.children;if(Array.isArray(children)&&children.includes('Back to Templates'))node.props.onClick();visit(children);};visit(tree);
  assert.deepEqual(navigation,['/apps/owned-app?tab=templates&environment=development-id']);
+});
+
+
+test('settings save, fields and toggle labels provide large targets on small screens', () => {
+ const nodes = [];
+ panelKeys('settings', '', node => nodes.push(node));
+ const form = nodes.find(n => n.type === 'form' && n.props.onSubmit);
+ assert.ok(form);
+ for (const target of ['input', 'select-trigger', 'button']) {
+  assert.ok(form.props.className.includes('max-lg:[&_[data-slot='+target+']]:min-h-11'), target);
+ }
+ const labels = nodes.filter(n => /^(enableWebhooks|enableAnalytics|emailEnabled|pushEnabled|smsEnabled|whatsappEnabled)$/.test(n.props.htmlFor));
+ assert.equal(labels.length, 6);
+ for (const label of labels) assert.match(label.props.className, /max-lg:min-h-11/);
+ for (const id of ['validationMethod', 'tokenPlacement']) {
+  assert.ok(nodes.some(node => node.props.htmlFor === id), id);
+  assert.ok(nodes.some(node => node.props.id === id), id);
+ }
 });

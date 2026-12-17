@@ -422,7 +422,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                         toast.error('Error saving settings: ' + (err.response?.data?.message || err.message));
                                     }
                                 }}
-                                className="space-y-4"
+                                className="space-y-4 max-lg:[&_[data-slot=input]]:min-h-11 max-lg:[&_[data-slot=select-trigger]]:min-h-11 max-lg:[&_[data-slot=button]]:min-h-11 max-lg:[&_[data-slot=checkbox]]:after:-inset-[15px]"
                             >
                                 <Accordion type="multiple" defaultValue={["core-settings", "auth-security", "email-channel"]} className="w-full space-y-4">
                                     <AccordionItem value="core-settings" className="border bg-card rounded-lg px-4">
@@ -476,7 +476,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                             checked={!!settings.enable_webhooks}
                                                             onCheckedChange={(checked) => setSettings({ ...settings, enable_webhooks: !!checked })}
                                                         />
-                                                        <Label htmlFor="enableWebhooks" className="font-medium cursor-pointer">
+                                                        <Label htmlFor="enableWebhooks" className="font-medium cursor-pointer max-lg:min-h-11">
                                                             Enable Webhooks
                                                         </Label>
                                                     </div>
@@ -486,7 +486,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                             checked={!!settings.enable_analytics}
                                                             onCheckedChange={(checked) => setSettings({ ...settings, enable_analytics: !!checked })}
                                                         />
-                                                        <Label htmlFor="enableAnalytics" className="font-medium cursor-pointer">
+                                                        <Label htmlFor="enableAnalytics" className="font-medium cursor-pointer max-lg:min-h-11">
                                                             Enable Analytics
                                                         </Label>
                                                     </div>
@@ -619,7 +619,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                                         }
                                                                     })}
                                                                 >
-                                                                    <SelectTrigger className="text-sm">
+                                                                    <SelectTrigger id="validationMethod" className="text-sm">
                                                                         <SelectValue />
                                                                     </SelectTrigger>
                                                                     <SelectContent>
@@ -642,7 +642,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                                         }
                                                                     })}
                                                                 >
-                                                                    <SelectTrigger className="text-sm">
+                                                                    <SelectTrigger id="tokenPlacement" className="text-sm">
                                                                         <SelectValue />
                                                                     </SelectTrigger>
                                                                     <SelectContent>
@@ -942,7 +942,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                             }
                                                         })}
                                                     />
-                                                    <Label htmlFor="emailEnabled" className="cursor-pointer">Email Enabled</Label>
+                                                    <Label htmlFor="emailEnabled" className="cursor-pointer max-lg:min-h-11">Email Enabled</Label>
                                                 </div>
 
                                                 <div className="flex items-center space-x-3">
@@ -957,7 +957,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                             }
                                                         })}
                                                     />
-                                                    <Label htmlFor="pushEnabled" className="cursor-pointer">Push Enabled</Label>
+                                                    <Label htmlFor="pushEnabled" className="cursor-pointer max-lg:min-h-11">Push Enabled</Label>
                                                 </div>
 
                                                 <div className="flex items-center space-x-3">
@@ -972,7 +972,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                             }
                                                         })}
                                                     />
-                                                    <Label htmlFor="smsEnabled" className="cursor-pointer">SMS Enabled</Label>
+                                                    <Label htmlFor="smsEnabled" className="cursor-pointer max-lg:min-h-11">SMS Enabled</Label>
                                                 </div>
 
                                                 <div className="flex items-center space-x-3">
@@ -987,7 +987,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                             }
                                                         })}
                                                     />
-                                                    <Label htmlFor="whatsappEnabled" className="cursor-pointer">WhatsApp Enabled</Label>
+                                                    <Label htmlFor="whatsappEnabled" className="cursor-pointer max-lg:min-h-11">WhatsApp Enabled</Label>
                                                 </div>
                                             </div>
                                         </div>
