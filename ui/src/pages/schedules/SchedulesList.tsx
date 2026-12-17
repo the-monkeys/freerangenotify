@@ -1,3 +1,4 @@
+import { loadWorkflowCatalog } from '../../lib/workflowCatalog';
 import { useWorkflowAccess } from '../workflows/useWorkflowAccess';
 import React, { useId, useState } from 'react';
 import { workflowsAPI, applicationsAPI, topicsAPI } from '../../services/api';
@@ -78,7 +79,7 @@ const SchedulesList: React.FC<SchedulesListProps> = ({ apiKey: propApiKey, embed
     );
 
     const { data: workflowsData } = useApiQuery(
-        () => workflowsAPI.list(apiKey!, 100, 0),
+        () => loadWorkflowCatalog(apiKey!),
         [apiKey],
         { enabled: !!apiKey }
     );

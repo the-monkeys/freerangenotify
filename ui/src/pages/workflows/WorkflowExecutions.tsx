@@ -1,3 +1,4 @@
+import { loadWorkflowCatalog } from '../../lib/workflowCatalog';
 import { useWorkflowAccess } from './useWorkflowAccess';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -81,7 +82,7 @@ const WorkflowExecutions: React.FC = () => {
     );
 
     const { data: workflowsData } = useApiQuery(
-        () => workflowsAPI.list(apiKey!, 100, 0),
+        () => loadWorkflowCatalog(apiKey!),
         [apiKey],
         { enabled: !!apiKey }
     );

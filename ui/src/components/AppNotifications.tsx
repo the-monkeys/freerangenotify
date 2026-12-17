@@ -1,9 +1,10 @@
+import { loadWorkflowCatalog } from '../lib/workflowCatalog';
 import { localWorkflows } from '../lib/dashboardScope';
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { expireApiQueryCache, getApiQueryCacheRevision, mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
 import { mergeFetchedHistory, startHistoryRevalidation, upsertCreatedHistory } from '../lib/history-revalidation';
 import { useBillingState } from '../hooks/use-billing-state';
-import { billingAPI, notificationsAPI, usersAPI, templatesAPI, quickSendAPI, workflowsAPI, topicsAPI, digestRulesAPI, mediaAPI } from '../services/api';
+import { billingAPI, notificationsAPI, usersAPI, templatesAPI, quickSendAPI, topicsAPI, digestRulesAPI, mediaAPI } from '../services/api';
 import type { Notification, NotificationRequest, Template, BroadcastNotificationRequest } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import VerifyPhoneDialog from './VerifyPhoneDialog';
@@ -168,7 +169,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
 
     // 4. Workflows
     const { data: workflowsData } = useApiQuery(
-        () => workflowsAPI.list(apiKey, 100, 0),
+        () => loadWorkflowCatalog(apiKey),
         [apiKey],
         { cacheKey: `workflows-list-${apiKey}`, staleTime: 60000 }
     );

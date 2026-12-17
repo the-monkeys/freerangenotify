@@ -1,3 +1,4 @@
+import { loadWorkflowCatalog } from '../../lib/workflowCatalog';
 import { duplicateWorkflowSteps } from '../../lib/workflow-branches';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -75,8 +76,8 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
     const debouncedSearch = useDebounce(search, 150); // Faster live search feel
 
     // Data
-    const { data, loading, refetch } = useApiQuery(
-        () => workflowsAPI.list(apiKey!, 100, 0),
+    const { data, loading, error, refetch } = useApiQuery(
+        () => loadWorkflowCatalog(apiKey!),
         [apiKey],
         {
             enabled: !!apiKey,
@@ -233,7 +234,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
             {embedded && (
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-sm text-muted-foreground">
-                        {total} workflow{total !== 1 ? 's' : ''}
+                        {error ? 'Workflows unavailable' : loading ? 'Loading workflows…' : `${total} workflow${total !== 1 ? 's' : ''}`}
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                         <Button type="button" variant="outline" className="min-h-11" onClick={() => navigate(withDashboardScope('/workflows/executions', apiKey))}>
@@ -295,18 +296,27 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                     {/* Loading */}
                     {loading && <SkeletonTable rows={5} columns={6} />}
 
+                    {!loading && error && (
+                        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+                            Could not load the complete workflow list.
+                            <Button type="button" className="min-h-11" variant="outline" onClick={() => void refetch()}>
+                                Retry workflows
+                            </Button>
+                        </div>
+                    )}
+
                     {/* Empty */}
-                    {!loading && workflows.length === 0 && (
+                    {!loading && !error && workflows.length === 0 && (
                         <EmptyState
-                            title="No workflows yet"
-                            description={canWrite ? "Create your first multi-step notification flow" : "No workflows match this view."}
+                            title={total ? "No matching workflows" : "No workflows yet"}
+                            description={total ? "Try another name or status." : canWrite ? "Create your first multi-step notification flow" : "No workflows match this view."}
                             icon={<WorkflowIcon className="h-12 w-12" />}
-                            action={canWrite ? { label: 'Create Workflow', onClick: () => navigate(withDashboardScope('/workflows/new', apiKey)) } : undefined}
+                            action={canWrite && !total ? { label: 'Create Workflow', onClick: () => navigate(withDashboardScope('/workflows/new', apiKey)) } : undefined}
                         />
                     )}
 
                     {/* Table */}
-                    {!loading && workflows.length > 0 && (
+                    {!loading && !error && workflows.length > 0 && (
                         <div className="border border-border rounded-lg overflow-hidden">
                             <Table>
                                 <TableHeader>

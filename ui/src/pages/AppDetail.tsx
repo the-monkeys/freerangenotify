@@ -1,8 +1,9 @@
+import { loadWorkflowCatalog } from '../lib/workflowCatalog';
 import { localWorkflows } from '../lib/dashboardScope';
 import { channelSettingsPatch } from "../lib/channelSettingsPatch";
 import React, { lazy, Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { Navigate, useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { applicationsAPI, workflowsAPI } from '../services/api';
+import { applicationsAPI } from '../services/api';
 import { useAppProviders } from '../hooks/use-app-providers';
 import type { Application, ApplicationSettings, Workflow as WorkflowType } from '../types';
 
@@ -121,7 +122,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
     }, [activeTab, isOwner]);
 
     const { data: workflowsData } = useApiQuery(
-        () => workflowsAPI.list(app!.api_key, 100, 0),
+        () => loadWorkflowCatalog(app!.api_key),
         [app?.api_key, activeTab, canManageApp],
         {
             enabled: canManageApp && !!app?.api_key && activeTab === 'settings',

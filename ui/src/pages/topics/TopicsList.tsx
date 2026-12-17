@@ -1,7 +1,8 @@
+import { loadWorkflowCatalog } from '../../lib/workflowCatalog';
 import { localWorkflows } from '../../lib/dashboardScope';
 import { useWorkflowAccess } from '../workflows/useWorkflowAccess';
 import React, { useState, useCallback, useId } from 'react';
-import { topicsAPI, applicationsAPI, workflowsAPI } from '../../services/api';
+import { topicsAPI, applicationsAPI } from '../../services/api';
 import type { Topic, TopicSubscription, CreateTopicRequest, UpdateTopicRequest, Application, Workflow } from '../../types';
 import { useApiQuery } from '../../hooks/use-api-query';
 import UserSearchSelect from '../../components/UserSearchSelect';
@@ -69,7 +70,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
     );
 
     const { data: workflowsData } = useApiQuery(
-        () => workflowsAPI.list(apiKey!, 100, 0),
+        () => loadWorkflowCatalog(apiKey!),
         [apiKey],
         { enabled: !!apiKey }
     );
