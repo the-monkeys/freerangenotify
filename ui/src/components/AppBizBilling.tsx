@@ -47,7 +47,7 @@ function BillingShell({ apiKey, appId, role, ownerId }: Props) {
     if (!window.dispatchEvent(new Event('billing:payment-mode-change', { cancelable: true })) && !window.confirm('Discard unsaved payment-account credentials?')) return;
     setMode(next);
   }
-  return <section className="min-w-0" aria-label="Business billing">
+  return <section className="billing-workspace min-w-0" aria-label="Business billing">
     <Card className="min-w-0 overflow-visible bg-card/60 shadow-sm">
     <CardHeader className="sticky top-14 z-30 rounded-t-xl bg-card pb-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">

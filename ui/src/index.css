@@ -138,6 +138,19 @@
   }
 }
 
+/* Billing uses compact controls in form cards and nested tab lists. */
+.billing-workspace button:not([role="checkbox"]):not([role="switch"]),
+.billing-workspace select,
+.billing-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]) {
+  min-height: 2.75rem;
+}
+
+.billing-workspace [role="tablist"] {
+  height: auto;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
