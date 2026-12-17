@@ -53,3 +53,29 @@ test('repeated or missing pages and changing counts cannot masquerade as a compl
     assert.equal(calls,2);
   }
 });
+
+test('workflow names may wrap on small screens and both menus have touch sized options',()=>{
+  const Page=loadUI('pages/workflows/WorkflowsList.tsx',{
+    react:{...React,useState:initial=>[typeof initial==='function'?initial():initial,()=>{}],useEffect(){},useMemo:fn=>fn(),useId:()=> 'workflow'},
+    './useWorkflowAccess':{useWorkflowAccess:()=>({canWrite:true})},
+    'react-router-dom':{useSearchParams:()=>[new URLSearchParams()],useNavigate:()=>()=>{}},
+    '../../services/api':{},
+    '../../hooks/use-api-query':{useApiQuery:()=>({data:{workflows:rows.slice(0,1),total:1},loading:false})},
+  },{localStorage:{getItem:()=>null}}).default;
+  const nodes=[];
+  function collect(n){
+    if(Array.isArray(n)) return n.forEach(collect);
+    if(!n?.props) return;
+    nodes.push(n);
+    collect(n.props.children);
+  }
+  collect(Page({apiKey:key,appId:'cedar',embedded:true,canWrite:true}));
+  const menu=nodes.find(n=>n.type?.name==='DropdownMenu');
+  assert.equal(menu?.props.modal,false,'do not lock scroll and move the active row under the pointer');
+  const nameCell=nodes.find(n=>Array.isArray(n.props.children)&&n.props.children.includes(rows[0].name));
+  assert.match(nameCell.props.className,/whitespace-normal/);
+  for(const label of ['All Statuses','Draft','Active','Inactive','Edit','Duplicate','Delete']){
+    const item=nodes.find(n=>n.props.children===label);
+    assert.ok(item?.props.className?.includes('min-h-11'),label);
+  }
+});

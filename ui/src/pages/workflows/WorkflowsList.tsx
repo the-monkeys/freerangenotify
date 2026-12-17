@@ -219,7 +219,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                             Multi-step notification flows
                         </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="grid w-full grid-cols-1 gap-2 min-[390px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
                         <Button type="button" variant="outline" className="min-h-11" onClick={() => navigate(withDashboardScope('/workflows/executions', apiKey))}>
                             Execution History
                         </Button>
@@ -236,7 +236,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                     <p className="text-sm text-muted-foreground">
                         {error ? 'Workflows unavailable' : loading ? 'Loading workflows…' : `${total} workflow${total !== 1 ? 's' : ''}`}
                     </p>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="grid w-full grid-cols-1 gap-2 min-[390px]:grid-cols-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
                         <Button type="button" variant="outline" className="min-h-11" onClick={() => navigate(withDashboardScope('/workflows/executions', apiKey))}>
                             Execution History
                         </Button>
@@ -276,11 +276,11 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                                 <SelectTrigger className="w-full min-h-11" aria-label="Workflow status">
                                     <SelectValue placeholder="Status" />
                                 </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="all">All Statuses</SelectItem>
-                                    <SelectItem value="draft">Draft</SelectItem>
-                                    <SelectItem value="active">Active</SelectItem>
-                                    <SelectItem value="inactive">Inactive</SelectItem>
+                                <SelectContent position="popper" align="start" collisionPadding={12} className="w-(--radix-select-trigger-width)">
+                                    <SelectItem className="min-h-11" value="all">All Statuses</SelectItem>
+                                    <SelectItem className="min-h-11" value="draft">Draft</SelectItem>
+                                    <SelectItem className="min-h-11" value="active">Active</SelectItem>
+                                    <SelectItem className="min-h-11" value="inactive">Inactive</SelectItem>
                                 </SelectContent>
                             </Select>
                         </div>
@@ -289,7 +289,7 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                             placeholder="Search workflows..."
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            className="w-full sm:max-w-xs min-h-11"
+                            className="w-full min-w-0 sm:w-auto sm:flex-1 min-h-11"
                         />
                     </div>
 
@@ -339,19 +339,19 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                                                 className={linked || !canWrite ? undefined : "cursor-pointer hover:bg-muted/50"}
                                                 onClick={linked || !canWrite ? undefined : () => navigate(withDashboardScope(`/workflows/${w.id}`, apiKey))}
                                             >
-                                                <TableCell className="font-medium">
+                                                <TableCell className="font-medium whitespace-normal [overflow-wrap:anywhere]">
                                                     {w.name}
                                                     {linked && <span className="block text-xs font-normal text-muted-foreground">Linked · read-only</span>}
                                                 </TableCell>
                                                 <TableCell className="hidden md:table-cell">
-                                                    <code className="text-xs bg-muted px-1.5 py-0.5 rounded">
+                                                    <code className="whitespace-normal [overflow-wrap:anywhere] text-xs bg-muted px-1.5 py-0.5 rounded">
                                                         {w.trigger_id}
                                                     </code>
                                                 </TableCell>
                                                 <TableCell onClick={(e) => e.stopPropagation()}>
                                                     <div className="flex items-center gap-2">
                                                         {canWrite && !linked && (
-                                                            <Switch aria-label={`Toggle ${w.name}`} checked={w.status === 'active'} onCheckedChange={() => handleToggleStatus(w)} />
+                                                            <Switch className="relative after:absolute after:-inset-x-[7px] after:-inset-y-[14px]" aria-label={`Toggle ${w.name}`} checked={w.status === 'active'} onCheckedChange={() => handleToggleStatus(w)} />
                                                         )}
                                                         <Badge variant="outline">{w.status}</Badge>
                                                     </div>
@@ -363,21 +363,21 @@ const WorkflowsList: React.FC<WorkflowsListProps> = ({ apiKey: propApiKey, appId
                                                 </TableCell>
                                                 <TableCell onClick={(e) => e.stopPropagation()}>
                                                     {canWrite && !linked && (
-                                                        <DropdownMenu>
+                                                        <DropdownMenu modal={false}>
                                                             <DropdownMenuTrigger asChild>
                                                                 <Button type="button" aria-label={`Actions for ${w.name}`} variant="ghost" size="sm" className="h-11 w-11 p-0">
                                                                     <MoreHorizontal className="h-4 w-4" />
                                                                 </Button>
                                                             </DropdownMenuTrigger>
                                                             <DropdownMenuContent align="end">
-                                                                <DropdownMenuItem onClick={() => navigate(withDashboardScope(`/workflows/${w.id}`, apiKey))}>
+                                                                <DropdownMenuItem className="min-h-11" onClick={() => navigate(withDashboardScope(`/workflows/${w.id}`, apiKey))}>
                                                                     Edit
                                                                 </DropdownMenuItem>
-                                                                <DropdownMenuItem onClick={() => handleDuplicate(w)}>
+                                                                <DropdownMenuItem className="min-h-11" onClick={() => handleDuplicate(w)}>
                                                                     Duplicate
                                                                 </DropdownMenuItem>
                                                                 <DropdownMenuItem
-                                                                    className="text-destructive"
+                                                                    className="min-h-11 text-destructive"
                                                                     onClick={() => setDeleteTarget(w)}
                                                                 >
                                                                     Delete
