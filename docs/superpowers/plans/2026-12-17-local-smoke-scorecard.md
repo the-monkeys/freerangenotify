@@ -1,6 +1,6 @@
 # FreeRange Notify local release checks, 17 December 2026 IST
 
-**60/76 passed (78.9%). 61/76 executed (80.3%).** 1 failed, 13 unverified and 2 awaiting external access. Release sign-off remains open.
+**61/76 passed (80.3%). 62/76 executed (81.6%).** 1 failed, 12 unverified and 2 awaiting external access. Release sign-off remains open.
 
 The 5 December count of 3/16 measured checkpointed areas. It predates the return of Environments to scope. This new fixed sample tracks four named checkpoints per area plus eight release checks. Each has equal weight regardless of effort. The percentages apply only to these checkpoints. Full case inventory across controls, roles, states and viewports is unfinished. Earlier passes still belong to their original builds. Recheck affected paths on the final candidate.
 
@@ -17,11 +17,11 @@ See the [running record](2026-12-02-local-smoke-resume-context.md) for dates, fi
 | A07 Workflows | P Trigger once per reader for 16 topic members | P | P Viewer cannot cancel, Editor can | P Waiting Digest survives worker restart | 665–710, 869, 953 |
 | A08 Schedules | P Observe live scheduled execution | P | P Viewer has read-only history | N Daylight-saving gap and repeat behavior on live worker | 398, 873, 886–887 |
 | A09 Topics | P Add, reload, remove member | P | P Viewer can only read audience | P Search and clear selection across 15 + 1 entries | 399, 874, 941 |
-| A10 Team | P Join with fresh invitation code | P | P Revoked viewer loses access | N Reproduce first-code entry consistently after inconclusive run | 870–872, 878 |
+| A10 Team | P Join with fresh invitation code | P | P Revoked viewer loses access | P Accept first code during invitation without resend | 870–872, 878, 17 December Amelia verification |
 | A11 Providers | P Register and select configured provider | P | P Viewer has no register or remove action | P Discord readback through relay with PNG, file, link and poll text | 550–558, 595–596 |
 | A12 Import | P Link templates and verify after reload | P | P Restricted roles cannot change resource links | P Unlink and recheck source and target | 875, 961–975 |
 | A13 Settings | P Save retry configuration and reload | P | P Restrict changes to Owner and Admin | P Keyboard operate SMS and OTP sections independently | 281, 405, 875, 1008–1012 |
-| A14 Integration | P Owner key rotation invalidates earlier key | P | P Viewer cannot reveal key | F Per-app browser origin control and proxy consistency | 294–297, 364, 875–876, 17 December SSE passed, wider API pending |
+| A14 Integration | P Owner key rotation invalidates earlier key | P | P Viewer cannot reveal key | F Per-app browser origin control and proxy consistency | 294–297, 364, 875–876, 17 December two live SSE policies, wider API pending |
 | A15 Billing Setup | P Mock INR 147.50 checkout | P | N Restricted role in enabled billing fixture | P Partial and full refund with replay protection | 490–494 |
 | A16 Billing & Licensing | P Filter by app and return to All | P | N Restricted role on enabled account | N End-to-end usage metering and balance reconciliation | 403, 494 |
 | ENV Environments | P Promote resources with linked references | P | P Only Owner sees management | N Partial promotion under contention across separate processes | 860–865, 954 |
@@ -40,7 +40,7 @@ See the [running record](2026-12-02-local-smoke-resume-context.md) for dates, fi
 ## Scope and next actions
 
 - Baseline on 17 December before the preview retest was 59 P, 2 F, 13 N and 2 B. Keep the denominator fixed and log status changes. Historical UI regression evidence includes 575 passes in output/dec17-post-fanout-ui.log. Automated test counts are tracked separately.
-- A14 subscriber SSE passed with two local websites. Wider API behavior and a second live application still need verification. Preserve existing server clients and keep private credentials out of client examples. A permissive preflight alone does not establish access to data.
+- A14 subscriber SSE passed with two local websites, two live apps and a restricted Viewer. Wider API behavior still needs verification. Preserve existing server clients and keep private credentials out of client examples. A permissive preflight alone does not establish access to data.
 - Billing evidence covers scratch mock payments only. Original mounts and 64 fingerprints were restored. Enabled role and metering tests need safe isolation. Keep the original data untouched. ENV concurrency across processes needs a controlled simulation on the existing machine.
 - G07 and G08 wait for Dave's test setup. Both mock paths passed. Push is on hold, WhatsApp is excluded, and Slack and Teams are deferred. Discord relay delivery passed. Native voting and direct worker delivery remain unverified. No live charge was attempted. Record any later scope change separately.
 - Local estimate of 3–5 focused working days assumes a stable shared machine, safe fixture access and no major new defect. No date for externally dependent checks. No CI, push, deployment or production measurement. Fictional users, messages and invoices are excluded from growth and revenue figures.
