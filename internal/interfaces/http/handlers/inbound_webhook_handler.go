@@ -167,8 +167,9 @@ func (h *InboundWebhookHandler) verifyHMAC(body []byte, secret, sigHeader string
 	expectedHex := hex.EncodeToString(expectedMAC.Sum(nil))
 
 	provided := strings.TrimSpace(sigHeader)
-	if strings.HasPrefix(strings.ToLower(provided), "sha256=") {
-		provided = provided[6:]
+	const prefix = "sha256="
+	if len(provided) >= len(prefix) && strings.EqualFold(provided[:len(prefix)], prefix) {
+		provided = provided[len(prefix):]
 	}
 	return hmac.Equal([]byte(provided), []byte(expectedHex))
 }

@@ -2,6 +2,9 @@ package handlers
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -76,5 +79,51 @@ func TestInboundWorkflowSubscriberScope(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestInboundWorkflowSignedBody(t *testing.T) {
+	const secret = "isolated-fixture"
+	const body = `{"event": "reading", "user_id": "reader"}`
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(body))
+	digest := hex.EncodeToString(mac.Sum(nil))
+	for _, tc := range []struct {
+		name, signature, raw string
+		want                 int
+	}{
+		{"legacy bare", digest, body, 202},
+		{"documented", "sha256=" + digest, body, 202},
+		{"mixed prefix", "SHA256=" + digest, body, 202},
+		{"empty", "", body, 401},
+		{"empty digest", "sha256=", body, 401},
+		{"body changed", "sha256=" + digest, body + " ", 401},
+		{"malformed", "sha256==" + digest, body, 401},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			apps := &overviewService{}
+			apps.app.Settings.InboundWebhookConfig = &application.InboundWebhookConfig{Secret: secret, EventMapping: map[string]string{"reading": "test-reading"}}
+			users := &inboundReaderLookup{by: "id", stored: &user.User{AppID: "willow", UserID: workflowReaderID}}
+			runs := &readerTrigger{}
+			handler := NewInboundWebhookHandler(apps, users, runs, zap.NewNop())
+			app := fiber.New()
+			app.Post("/incoming", func(c *fiber.Ctx) error {
+				c.Locals("app_id", "willow")
+				return handler.Receive(c)
+			})
+			req := httptest.NewRequest(http.MethodPost, "/incoming", strings.NewReader(tc.raw))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Webhook-Signature", tc.signature)
+			res, err := app.Test(req)
+			require.NoError(t, err)
+			defer res.Body.Close()
+			require.Equal(t, tc.want, res.StatusCode)
+			if tc.want == 202 {
+				require.Equal(t, []string{workflowReaderID}, runs.users)
+			} else {
+				require.Empty(t, runs.users)
+				require.Empty(t, users.seen)
+			}
+		})
 	}
 }
