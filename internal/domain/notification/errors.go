@@ -15,6 +15,7 @@ var (
 	ErrCannotCancelSent      = errors.New("cannot cancel already sent notification")
 	ErrCannotRetry           = errors.New("notification cannot be retried")
 	ErrMaxRetriesExceeded    = errors.New("maximum retry attempts exceeded")
+	ErrWorkflowTiming        = errors.New("after-send workflows require an immediate notification without repeats")
 	ErrScheduledWorkflow     = errors.New("workflow broadcasts run immediately. Remove the workflow or scheduled_at")
 	ErrInvalidScheduleTime   = errors.New("invalid schedule time")
 	ErrInvalidRecurrence     = errors.New("invalid recurrence rule")
@@ -54,6 +55,7 @@ func IsValidationError(err error) bool {
 		errors.Is(err, ErrInvalidChannel) ||
 		errors.Is(err, ErrInvalidPriority) ||
 		errors.Is(err, ErrEmptyContent) ||
+		errors.Is(err, ErrWorkflowTiming) ||
 		errors.Is(err, ErrScheduledWorkflow) ||
 		errors.Is(err, ErrInvalidScheduleTime) ||
 		errors.Is(err, ErrInvalidRecurrence) ||

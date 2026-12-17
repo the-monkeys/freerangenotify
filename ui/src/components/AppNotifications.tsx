@@ -791,6 +791,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
     // capability matrix in documents/FILE_ATTACHMENTS_GUIDE.md.
     const ATTACHMENT_CAPABLE_CHANNELS = ['email', 'push', 'whatsapp', 'webhook', 'discord', 'slack', 'teams'];
 
+    const workflowSendWarning = !formData.workflow_trigger_id ? ''
+        : WEBHOOK_LIKE_CHANNELS.includes(formData.channel)
+            ? 'Webhook sends cannot start a workflow. Choose None under Trigger workflow after send.'
+            : advScheduleEnabled || advRecurrenceEnabled || formData.scheduled_at || formData.recurrence
+                ? 'This workflow starts immediately. Remove it or turn off scheduling and repeat.'
+                : (selectedUsers.length || (formData.user_id ? 1 : 0)) !== 1
+                    ? 'To start a workflow, select exactly one subscriber. For multiple subscribers, choose None or use Broadcast.'
+                    : '';
+
     const broadcastAudience = formData.channel === 'webhook'
         ? 'the selected webhook endpoints'
         : broadcastTopicKey
@@ -1414,6 +1423,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
     const handleSendNotification = async (e: React.FormEvent) => {
         e.preventDefault();
         if (advSendInFlight.current) return;
+        if (formData.workflow_trigger_id && workflowSendWarning) {
+            toast.error(workflowSendWarning);
+            return;
+        }
 
         if (advScheduleEnabled && !formData.scheduled_at) {
             toast.error('Choose a send time before scheduling.');
@@ -2444,7 +2457,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                     ))}
                                                 </NotificationOptions>
                                             </Select>
-                                            <p className="text-xs text-muted-foreground">Runs workflow for the user after notification is sent (single-user send only)</p>
+                                            {workflowSendWarning ? (
+                                                <p role="alert" className="text-sm text-destructive">{workflowSendWarning}</p>
+                                            ) : (
+                                                <p className="text-xs text-muted-foreground">Starts when the notification is queued. Available for one subscriber with immediate delivery.</p>
+                                            )}
                                         </div>
                                     )}
                                 </div>
@@ -2663,7 +2680,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                         >
                                             Reset
                                         </Button>
-                                        <Button type="submit" className="min-h-11" disabled={advSending} aria-busy={advSending}>
+                                        <Button type="submit" className="min-h-11" disabled={advSending || !!workflowSendWarning} aria-busy={advSending}>
                                             {advSending ? 'Sending...' : advScheduleEnabled ? 'Schedule Notification' : 'Send Notification'}
                                         </Button>
                                     </div>

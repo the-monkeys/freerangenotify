@@ -726,6 +726,10 @@ func (r *SendRequest) Validate() error {
 			return ErrTemplateRequired
 		}
 	}
+	// After-send triggers run on initial enqueue, before any deferred delivery.
+	if r.WorkflowTriggerID != "" && (r.ScheduledAt != nil || r.Recurrence != nil) {
+		return ErrWorkflowTiming
+	}
 	if r.ScheduledAt != nil && r.ScheduledAt.Before(time.Now()) {
 		return ErrInvalidScheduleTime
 	}
