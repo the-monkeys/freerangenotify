@@ -51,6 +51,10 @@ function formatTimezoneLabel(tz: string): string {
     }
 }
 
+function normalizeSearch(text: string): string {
+    return text.trim().toLowerCase().replace(/[\s_]+/g, ' ');
+}
+
 interface TimezonePickerProps {
     value: string;
     onChange: (tz: string) => void;
@@ -69,16 +73,19 @@ export const TimezonePicker: React.FC<TimezonePickerProps> = ({
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState('');
 
-    const filtered = useMemo(() => {
-        if (!search.trim()) return TIMEZONES;
-        const q = search.toLowerCase();
-        return TIMEZONES.filter(tz =>
-            tz.toLowerCase().includes(q) ||
-            formatTimezoneLabel(tz).toLowerCase().includes(q)
-        );
-    }, [search]);
+    // Use the original IDs for saved schedules. Recompute offsets on each open,
+    // without constructing hundreds of Intl formatters on each keypress.
+    const options = useMemo(() => open ? TIMEZONES.map(tz => {
+        const label = formatTimezoneLabel(tz);
+        return { tz, label, searchText: normalizeSearch(label) };
+    }) : [], [open]);
+    const query = normalizeSearch(search);
+    const filtered = query ? options.filter(option => option.searchText.includes(query)) : options;
+    const displayLabel = useMemo(() => {
+        const current = value || Intl.DateTimeFormat().resolvedOptions().timeZone;
+        return options.find(option => option.tz === current)?.label ?? formatTimezoneLabel(current);
+    }, [value, options]);
 
-    const displayValue = value || Intl.DateTimeFormat().resolvedOptions().timeZone;
     const handleSelect = useCallback((tz: string) => {
         onChange(tz);
         setOpen(false);
@@ -96,7 +103,7 @@ export const TimezonePicker: React.FC<TimezonePickerProps> = ({
                     className={cn('h-auto min-h-11 min-w-0 w-full justify-between whitespace-normal text-left font-normal', className)}
                 >
                     <span className="min-w-0 [overflow-wrap:anywhere]">
-                        {value ? formatTimezoneLabel(value) : formatTimezoneLabel(displayValue)}
+                        {displayLabel}
                     </span>
                     <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                 </Button>
@@ -122,7 +129,7 @@ export const TimezonePicker: React.FC<TimezonePickerProps> = ({
                             No timezone found
                         </div>
                     ) : (
-                        filtered.map((tz) => (
+                        filtered.map(({ tz, label }) => (
                             <button
                                 key={tz}
                                 type="button"
@@ -132,7 +139,7 @@ export const TimezonePicker: React.FC<TimezonePickerProps> = ({
                                 )}
                                 onClick={() => handleSelect(tz)}
                             >
-                                {formatTimezoneLabel(tz)}
+                                {label}
                             </button>
                         ))
                     )}

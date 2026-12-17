@@ -1458,3 +1458,9 @@ All rows refer to the same retained local project and fictional Cedar Parcel Dis
 ### 17 December 2026 IST - Serial verification at 53e5f753
 
 - All 104 existing scripts/*.test.mjs files run serially with Node. 634/634 passed, zero skipped, cancelled or failed in 410.96 seconds. No product or test source edits during this run. Local output/dec17-ui-53e5f753.log. Subsequent timezone and empty-state work needs its own retests. Scorecard kept separate from automation totals.
+
+### 17 December 2026 IST - Timezone picker performance and city filters
+
+- New York, Los Angeles and San Juan were missed when typed with spaces. Reproduced in Quick Send and New Schedule. Two new regressions failed. Local component probe (output/zone-bench.mjs) counted 421 formatter constructions on closed render and 421 per key when typing New York. The change only normalizes the filter and keeps original timezone values. Rebuild labels when opening so current offsets are used. New probe counted one closed, 420 on opening, zero for each of eight keystrokes. This measures formatter work in Node, not full page latency.
+- 29 tests plus UI build passed. Applied the one changed source to the same local UI. Inbuilt browser at 320 px in New Schedule and 768 px in scheduled Quick Send. Both passed nine queries including mixed case and spacing, canonical names, GMT+5:30, Calcutta, Kolkata, UTC, San Juan and no match. Keyboard selection returned America/New_York and Asia/Kolkata respectively. Cancelled schedule, returned to zero schedules. Quick Send stayed disabled with missing recipient and time. No writes.
+- Once immediately after cancelling a panel and resetting the viewport the navigation wait expired on the previous Schedules page. No transition or error was visible. After settling, Enter on the visible Notifications link opened the proper tab. Keep separate from the timed compiled samples.
