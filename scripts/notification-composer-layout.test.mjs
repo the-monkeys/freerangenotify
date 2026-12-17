@@ -54,3 +54,16 @@ test('all three send modes constrain long choices, align fields and keep tabs to
     assert.ok(nodes.some(n=>n.props.children===name && n.props.className?.includes('min-h-11')),name);
   }
 });
+
+test('history filters align with the available column and wrap long selected values', () => {
+  const nodes = composer();
+  const group = nodes.find(n => n.props['aria-label'] === 'Notification history filters');
+  assert.ok(group);
+  for (const name of ['Status','Channel','From','To']) {
+    const control = nodes.find(n => n.props.id === 'notificationFilter'+name);
+    assert.match(control.props.className, /w-full/);
+    if (name === 'Status' || name === 'Channel') {
+      assert.match(control.props.className, /whitespace-normal/);
+    }
+  }
+});

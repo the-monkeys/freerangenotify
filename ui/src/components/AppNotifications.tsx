@@ -107,9 +107,9 @@ function sortVariablesByAppearance(variables: string[], body: string): string[] 
 }
 
 // Constrain long names in both selected values and portalled menus.
-const SEND_SELECT_CLASS = 'w-full min-w-0 min-h-11 data-[size=default]:h-auto whitespace-normal text-left [overflow-wrap:anywhere] *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:line-clamp-none';
+const NOTIFICATION_SELECT_CLASS = 'w-full min-w-0 min-h-11 data-[size=default]:h-auto whitespace-normal text-left [overflow-wrap:anywhere] *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:line-clamp-none';
 
-function SendOptions({ children }: React.PropsWithChildren) {
+function NotificationOptions({ children }: React.PropsWithChildren) {
     return (
         <SelectContent
             position="popper" align="start" collisionPadding={12}
@@ -1664,10 +1664,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 }
                                             }
                                         }}>
-                                            <SelectTrigger id="quickTemplate" className={SEND_SELECT_CLASS}>
+                                            <SelectTrigger id="quickTemplate" className={NOTIFICATION_SELECT_CLASS}>
                                                 <SelectValue placeholder="Select a template" />
                                             </SelectTrigger>
-                                            <SendOptions>
+                                            <NotificationOptions>
                                                 {(templates || []).map(t => (
                                                     <SelectItem key={t.id} value={t.id} disabled={t.channel === 'whatsapp'}>
                                                         {t.name} ({t.channel}{t.channel === 'whatsapp' ? ' (Upcoming)' : ''}){appId && t.app_id !== appId ? ' · Linked' : ''}
@@ -1688,7 +1688,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 <SelectItem value="freeform:whatsapp" disabled>
                                                     WhatsApp (Upcoming)
                                                 </SelectItem>
-                                            </SendOptions>
+                                            </NotificationOptions>
                                         </Select>
                                     </div>
                                 </div>
@@ -1886,14 +1886,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                         <div className="space-y-2 border-t border-border/50 pt-4 mt-2">
                                             <Label htmlFor="quickWebhookTarget">Saved webhook provider</Label>
                                             <Select value={quickWebhookTarget} onValueChange={setQuickWebhookTarget}>
-                                                <SelectTrigger id="quickWebhookTarget" className={SEND_SELECT_CLASS}>
+                                                <SelectTrigger id="quickWebhookTarget" className={NOTIFICATION_SELECT_CLASS}>
                                                     <SelectValue placeholder="Select webhook endpoint" />
                                                 </SelectTrigger>
-                                                <SendOptions>
+                                                <NotificationOptions>
                                                     {Object.keys(webhooks).map((name) => (
                                                         <SelectItem key={name} value={name}>{name}</SelectItem>
                                                     ))}
-                                                </SendOptions>
+                                                </NotificationOptions>
                                             </Select>
                                             <WebhookProviderGuidance appId={appId} loading={providersLoading} error={providersError} />
                                         </div>
@@ -1907,15 +1907,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                     <div className="space-y-2">
                                         <Label htmlFor="quickPriority">Priority</Label>
                                         <Select value={quickPriority} onValueChange={setQuickPriority}>
-                                            <SelectTrigger id="quickPriority" className={SEND_SELECT_CLASS}>
+                                            <SelectTrigger id="quickPriority" className={NOTIFICATION_SELECT_CLASS}>
                                                 <SelectValue />
                                             </SelectTrigger>
-                                            <SendOptions>
+                                            <NotificationOptions>
                                                 <SelectItem value="low">Low</SelectItem>
                                                 <SelectItem value="normal">Normal</SelectItem>
                                                 <SelectItem value="high">High</SelectItem>
                                                 <SelectItem value="critical">Critical</SelectItem>
-                                            </SendOptions>
+                                            </NotificationOptions>
                                         </Select>
                                     </div>
                                 </div>
@@ -1928,10 +1928,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                             Use digest rule
                                         </Label>
                                         <Select value={quickDigestRuleId || '__none__'} onValueChange={v => setQuickDigestRuleId(v === '__none__' ? '' : v)}>
-                                            <SelectTrigger id="quickDigestRule" className={SEND_SELECT_CLASS}>
+                                            <SelectTrigger id="quickDigestRule" className={NOTIFICATION_SELECT_CLASS}>
                                                 <SelectValue placeholder="Send immediately (no batching)" />
                                             </SelectTrigger>
-                                            <SendOptions>
+                                            <NotificationOptions>
                                                 <SelectItem value="__none__">Send immediately (no batching)</SelectItem>
                                                 {(digestRules || [])
                                                     .filter(r => r.status === 'active' && r.channel === (quickSelectedTemplate?.channel || 'email'))
@@ -1940,7 +1940,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                             {r.name} ({r.digest_key}, {r.window})
                                                         </SelectItem>
                                                     ))}
-                                            </SendOptions>
+                                            </NotificationOptions>
                                         </Select>
                                         <p className="text-xs text-muted-foreground">Batch this notification with others for the same user. One digest rule at a time.</p>
                                     </div>
@@ -2119,12 +2119,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 }
                                             }}
                                         >
-                                            <SelectTrigger id="advancedChannel" className={SEND_SELECT_CLASS}>
+                                            <SelectTrigger id="advancedChannel" className={NOTIFICATION_SELECT_CLASS}>
                                                 <SelectValue />
                                             </SelectTrigger>
-                                            <SendOptions>
+                                            <NotificationOptions>
                                                 <DeliveryChannelOptions legacyChannels={templates.map(template => template.channel)} />
-                                            </SendOptions>
+                                            </NotificationOptions>
                                         </Select>
                                     </div>
                                     <div className="space-y-2">
@@ -2156,10 +2156,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 }
                                             }}
                                         >
-                                            <SelectTrigger id="advancedTemplate" className={SEND_SELECT_CLASS}>
+                                            <SelectTrigger id="advancedTemplate" className={NOTIFICATION_SELECT_CLASS}>
                                                 <SelectValue placeholder="Select a template" />
                                             </SelectTrigger>
-                                            <SendOptions>
+                                            <NotificationOptions>
                                                 {filteredTemplates.map(t => (
                                                     <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
                                                 ))}
@@ -2178,7 +2178,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 {filteredTemplates.length === 0 && (formData.channel !== 'whatsapp' || (metaApproved.length === 0)) && (
                                                     <div className="px-2 py-3 text-sm text-muted-foreground text-center">No templates for {formData.channel}</div>
                                                 )}
-                                            </SendOptions>
+                                            </NotificationOptions>
                                         </Select>
                                         {filteredTemplates.length === 0 && (formData.channel !== 'whatsapp' || (metaApproved.length === 0)) && (
                                             <p className="text-xs text-amber-600">No templates found for the &quot;{formData.channel}&quot; channel. Create one in the Templates tab.</p>
@@ -2358,15 +2358,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                             value={formData.priority}
                                             onValueChange={(value) => setFormData({ ...formData, priority: value as any })}
                                         >
-                                            <SelectTrigger id="advancedPriority" className={SEND_SELECT_CLASS}>
+                                            <SelectTrigger id="advancedPriority" className={NOTIFICATION_SELECT_CLASS}>
                                                 <SelectValue />
                                             </SelectTrigger>
-                                            <SendOptions>
+                                            <NotificationOptions>
                                                 <SelectItem value="low">Low</SelectItem>
                                                 <SelectItem value="normal">Normal</SelectItem>
                                                 <SelectItem value="high">High</SelectItem>
                                                 <SelectItem value="critical">Critical</SelectItem>
-                                            </SendOptions>
+                                            </NotificationOptions>
                                         </Select>
                                     </div>
                                     {digestRules.length > 0 && formData.channel !== 'webhook' && (
@@ -2376,17 +2376,17 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 Use digest rule
                                             </Label>
                                             <Select value={advDigestRuleId || '__none__'} onValueChange={v => setAdvDigestRuleId(v === '__none__' ? '' : v)}>
-                                                <SelectTrigger id="advancedDigestRule" className={SEND_SELECT_CLASS}>
+                                                <SelectTrigger id="advancedDigestRule" className={NOTIFICATION_SELECT_CLASS}>
                                                     <SelectValue placeholder="Send immediately (no batching)" />
                                                 </SelectTrigger>
-                                                <SendOptions>
+                                                <NotificationOptions>
                                                     <SelectItem value="__none__">Send immediately (no batching)</SelectItem>
                                                     {(digestRules || []).filter(r => r.status === 'active' && r.channel === formData.channel).map(r => (
                                                         <SelectItem key={r.id} value={r.id}>
                                                             {r.name} ({r.digest_key}, {r.window})
                                                         </SelectItem>
                                                     ))}
-                                                </SendOptions>
+                                                </NotificationOptions>
                                             </Select>
                                             <p className="text-xs text-muted-foreground">Batch notifications for the same user. One digest rule per send.</p>
                                         </div>
@@ -2398,15 +2398,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 value={formData.workflow_trigger_id || 'none'}
                                                 onValueChange={(val) => setFormData({ ...formData, workflow_trigger_id: val === 'none' ? '' : val })}
                                             >
-                                                <SelectTrigger id="sendWorkflow" className={SEND_SELECT_CLASS}>
+                                                <SelectTrigger id="sendWorkflow" className={NOTIFICATION_SELECT_CLASS}>
                                                     <SelectValue placeholder="None" />
                                                 </SelectTrigger>
-                                                <SendOptions>
+                                                <NotificationOptions>
                                                     <SelectItem value="none">None</SelectItem>
                                                     {workflows.map((w) => (
                                                         <SelectItem key={w.id} value={w.trigger_id}>{w.name} ({w.trigger_id})</SelectItem>
                                                     ))}
-                                                </SendOptions>
+                                                </NotificationOptions>
                                             </Select>
                                             <p className="text-xs text-muted-foreground">Runs workflow for the user after notification is sent (single-user send only)</p>
                                         </div>
@@ -2507,14 +2507,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                                     }
                                                                 }}
                                                             >
-                                                                <SelectTrigger id="advRepeatFrequency" className={SEND_SELECT_CLASS}>
+                                                                <SelectTrigger id="advRepeatFrequency" className={NOTIFICATION_SELECT_CLASS}>
                                                                     <SelectValue placeholder="Select frequency" />
                                                                 </SelectTrigger>
-                                                                <SendOptions>
+                                                                <NotificationOptions>
                                                                     {recurrencePresets.map(p => (
                                                                         <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>
                                                                     ))}
-                                                                </SendOptions>
+                                                                </NotificationOptions>
                                                             </Select>
                                                         </div>
                                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -2653,10 +2653,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                         }
                                                     }}
                                                 >
-                                                    <SelectTrigger id="broadcastChannel" className={SEND_SELECT_CLASS}>
+                                                    <SelectTrigger id="broadcastChannel" className={NOTIFICATION_SELECT_CLASS}>
                                                         <SelectValue />
                                                     </SelectTrigger>
-                                                    <SendOptions>
+                                                    <NotificationOptions>
                                                         <SelectItem value="email">Email</SelectItem>
                                                         {/* <SelectItem value="push">Push</SelectItem>
                                                         */}
@@ -2664,7 +2664,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                         <SelectItem value="whatsapp" disabled>WhatsApp (Upcoming)</SelectItem>
                                                         <SelectItem value="in_app">In-App</SelectItem>
                                                         <SelectItem value="sse">SSE</SelectItem>
-                                                    </SendOptions>
+                                                    </NotificationOptions>
                                                 </Select>
                                             </div>
                                             <div className="space-y-2">
@@ -2696,10 +2696,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                         }
                                                     }}
                                                 >
-                                                    <SelectTrigger id="broadcastTemplate" className={SEND_SELECT_CLASS}>
+                                                    <SelectTrigger id="broadcastTemplate" className={NOTIFICATION_SELECT_CLASS}>
                                                         <SelectValue placeholder="Select a template" />
                                                     </SelectTrigger>
-                                                    <SendOptions>
+                                                    <NotificationOptions>
                                                         {filteredTemplates.length === 0 && !(formData.channel === 'whatsapp' && (metaApproved.length > 0)) ? (
                                                             <div className="px-2 py-3 text-sm text-muted-foreground text-center">No templates for {formData.channel}</div>
                                                         ) : (
@@ -2718,7 +2718,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                                 ))}
                                                             </>
                                                         )}
-                                                    </SendOptions>
+                                                    </NotificationOptions>
                                                 </Select>
                                             </div>
                                             <div className="space-y-2">
@@ -2727,15 +2727,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                     value={formData.priority}
                                                     onValueChange={(val) => setFormData({ ...formData, priority: val as any })}
                                                 >
-                                                    <SelectTrigger id="broadcastPriority" className={SEND_SELECT_CLASS}>
+                                                    <SelectTrigger id="broadcastPriority" className={NOTIFICATION_SELECT_CLASS}>
                                                         <SelectValue />
                                                     </SelectTrigger>
-                                                    <SendOptions>
+                                                    <NotificationOptions>
                                                         <SelectItem value="low">Low</SelectItem>
                                                         <SelectItem value="normal">Normal</SelectItem>
                                                         <SelectItem value="high">High</SelectItem>
                                                         <SelectItem value="critical">Critical</SelectItem>
-                                                    </SendOptions>
+                                                    </NotificationOptions>
                                                 </Select>
                                             </div>
                                             {digestRules.length > 0 && formData.channel !== 'webhook' && (
@@ -2745,17 +2745,17 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                         Use digest rule
                                                     </Label>
                                                     <Select value={broadcastDigestRuleId || '__none__'} onValueChange={v => setBroadcastDigestRuleId(v === '__none__' ? '' : v)}>
-                                                        <SelectTrigger id="broadcastDigestRule" className={SEND_SELECT_CLASS}>
+                                                        <SelectTrigger id="broadcastDigestRule" className={NOTIFICATION_SELECT_CLASS}>
                                                             <SelectValue placeholder="Send immediately (no batching)" />
                                                         </SelectTrigger>
-                                                        <SendOptions>
+                                                        <NotificationOptions>
                                                             <SelectItem value="__none__">Send immediately (no batching)</SelectItem>
                                                             {(digestRules || []).filter(r => r.status === 'active' && r.channel === formData.channel).map(r => (
                                                                 <SelectItem key={r.id} value={r.id}>
                                                                     {r.name} ({r.digest_key}, {r.window})
                                                                 </SelectItem>
                                                             ))}
-                                                        </SendOptions>
+                                                        </NotificationOptions>
                                                     </Select>
                                                     <p className="text-xs text-muted-foreground">Batch notifications per user. One digest rule per broadcast.</p>
                                                 </div>
@@ -2907,15 +2907,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                     value={broadcastWorkflowTriggerId || 'none'}
                                                     onValueChange={(val) => setBroadcastWorkflowTriggerId(val === 'none' ? '' : val)}
                                                 >
-                                                    <SelectTrigger id="broadcastWorkflow" className={SEND_SELECT_CLASS}>
+                                                    <SelectTrigger id="broadcastWorkflow" className={NOTIFICATION_SELECT_CLASS}>
                                                         <SelectValue placeholder="Send notifications (no workflow)" />
                                                     </SelectTrigger>
-                                                    <SendOptions>
+                                                    <NotificationOptions>
                                                         <SelectItem value="none">Send notifications (no workflow)</SelectItem>
                                                         {workflows.map((w) => (
                                                             <SelectItem key={w.id} value={w.trigger_id ?? w.id}>{w.name} ({w.trigger_id})</SelectItem>
                                                         ))}
-                                                    </SendOptions>
+                                                    </NotificationOptions>
                                                 </Select>
                                                 <p className="text-xs text-muted-foreground">When set, runs the workflow for each recipient instead of sending a single notification.</p>
                                             </div>
@@ -2928,15 +2928,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                     value={broadcastTopicKey || 'all'}
                                                     onValueChange={(val) => setBroadcastTopicKey(val === 'all' ? '' : val)}
                                                 >
-                                                    <SelectTrigger id="broadcastTopic" className={SEND_SELECT_CLASS}>
+                                                    <SelectTrigger id="broadcastTopic" className={NOTIFICATION_SELECT_CLASS}>
                                                         <SelectValue placeholder="All users" />
                                                     </SelectTrigger>
-                                                    <SendOptions>
+                                                    <NotificationOptions>
                                                         <SelectItem value="all">All users</SelectItem>
                                                         {topics.map((t) => (
                                                             <SelectItem key={t.id} value={t.key ?? t.id}>{t.name} ({t.key})</SelectItem>
                                                         ))}
-                                                    </SendOptions>
+                                                    </NotificationOptions>
                                                 </Select>
                                                 <p className="text-xs text-muted-foreground">When set, only subscribers of this topic receive the broadcast or workflow.</p>
                                             </div>
@@ -3117,14 +3117,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                 </div>
 
                 {/* Filter Bar */}
-                <div role="group" aria-label="Notification history filters" className="flex flex-wrap gap-3 items-end mb-4 p-3 bg-muted rounded border border-border">
-                    <div className="space-y-1">
+                <div role="group" aria-label="Notification history filters" className="grid grid-cols-1 min-[440px]:grid-cols-2 xl:grid-cols-4 gap-3 items-end mb-4 p-3 bg-muted rounded border border-border">
+                    <div className="min-w-0 space-y-1">
                         <Label htmlFor="notificationFilterStatus" className="text-xs">Status</Label>
                         <Select value={filters.status || ''} onValueChange={v => { setFilters({ ...filters, status: v || undefined }); setPage(1); }}>
-                            <SelectTrigger id="notificationFilterStatus" className="w-[130px] min-h-11 text-xs">
+                            <SelectTrigger id="notificationFilterStatus" className={NOTIFICATION_SELECT_CLASS}>
                                 <SelectValue placeholder="All" />
                             </SelectTrigger>
-                            <SelectContent>
+                            <NotificationOptions>
                                 <SelectItem value="all">All</SelectItem>
                                 <SelectItem value="pending">Scheduled / Pending</SelectItem>
                                 <SelectItem value="queued">Queued</SelectItem>
@@ -3134,16 +3134,16 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                 <SelectItem value="delivered">Delivered</SelectItem>
                                 <SelectItem value="failed">Failed</SelectItem>
                                 <SelectItem value="read">Read</SelectItem>
-                            </SelectContent>
+                            </NotificationOptions>
                         </Select>
                     </div>
-                    <div className="space-y-1">
+                    <div className="min-w-0 space-y-1">
                         <Label htmlFor="notificationFilterChannel" className="text-xs">Channel</Label>
                         <Select value={filters.channel || ''} onValueChange={v => { setFilters({ ...filters, channel: v || undefined }); setPage(1); }}>
-                            <SelectTrigger id="notificationFilterChannel" className="w-[130px] min-h-11 text-xs">
+                            <SelectTrigger id="notificationFilterChannel" className={NOTIFICATION_SELECT_CLASS}>
                                 <SelectValue placeholder="All" />
                             </SelectTrigger>
-                            <SelectContent>
+                            <NotificationOptions>
                                 <SelectItem value="all">All</SelectItem>
                                 <SelectItem value="email">Email</SelectItem>
                                 {/* <SelectItem value="push">Push</SelectItem>
@@ -3153,19 +3153,19 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                 <SelectItem value="webhook">Webhook</SelectItem>
                                 <SelectItem value="in_app">In-App</SelectItem>
                                 <SelectItem value="sse">SSE</SelectItem>
-                            </SelectContent>
+                            </NotificationOptions>
                         </Select>
                     </div>
-                    <div className="space-y-1">
+                    <div className="min-w-0 space-y-1">
                         <Label htmlFor="notificationFilterFrom" className="text-xs">From date (UTC)</Label>
-                        <Input id="notificationFilterFrom" type="date" className="w-[140px] min-h-11 text-xs" value={filters.from || ''} onChange={e => { setFilters({ ...filters, from: e.target.value || undefined }); setPage(1); }} />
+                        <Input id="notificationFilterFrom" type="date" className="w-full min-w-0 min-h-11 text-xs" value={filters.from || ''} onChange={e => { setFilters({ ...filters, from: e.target.value || undefined }); setPage(1); }} />
                     </div>
-                    <div className="space-y-1">
+                    <div className="min-w-0 space-y-1">
                         <Label htmlFor="notificationFilterTo" className="text-xs">To date (UTC)</Label>
-                        <Input id="notificationFilterTo" type="date" className="w-[140px] min-h-11 text-xs" value={filters.to || ''} onChange={e => { setFilters({ ...filters, to: e.target.value || undefined }); setPage(1); }} />
+                        <Input id="notificationFilterTo" type="date" className="w-full min-w-0 min-h-11 text-xs" value={filters.to || ''} onChange={e => { setFilters({ ...filters, to: e.target.value || undefined }); setPage(1); }} />
                     </div>
                     {(filters.status || filters.channel || filters.from || filters.to) && (
-                        <Button variant="ghost" size="sm" className="min-h-11 text-xs" onClick={() => { setFilters({}); setPage(1); }}>
+                        <Button variant="ghost" size="sm" className="min-h-11 text-xs min-[440px]:col-span-full xl:col-start-5 xl:col-end-auto" onClick={() => { setFilters({}); setPage(1); }}>
                             Clear Filters
                         </Button>
                     )}
