@@ -32,7 +32,7 @@ See the [running record](2026-12-02-local-smoke-resume-context.md) for dates, fi
 - G02 N Final candidate cross-application access regression across all affected routes
 - G03 N All remaining dialogs, dropdowns, long labels and error states across planned breakpoints
 - G04 N Keyboard and focus order, contrast, zoom, landscape and reduced motion across critical paths
-- G05 F Built asset timings, 20 samples and concurrency 1/5/10. Warm samples passed. One full browser navigation still exceeded 3 seconds on the 17 December retest. Timing includes browser automation overhead.
+- G05 F Built assets and concurrency 1/5/10. Duplicate streams and retries fixed. Latest compiled 20 plain and 20 instrumented app entries passed. Follow-up caught a slow 3844 ms homepage render plus a separate 7966 ms delay before navigation. During that latter gap every paired local HTTP read finished within 19 ms. See G05 paired timings in the running record.
 - G06 N Final candidate full automation and live browser regression
 - G07 B Live MSG91 normal SMS with approved test credentials and handset
 - G08 B Live MSG91 OTP with approved test credentials and handset
@@ -46,7 +46,7 @@ The earlier 3/16 count cannot measure the latest work. On this fixed sample the 
 | A05 and A08 | 2 | Automatic timed file removal is absent. Verify scope against the retention contract. The scheduler passed controlled clocks. Live transition evidence requires an isolated clock or a real daylight-saving change. Never change the shared system clock. |
 | A15, A16 and G02 | 4 | Two enabled billing role checks, usage and balance reconciliation, and permission and app separation across the final candidate. Allow 1–2 days including review of the two items above, with an isolated fixture available. |
 | G03 and G04 | 2 | Allow 1–2 days for alignment, overflow, error and long text, dialogs, keyboard, contrast, zoom, landscape and reduced motion across remaining critical paths. The panel patch passed automated checks and inbuilt keyboard retests at five widths after browser recovery. Other dialogs remain in scope. |
-| G01, G05 and G06 | 3 | Allow about one day for upgrade and rollback evidence, built-page performance and final regression. 60 read samples and 60 keyed retry requests passed, with three intended sends and no duplicates. Compiled UI retest had 80 warm passes and a slow full page entry in 1 of 20 runs. Web Vitals remain unmeasured. |
+| G01, G05 and G06 | 3 | Allow about one day for upgrade and rollback evidence, built-page performance and final regression. 60 read samples and 60 keyed retry requests passed, with three intended sends and no duplicates. Warm UI 80/80 passed. Full entry has intermittent delays. Lab LCP, layout shift and interaction event durations measured, including one 3976 ms LCP. No field Web Vitals. |
 | G07 and G08 | 2 | Live SMS and OTP require the designated handset and MSG91 credentials. No live verification date yet. |
 
 The estimate covers focused local work after access resumes. It cannot guarantee a release date, close an unsupported requirement, or substitute for a live transition or provider test.

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { applicationsAPI, tenantsAPI } from '../services/api';
 import type {  CreateApplicationRequest, Tenant } from '../types';
 import { Button } from '../components/ui/button';
@@ -18,7 +18,6 @@ import { clearApplicationCreation, readApplicationCreation, saveApplicationCreat
 import { useApps } from '../contexts/AppsContext';
 
 const AppsListContent: React.FC<{ ownerID: string }> = ({ ownerID }) => {
-  const navigate = useNavigate();
   const { apps, loading, refreshApps } = useApps();
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [pending, setPending] = useState<PendingApplicationCreation | null>(() => readApplicationCreation(ownerID));
@@ -164,26 +163,29 @@ const AppsListContent: React.FC<{ ownerID: string }> = ({ ownerID }) => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {(apps ?? []).map((app) => (
-            <Card
+            <Link
               key={app.app_id}
-              className="cursor-pointer hover:shadow-sm transition-shadow"
-              onClick={() => navigate(`/apps/${app.app_id}`)}
+              to={`/apps/${app.app_id}`}
+              aria-label={app.app_name}
+              className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              <CardContent className="pt-6">
-                <div className="flex justify-between items-start mb-2">
-                  <h4 className="text-base font-semibold text-foreground">{app.app_name}</h4>
-                  <Badge variant="outline" className="text-xs text-muted-foreground">ACTIVE</Badge>
-                </div>
-                <p className="text-muted-foreground text-sm mb-6 min-h-10">
-                  {app.description || 'No description provided.'}
-                </p>
+              <Card className="h-full hover:shadow-sm transition-shadow">
+                <CardContent className="pt-6">
+                  <div className="flex justify-between items-start gap-2 mb-2">
+                    <h4 className="min-w-0 [overflow-wrap:anywhere] text-base font-semibold text-foreground">{app.app_name}</h4>
+                    <Badge variant="outline" className="text-xs text-muted-foreground">ACTIVE</Badge>
+                  </div>
+                  <p className="text-muted-foreground [overflow-wrap:anywhere] text-sm mb-6 min-h-10">
+                    {app.description || 'No description provided.'}
+                  </p>
 
-                <div className="flex justify-between items-center border-t border-border pt-3">
-                  <span className="text-xs text-muted-foreground">ID: {app.app_id.substring(0, 8)}...</span>
-                  <span className="text-accent font-semibold text-xs">Details &rarr;</span>
-                </div>
-              </CardContent>
-            </Card>
+                  <div className="flex justify-between items-center border-t border-border pt-3">
+                    <span className="text-xs text-muted-foreground">ID: {app.app_id.substring(0, 8)}...</span>
+                    <span className="text-accent font-semibold text-xs">Details &rarr;</span>
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
           ))}
         </div>
       )}
