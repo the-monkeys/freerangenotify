@@ -128,15 +128,15 @@ const UserMultiSelect: React.FC<UserMultiSelectProps> = ({
                         )}
                     </Button>
                 </DialogTrigger>
-                <DialogContent className="max-w-4xl max-h-3/4 overflow-y-auto">
+                <DialogContent className="w-[calc(100%-1rem)] max-w-4xl max-h-[90dvh] grid-cols-1 overflow-y-auto [&>[data-slot=dialog-close]]:size-11">
                     <DialogHeader>
-                        <DialogTitle>Select users</DialogTitle>
+                        <DialogTitle className="pr-11">Select users</DialogTitle>
                         <DialogDescription>
                             Search to find users. &quot;Select all&quot; selects every user in the app when the search is empty,
                             or every user matching your search when a term is entered.
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="space-y-3">
+                    <div className="min-w-0 space-y-3">
                         <SearchInputWithClear
                             placeholder="Search by email, name, ID, phone..."
                             value={searchTerm}
@@ -151,7 +151,7 @@ const UserMultiSelect: React.FC<UserMultiSelectProps> = ({
                             <div className="flex gap-2">
                                 <button
                                     type="button"
-                                    className="hover:text-foreground disabled:opacity-50 inline-flex items-center gap-1"
+                                    className="inline-flex min-h-11 items-center gap-1 px-2 hover:text-foreground disabled:opacity-50"
                                     disabled={selectingAll}
                                     onClick={() => void handleSelectAll()}
                                 >
@@ -160,7 +160,7 @@ const UserMultiSelect: React.FC<UserMultiSelectProps> = ({
                                 </button>
                                 <button
                                     type="button"
-                                    className="hover:text-foreground"
+                                    className="min-h-11 min-w-11 px-2 hover:text-foreground"
                                     onClick={() => onChange([])}
                                 >
                                     Clear
@@ -187,17 +187,18 @@ const UserMultiSelect: React.FC<UserMultiSelectProps> = ({
                             {hasSearch && !loading && !error && users.length > 0 && (
                                 <div className="divide-y divide-border">
                                     {users.map((u) => (
-                                        <div key={u.user_id} className="flex items-center justify-between px-3 py-2">
-                                            <div className="min-w-0">
-                                                <div className="font-medium text-foreground truncate">{u.email || 'No email'}</div>
-                                                <div className="text-xs text-muted-foreground truncate">{u.user_id}</div>
-                                            </div>
+                                        <label key={u.user_id} className="flex min-h-11 cursor-pointer items-center justify-between gap-4 px-4 py-2">
+                                            <span className="min-w-0 wrap-anywhere">
+                                                <span className="block font-medium text-foreground">{u.email || 'No email'}</span>
+                                                <span className="block text-xs text-muted-foreground">{u.user_id}</span>
+                                            </span>
                                             <Checkbox
+                                                aria-label={`Select ${u.email || u.user_id}`}
                                                 checked={value.includes(u.user_id)}
                                                 onCheckedChange={() => toggleUser(u)}
                                                 className="border-muted-foreground data-[state=checked]:border-primary"
                                             />
-                                        </div>
+                                        </label>
                                     ))}
                                 </div>
                             )}
@@ -205,11 +206,12 @@ const UserMultiSelect: React.FC<UserMultiSelectProps> = ({
                         {selectedUsers.length > 0 && (
                             <div className="flex flex-wrap gap-2 pt-1">
                                 {selectedUsers.map((user) => (
-                                    <span key={user.user_id} className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/60 px-3 py-1 text-xs text-foreground">
-                                        {user.email || user.user_id}
+                                    <span key={user.user_id} className="inline-flex max-w-full items-center gap-2 rounded-xl border border-border bg-muted/60 px-3 text-xs text-foreground">
+                                        <span className="min-w-0 wrap-anywhere">{user.email || user.user_id}</span>
                                         <button
                                             type="button"
-                                            className="text-muted-foreground hover:text-foreground"
+                                            aria-label={`Remove ${user.email || user.user_id}`}
+                                            className="min-h-11 shrink-0 text-muted-foreground hover:text-foreground"
                                             onClick={() => toggleUser(user)}
                                         >
                                             Remove
