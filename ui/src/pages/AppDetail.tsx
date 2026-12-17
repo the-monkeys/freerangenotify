@@ -1212,13 +1212,13 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                         {isOwner && <>
                             <Card className="border-red-300">
                                 <CardHeader>
-                                    <CardTitle className="text-red-600">Danger Zone</CardTitle>
+                                    <CardTitle className="text-red-800 dark:text-red-200">Danger Zone</CardTitle>
                                 </CardHeader>
                                 <CardContent>
                                     <p className="mb-4 text-muted-foreground text-sm">
                                         Deleting this application will remove all associated data. This action is irreversible.
                                     </p>
-                                    <Button className="min-h-11" onClick={() => setConfirmAction('delete-app')} variant="destructive">
+                                    <Button className="min-h-11 text-red-800 dark:text-red-200" onClick={() => setConfirmAction('delete-app')} variant="destructive">
                                         Delete Application
                                     </Button>
                                 </CardContent>

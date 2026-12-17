@@ -1584,15 +1584,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
 
     const getStatusBadgeClass = (status: string) => {
         switch (status?.toLowerCase()) {
-            case 'sent': return 'bg-green-100 text-green-700 border-green-300';
-            case 'failed': return 'bg-red-100 text-red-700 border-red-300';
-            case 'pending': return 'bg-yellow-100 text-yellow-700 border-yellow-300';
-            case 'queued': return 'bg-blue-100 text-blue-700 border-blue-300';
-            case 'digested': return 'bg-cyan-100 text-cyan-700 border-cyan-300';
-            case 'delivered': return 'bg-teal-100 text-teal-700 border-teal-300';
-            case 'snoozed': return 'bg-purple-100 text-purple-700 border-purple-300';
-            case 'archived': return 'bg-gray-100 text-gray-500 border-gray-300';
-            case 'read': return 'bg-sky-100 text-sky-700 border-sky-300';
+            case 'sent': return 'bg-green-100 text-green-800 border-green-300';
+            case 'failed': return 'bg-red-100 text-red-800 border-red-300';
+            case 'pending': return 'bg-yellow-100 text-yellow-800 border-yellow-300';
+            case 'queued': return 'bg-blue-100 text-blue-800 border-blue-300';
+            case 'digested': return 'bg-cyan-100 text-cyan-800 border-cyan-300';
+            case 'delivered': return 'bg-teal-100 text-teal-800 border-teal-300';
+            case 'snoozed': return 'bg-purple-100 text-purple-800 border-purple-300';
+            case 'archived': return 'bg-gray-100 text-gray-800 border-gray-300';
+            case 'read': return 'bg-sky-100 text-sky-800 border-sky-300';
             case 'dead_letter': return 'bg-red-200 text-red-800 border-red-400';
             default: return 'bg-gray-100 text-gray-700 border-gray-300';
         }

@@ -1469,3 +1469,26 @@ All rows refer to the same retained local project and fictional Cedar Parcel Dis
 
 - Schedules header action stayed 44 px high. Its empty-state equivalent shrank to 28 px at desktop widths including 1024. Shared EmptyState now keeps a 44 px minimum and wraps long text as a non-submit button. A failing action test, passing read-only control test, then 31/31 focused tests and build passed. Applied only EmptyState to the existing UI. Inbuilt browser both controls at 18 settings (17 distinct actual widths 320 to 1920 including 1023 and 1024). All 36 were at least 44 px on both axes with no internal overflow. Both opened the intended form and Cancel created no schedules.
 - Navigation diagnostic. Three initial repeats and another desktop click succeeded. On a later immediate viewport reset a Notifications click hit Team instead. Before that click the inbuilt browser still reported 291 px and the phone bottom link. Immediately after, it reported 1383 px and the desktop Team link at the old pointer position. No invite or other action taken. A wait for Notifications alone cannot distinguish the two layouts. Waited for the desktop-only Schedules link and verified sidebar geometry before input. 8/8 further cancel, resize, Notifications, return-to-Schedules journeys passed alternating mouse and Enter. Treat this as an automation timing issue and wait for the intended layout in subsequent sweeps. No evidence this explains the separate cold-load outlier.
+
+### 17 December 2026 IST - Compiled entry at 775191f1
+
+Same project, same 130-file temporary asset verification, ordinary fixture. Each row contains 20 full inbuilt entries through the signed-in home and Applications card. Time ends at the verified Overview name. Also required the code sample to render. All 60 passed the 3000 ms budget. No change to system resources or clocks.
+
+| Method | Median ms | p95 ms | Maximum ms | Median after final DOM activation ms |
+| --- | ---: | ---: | ---: | ---: |
+| Plain click | 2536 | 2613 | 2642 | Not instrumented |
+| Instrumented click | 2435 | 2482 | 2483 | 140 |
+| Instrumented Enter | 768 | 901 | 1072 | 141 |
+
+- Traced click p95 time to first byte 13 ms, signed-in link available 260 ms, frame gap 1011 ms, final DOM activation to app 164 ms. Plain click dispatch medians 992 and 907 ms, instrumented 889 and 919 ms, Enter 90 and 34 ms. The later sample lacked paint timing. No claim about field performance or eliminating all delays.
+- Every traced run made two unread requests. One click trial had three notifications token requests. Correlated API logs in the 11:29:04-08 UTC window showed a 401 at 11:29:06.306, refresh 200 at .511 then token 201 at .572, SSE 200 and unread 200. Expected reauthentication, no extra unread request. No credentials captured. Cleaned verified temporary assets and readout. The earlier 3844 ms homepage outlier remains separate and unresolved.
+
+### 17 December 2026 IST - Serial verification at 775191f1
+
+- All 105 scripts/*.test.mjs files, one file at a time. 638/638 passed, zero skipped, cancelled or failed in 410.51 seconds. No changes to UI or test files during the run. Local output/dec17-ui-775191f1.log. This includes the timezone and shared empty-state fixes. New contrast and target changes are subsequent work.
+
+### 17 December 2026 IST - Dashboard text contrast
+
+- Inbuilt browser at desktop, two themes across 17 sections. Screened visible enabled text elements in main with a solid background chain using computed RGB, OKLab and OKLCH values, alpha compositing and relative luminance. Normal text target 4.5:1 and large 3:1. Excluded disabled and hidden text, non-solid or uncertain backgrounds and opacity. No deliberate destructive action. This is a screen of rendered states, not a full accessibility audit.
+- Baseline 21 flags across 1034 measurable text observations. Overview inactive tabs 4.09, inactive history 3.99, Sent 4.4967, Danger Zone 3.26, Delete Application 3.99 light and 4.12 dark, trial and disabled usage labels as low as 2.81. Verified the actual labels. Changed their color pairs, retaining text and semantics. The same badge shades also apply to related notification states. Four failing style checks before, 39 targeted passes and successful build afterward.
+- Updated four source files on the existing UI and reloaded. The four affected screens had the same observation counts before and after and no remaining flags. Across all 34 section/theme observations, zero flags among 1101 measured elements, minimum 5.36:1, three unmeasurable omitted. Other sections had different loading states in some samples, so do not compare totals as a fixed test inventory. Returned to dark mode. Still need interaction states, alternate content, zoom and reduced motion checks.

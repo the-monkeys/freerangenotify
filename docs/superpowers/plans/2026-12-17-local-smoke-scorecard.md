@@ -32,7 +32,7 @@ See the [running record](2026-12-02-local-smoke-resume-context.md) for dates, fi
 - G02 N Final candidate cross-application access regression across all affected routes
 - G03 N All remaining dialogs, dropdowns, long labels and error states across planned breakpoints
 - G04 N Keyboard and focus order, contrast, zoom, landscape and reduced motion across critical paths
-- G05 F Built assets and concurrency 1/5/10. Duplicate streams and retries fixed. On 53e5f753, 10 plain click, 10 instrumented click and 10 instrumented keyboard entries all completed under three seconds. An earlier sample caught a slow 3844 ms homepage render plus a separate 7966 ms delay before navigation. During that latter gap every paired local HTTP read finished within 19 ms. See G05 paired timings in the running record.
+- G05 F Built assets and concurrency 1/5/10. Duplicate streams and retries fixed. On 775191f1 all 60 compiled entries finished within three seconds, 20 each plain click, traced click and traced Enter. An earlier sample caught a slow 3844 ms homepage render plus a separate 7966 ms delay before navigation. During that latter gap every paired local HTTP read finished within 19 ms. See G05 paired timings in the running record.
 - G06 N Final candidate full automation and live browser regression
 - G07 B Live MSG91 normal SMS with approved test credentials and handset
 - G08 B Live MSG91 OTP with approved test credentials and handset
@@ -55,8 +55,8 @@ The estimate covers focused local work after access resumes. It cannot guarantee
 
 - Keep the 76-check denominator. Do not promote a whole release check from a partial run. The score stays at 63 passes. 13 of 17 areas have four sampled passes each. The additional work is tracked below and in the dated running record.
 - G03 and G04. Checked 612 main layouts (17 areas, 18 viewport settings, both themes), another 324 billing layouts in the disabled fixture, 72 guide link sizes, 12 search clear and focus combinations, 18 bulk picker layouts and 25 Broadcast menus. No overflow on the final measured passes. These counts overlap by surface. Full contrast, zoom, reduced motion, errors and populated billing still need coverage.
-- G05. Removed redundant notification requests and orphan retries, isolated delayed application lists, and reduced the Overview syntax sample JS from 648,912 to 79,366 bytes. All 21 rendered sample fingerprints matched. At 53e5f753 the latest plain click, instrumented click and instrumented keyboard journeys had maxima of 2642, 2545 and 931 ms respectively. Inbuilt automated click dispatch tracked long frame gaps. No single cause proven for every outlier.
-- G01 and G06. Full local serial UI run on 53e5f753 passed 634/634 across 104 files in 410.96 seconds with zero skipped. See output/dec17-ui-53e5f753.log. The same local fixture retained all 90 document fingerprints as an aggregate, including 85 legacy v1 IDs. Full upgrade, rollback and final release testing remain open.
+- G05. Removed redundant notification requests and orphan retries, isolated delayed application lists, and reduced the Overview syntax sample JS from 648,912 to 79,366 bytes. All 21 rendered sample fingerprints matched. At 775191f1 the plain click, traced click and traced keyboard journeys had maxima of 2642, 2483 and 1072 ms respectively. The one extra token request followed a successful session refresh. Inbuilt automated click dispatch tracked long frame gaps. No single cause proven for every outlier.
+- G01 and G06. Full local serial UI run on 775191f1 passed 638/638 across 105 files in 410.51 seconds with zero skipped. See output/dec17-ui-775191f1.log. Later targeted checks are recorded separately. The same local fixture retained the original aggregate fingerprint across 90 documents, including 85 legacy v1 IDs. Full upgrade, rollback and final release testing remain open.
 
 ## Scope and next actions
 

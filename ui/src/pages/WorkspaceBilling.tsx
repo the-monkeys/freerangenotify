@@ -288,8 +288,8 @@ export default function WorkspaceBilling({ appId }: WorkspaceBillingProps = {}) 
                                     <span>Status:</span>
                                     <Badge variant="outline" className={
                                         subscription?.status === 'trial'
-                                            ? 'bg-amber-500/10 text-amber-600 border-amber-500/20'
-                                            : 'bg-green-500/10 text-green-600 border-green-500/20'
+                                            ? 'bg-amber-500/10 text-amber-800 dark:text-amber-200 border-amber-500/20'
+                                            : 'bg-green-500/10 text-green-800 dark:text-green-200 border-green-500/20'
                                     }>
                                         {subscription?.status === 'trial' ? 'Trial' : 'Active'}
                                     </Badge>
@@ -566,11 +566,11 @@ export default function WorkspaceBilling({ appId }: WorkspaceBillingProps = {}) 
                             <Button variant="outline" onClick={() => setBreakdownRevision(revision => revision + 1)}>Retry usage</Button>
                         </div>
                     ) : !billingEnabled ? (
-                        <div className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/5 p-4 text-sm text-amber-700">
+                        <div className="flex items-start gap-3 rounded-lg border border-amber-500/20 bg-amber-500/5 p-4 text-sm text-amber-800 dark:text-amber-200">
                             <Info className="h-4 w-4 mt-0.5 shrink-0" />
                             <div>
                                 <p className="font-medium">Usage metering is not active</p>
-                                <p className="text-amber-600 mt-0.5">
+                                <p className="mt-0.5">
                                     Set <code className="font-mono bg-amber-500/10 px-1 rounded">FREERANGE_FEATURES_BILLING_ENABLED=true</code> to enable per-channel cost tracking.
                                 </p>
                             </div>
