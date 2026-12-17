@@ -1,6 +1,6 @@
 # FreeRange Notify local release checks, 17 December 2026 IST
 
-**63/76 passed (82.9%). 63/76 executed (82.9%).** 0 failed, 11 unverified and 2 awaiting external access. Release sign-off remains open.
+**63/76 passed (82.9%). 64/76 executed (84.2%).** 1 failed, 10 unverified and 2 awaiting external access. Release sign-off remains open.
 
 The 5 December count of 3/16 measured checkpointed areas. It predates the return of Environments to scope. This new fixed sample tracks four named checkpoints per area plus eight release checks. Each has equal weight regardless of effort. The percentages apply only to these checkpoints. Full case inventory across controls, roles, states and viewports is unfinished. Earlier passes still belong to their original builds. Recheck affected paths on the final candidate.
 
@@ -32,7 +32,7 @@ See the [running record](2026-12-02-local-smoke-resume-context.md) for dates, fi
 - G02 N Final candidate cross-application access regression across all affected routes
 - G03 N All remaining dialogs, dropdowns, long labels and error states across planned breakpoints
 - G04 N Keyboard and focus order, contrast, zoom, landscape and reduced motion across critical paths
-- G05 N Built asset timings, 20 samples and concurrency 1/5/10
+- G05 F Built asset timings, 20 samples and concurrency 1/5/10. Warm samples passed. One full browser navigation still exceeded 3 seconds on the 17 December retest. Timing includes browser automation overhead.
 - G06 N Final candidate full automation and live browser regression
 - G07 B Live MSG91 normal SMS with approved test credentials and handset
 - G08 B Live MSG91 OTP with approved test credentials and handset
@@ -46,14 +46,14 @@ The earlier 3/16 count cannot measure the latest work. On this fixed sample the 
 | A05 and A08 | 2 | Automatic timed file removal is absent. Verify scope against the retention contract. The scheduler passed controlled clocks. Live transition evidence requires an isolated clock or a real daylight-saving change. Never change the shared system clock. |
 | A15, A16 and G02 | 4 | Two enabled billing role checks, usage and balance reconciliation, and permission and app separation across the final candidate. Allow 1–2 days including review of the two items above, with an isolated fixture available. |
 | G03 and G04 | 2 | Allow 1–2 days for alignment, overflow, error and long text, dialogs, keyboard, contrast, zoom, landscape and reduced motion across remaining critical paths. The panel patch passed automated checks and inbuilt keyboard retests at five widths after browser recovery. Other dialogs remain in scope. |
-| G01, G05 and G06 | 3 | Allow about one day for upgrade and rollback evidence, built-page performance and final regression. 60 read samples and 60 keyed retry requests passed, with three intended sends and no duplicates. Browser rendering remains unmeasured. |
+| G01, G05 and G06 | 3 | Allow about one day for upgrade and rollback evidence, built-page performance and final regression. 60 read samples and 60 keyed retry requests passed, with three intended sends and no duplicates. Compiled UI retest had 80 warm passes and a slow full page entry in 1 of 20 runs. Web Vitals remain unmeasured. |
 | G07 and G08 | 2 | Live SMS and OTP require the designated handset and MSG91 credentials. No live verification date yet. |
 
 The estimate covers focused local work after access resumes. It cannot guarantee a release date, close an unsupported requirement, or substitute for a live transition or provider test.
 
 ## Scope and next actions
 
-- Baseline on 17 December before the preview retest was 59 P, 2 F, 13 N and 2 B. Keep the denominator fixed and log status changes. Latest full serial UI regression passed 587/587 (output/dec17-after-panelfocus-ui.log). Automated test counts are tracked separately.
+- Baseline on 17 December before the preview retest was 59 P, 2 F, 13 N and 2 B. Keep the denominator fixed and log status changes. Before the Digest form and font changes, full serial UI regression passed 587/587 (output/dec17-after-panelfocus-ui.log). Automated test counts are tracked separately.
 - A05 logical expiry and physical cleanup after explicit deletion passed, including a real worker retry on 17 December. Automatic physical expiry is unsupported. Its original checkpoint remains unverified.
 - A14 subscriber SSE passed with two local websites, two live apps and a restricted Viewer. API restrictions also passed for two separate apps via the local proxy with scoped preflight, authenticated reads, removal and restoration. The API list is opt-in. Without app_id the generic preflight cannot select a policy, so the authenticated request checks the key’s application. See the 17 December A14 record for compatibility limits.
 - Billing evidence covers scratch mock payments only. Original mounts and 64 fingerprints were restored. Enabled role and metering tests need safe isolation. Keep the original data untouched. ENV passed the two-process contention test using shared temporary Redis with simulated repositories and a live browser retry with a temporary reservation. This does not guarantee atomic storage across repositories.
