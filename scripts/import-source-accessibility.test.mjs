@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import { loadUI, React, renderToStaticMarkup } from './ui-render-helper.mjs';
+import { loadUI, loadUIHandler, React, renderToStaticMarkup } from './ui-render-helper.mjs';
 
 const { JSDOM } = createRequire(new URL('../ui/package.json', import.meta.url))('jsdom');
 const source = { app_id: 'source-app', app_name: 'Northstar Market', admin_user_id: 'owner' };
 
-function render({ options = [], loading = false, error = null, selected = false, linked = false } = {}) {
+function render({ options = [], loading = false, error = null, selected = false, linked = false, failedLinks = false } = {}) {
   let state = 0;
   const Page = loadUI('components/apps/AppImport.tsx', {
     react: {
@@ -19,7 +19,8 @@ function render({ options = [], loading = false, error = null, selected = false,
           link_id: 'test', resource_type: 'templates', resource_id: 'source-welcome',
           source_app_id: source.app_id, linked_at: '2026-12-17T00:00:00Z',
         }]);
-        if (linked && index === 4) return React.useState(false);
+        if ((failedLinks || linked) && index === 4) return React.useState(false);
+        if (failedLinks && index === 7) return React.useState(true);
         return React.useState(initial);
       },
     },
@@ -62,4 +63,44 @@ test('import selection, retry and link management retain touch-sized controls', 
     assert.ok(control);
     assert.ok(control.classList.contains('min-h-11'), control.textContent);
   }
+});
+
+
+test('failed link reads show a recovery action instead of a false empty list or stale removal controls', () => {
+  for (const linked of [true, false]) {
+    const doc = render({ options: [source], linked, failedLinks: true });
+    assert.match(doc.querySelector('[role="alert"]')?.textContent ?? '', /Retry linked resources/);
+    assert.doesNotMatch(doc.body.textContent, /No linked resources yet|Remove All|Show individual links/);
+  }
+});
+
+test('an interrupted import refreshes persisted links and keeps the selection for a manual retry', async () => {
+  const actions = [];
+  const run = loadUIHandler('components/apps/AppImport.tsx', 'handleImport', {
+    appId: 'target', sourceAppId: source.app_id, sourceApp: source, selectedTypes: ['templates'],
+    applicationsAPI: { async importResources() { actions.push('write'); throw new Error('disconnected'); } },
+    toast: { error: () => actions.push('warning'), success: () => actions.push('success') },
+    setImporting: busy => actions.push(busy), setSelectedTypes: () => actions.push('cleared'),
+    extractErrorMessage: () => 'failed', loadLinks: async () => actions.push('read'),
+  });
+  await run();
+  assert.deepEqual(actions, [true, 'write', 'warning', 'read', false]);
+});
+
+test('read retry clears stale rows on failure and accepts legacy lists without a count', async () => {
+  let rows = [{link_id:'old'}], failed, loading;
+  const replies = [null, {links:[],total_count:1}, {links:null,total_count:0}, {links:[{link_id:'new'}]}];
+  const run = loadUIHandler('components/apps/AppImport.tsx', 'loadLinks', {
+    appId: 'target',
+    applicationsAPI: { async listLinks(id) { assert.equal(id, 'target'); return replies.shift(); } },
+    setLinks: value => { rows = value; }, setLinksError: value => { failed = value; },
+    setLoadingLinks: value => { loading = value; },
+  });
+  for (const [error, count] of [[true,0],[true,0],[false,0],[false,1]]) {
+    await run();
+    assert.equal(loading, false);
+    assert.equal(failed, error);
+    assert.equal(rows.length, count);
+  }
+  assert.equal(rows[0].link_id, 'new');
 });

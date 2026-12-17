@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -69,6 +70,7 @@ func (h *ImportHandler) SetTopicService(ts topic.Service)                { h.top
 // @Failure 400 {object} map[string]interface{}
 // @Failure 401 {object} map[string]interface{}
 // @Failure 403 {object} map[string]interface{}
+// @Failure 500 {object} map[string]interface{}
 // @Router /v1/apps/{id}/import [post]
 // @Security BearerAuth
 func (h *ImportHandler) Import(c *fiber.Ctx) error {
@@ -109,18 +111,26 @@ func (h *ImportHandler) Import(c *fiber.Ctx) error {
 		Skipped: make(map[resourcelink.ResourceType]int),
 	}
 
+	// Finish source and duplicate checks for all selected types before writing.
+	var batch []*resourcelink.Link
 	for _, rt := range req.ResourceTypes {
-		ids, err := h.listResourceIDs(c, req.SourceAppID, rt)
-		if err != nil {
-			h.logger.Error("Failed to list source resources",
-				zap.String("source_app_id", req.SourceAppID),
-				zap.String("type", string(rt)), zap.Error(err))
+		if _, seen := result.Linked[rt]; seen {
 			continue
 		}
-
-		var batch []*resourcelink.Link
+		ids, err := h.listResourceIDs(c, req.SourceAppID, rt)
+		if err != nil {
+			if errors.IsBadRequest(err) {
+				return err
+			}
+			h.logger.Error("Failed to list source resources", zap.String("type", string(rt)), zap.Error(err))
+			return errors.Internal("Could not read all source resources. No links were added.", err)
+		}
+		result.Linked[rt] = 0
 		for _, rid := range ids {
-			exists, _ := h.linkRepo.Exists(c.Context(), targetAppID, rt, rid)
+			exists, err := h.linkRepo.Exists(c.Context(), targetAppID, rt, rid)
+			if err != nil {
+				return errors.Internal("Could not check existing links. No links were added.", err)
+			}
 			if exists {
 				result.Skipped[rt]++
 				continue
@@ -134,16 +144,17 @@ func (h *ImportHandler) Import(c *fiber.Ctx) error {
 				LinkedBy:     userID,
 				LinkedAt:     time.Now().UTC(),
 			})
-		}
 
-		if len(batch) > 0 {
-			if err := h.linkRepo.BulkCreate(c.Context(), batch); err != nil {
-				h.logger.Error("Failed to create links",
-					zap.String("type", string(rt)), zap.Error(err))
-				continue
-			}
+			result.Linked[rt]++
 		}
-		result.Linked[rt] = len(batch)
+	}
+	if len(batch) > 0 {
+		if err := h.linkRepo.BulkCreate(c.Context(), batch); err != nil {
+			h.logger.Error("Failed to create links", zap.Error(err))
+			failure := errors.Internal("Could not confirm all links. Check linked resources before retrying.", err)
+			failure.Retryable = false
+			return failure
+		}
 	}
 
 	h.logger.Info("Cross-app import completed",
@@ -292,7 +303,7 @@ func (h *ImportHandler) listResourceIDs(c *fiber.Ctx, appID string, rt resourcel
 
 	case resourcelink.TypeTemplate:
 		if h.templateService == nil {
-			return nil, nil
+			return nil, errors.BadRequest("Template imports are unavailable on this server.")
 		}
 		tmpls, _, err := h.templateService.List(ctx, templateDomain.Filter{AppID: appID, Limit: 10000})
 		if err != nil {
@@ -306,35 +317,23 @@ func (h *ImportHandler) listResourceIDs(c *fiber.Ctx, appID string, rt resourcel
 
 	case resourcelink.TypeWorkflow:
 		if h.workflowService == nil {
-			return nil, nil
+			return nil, errors.BadRequest("Workflow imports are unavailable on this server.")
 		}
-		wfs, _, err := h.workflowService.List(ctx, appID, "", nil, 10000, 0)
-		if err != nil {
-			return nil, err
-		}
-		ids := make([]string, len(wfs))
-		for i, w := range wfs {
-			ids[i] = w.ID
-		}
-		return ids, nil
+		return importPages(func(limit, offset int) ([]*workflow.Workflow, int64, error) {
+			return h.workflowService.List(ctx, appID, "", nil, limit, offset)
+		}, func(row *workflow.Workflow) string { return row.ID })
 
 	case resourcelink.TypeDigest:
 		if h.digestService == nil {
-			return nil, nil
+			return nil, errors.BadRequest("Digest imports are unavailable on this server.")
 		}
-		rules, _, err := h.digestService.List(ctx, appID, "", nil, 10000, 0)
-		if err != nil {
-			return nil, err
-		}
-		ids := make([]string, len(rules))
-		for i, r := range rules {
-			ids[i] = r.ID
-		}
-		return ids, nil
+		return importPages(func(limit, offset int) ([]*digest.DigestRule, int64, error) {
+			return h.digestService.List(ctx, appID, "", nil, limit, offset)
+		}, func(row *digest.DigestRule) string { return row.ID })
 
 	case resourcelink.TypeTopic:
 		if h.topicService == nil {
-			return nil, nil
+			return nil, errors.BadRequest("Topic imports are unavailable on this server.")
 		}
 		topics, _, err := h.topicService.List(ctx, appID, "", nil, 10000, 0)
 		if err != nil {
@@ -361,4 +360,35 @@ func (h *ImportHandler) listResourceIDs(c *fiber.Ctx, appID string, rt resourcel
 		return ids, nil
 	}
 	return nil, nil
+}
+
+// Both services cap requests at 100. Refuse incomplete or shifting page
+// results so a successful import cannot silently omit later resources.
+func importPages[T any](list func(limit, offset int) ([]*T, int64, error), id func(*T) string) ([]string, error) {
+	const pageSize = 100
+	var ids []string
+	seen := make(map[string]bool)
+	var total int64
+	for {
+		rows, count, err := list(pageSize, len(ids))
+		if err != nil {
+			return nil, err
+		}
+		if len(ids) == 0 {
+			total = count
+		}
+		if count != total || int64(len(ids)+len(rows)) > total || (len(rows) == 0 && int64(len(ids)) != total) {
+			return nil, fmt.Errorf("source size changed or page was incomplete")
+		}
+		for _, row := range rows {
+			if row == nil || id(row) == "" || seen[id(row)] {
+				return nil, fmt.Errorf("missing or repeated source ID")
+			}
+			seen[id(row)] = true
+			ids = append(ids, id(row))
+		}
+		if int64(len(ids)) == total {
+			return ids, nil
+		}
+	}
 }

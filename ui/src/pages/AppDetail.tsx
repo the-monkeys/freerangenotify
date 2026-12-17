@@ -1076,7 +1076,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
 
                 {/* Import Tab */}
                 {activeTab === 'import' && app && canManageApp && (
-                    <AppImport appId={app.app_id} appName={app.app_name} />
+                    <AppImport key={app.app_id} appId={app.app_id} appName={app.app_name} />
                 )}
 
                 {/* Environments Tab */}

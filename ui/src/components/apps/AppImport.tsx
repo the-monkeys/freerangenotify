@@ -54,6 +54,8 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
     const [loadingLinks, setLoadingLinks] = useState(true);
     const [removeAllOpen, setRemoveAllOpen] = useState(false);
     const [removeAllLoading, setRemoveAllLoading] = useState(false);
+    const [linksError, setLinksError] = useState(false);
+    const canManageLinks = !loadingLinks && !linksError && !importing && !removeAllLoading;
 
     useEffect(() => {
         loadLinks();
@@ -61,11 +63,20 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
 
     const loadLinks = async () => {
         setLoadingLinks(true);
+        setLinksError(false);
         try {
             const result = await applicationsAPI.listLinks(appId);
-            setLinks(result.links || []);
-        } catch { /* ignore */ }
-        finally { setLoadingLinks(false); }
+            const rows = result.links === null && result.total_count === 0 ? [] : result.links;
+            if (!Array.isArray(rows) || (result.total_count != null && result.total_count !== rows.length)) {
+                throw new Error('Incomplete link list');
+            }
+            setLinks(rows);
+        } catch {
+            setLinks([]);
+            setLinksError(true);
+        } finally {
+            setLoadingLinks(false);
+        }
     };
 
     const toggleType = (id: string) => {
@@ -86,10 +97,11 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
             const skippedTotal = Object.values(result.skipped).reduce((a, b) => a + b, 0);
             toast.success(`Linked ${linkedTotal} resource(s)${skippedTotal > 0 ? `, ${skippedTotal} already linked` : ''}`);
             setSelectedTypes([]);
-            loadLinks();
         } catch (err) {
-            toast.error(extractErrorMessage(err, 'Import failed'));
+            toast.error(extractErrorMessage(err, 'Could not confirm the import. Check active links before retrying.'));
         } finally {
+            // Some links can persist even if the bulk write or its response fails.
+            await loadLinks();
             setImporting(false);
         }
     };
@@ -207,7 +219,7 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                     {/* Import Button */}
                     {sourceApp && !loadingApps && !appsError && selectedTypes.length > 0 && (
                         <div className="flex items-center gap-3 pt-2">
-                            <Button onClick={handleImport} disabled={importing} className="min-h-11 h-auto max-w-full whitespace-normal text-left">
+                            <Button onClick={handleImport} disabled={!canManageLinks} className="min-h-11 h-auto max-w-full whitespace-normal text-left">
                                 {importing ? (
                                     <><Loader2 className="h-4 w-4 animate-spin mr-2" /> Linking...</>
                                 ) : (
@@ -228,13 +240,13 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                     <div>
                         <CardTitle className="flex items-center gap-2">
                             Active Links
-                            {links.length > 0 && <Badge variant="secondary">{links.length}</Badge>}
+                            {canManageLinks && links.length > 0 && <Badge variant="secondary">{links.length}</Badge>}
                         </CardTitle>
                         <p className="text-sm text-muted-foreground mt-1">
                             Resources currently linked into this app from other apps.
                         </p>
                     </div>
-                    {links.length > 0 && (
+                    {canManageLinks && links.length > 0 && (
                         <Button variant="outline" size="sm" onClick={handleUnlinkAll} className="min-h-11 text-destructive hover:text-destructive">
                             <Trash2 className="h-3.5 w-3.5 mr-1" /> Remove All
                         </Button>
@@ -244,6 +256,13 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                     {loadingLinks ? (
                         <div className="flex items-center gap-2 text-muted-foreground py-4">
                             <Loader2 className="h-4 w-4 animate-spin" /> Loading links...
+                        </div>
+                    ) : linksError ? (
+                        <div role="alert" className="space-y-2 py-4 text-sm">
+                            <p>Could not load all linked resources. Check the list before making changes.</p>
+                            <Button type="button" variant="outline" className="min-h-11" onClick={() => void loadLinks()}>
+                                Retry linked resources
+                            </Button>
                         </div>
                     ) : links.length === 0 ? (
                         <p className="text-muted-foreground py-4">No linked resources yet. Use the import section above to link resources from another app.</p>
@@ -298,6 +317,7 @@ const AppImport: React.FC<AppImportProps> = ({ appId, appName }) => {
                                                             size="icon"
                                                             className="h-11 w-11 shrink-0 p-0 text-muted-foreground hover:text-destructive"
                                                             aria-label={`Remove ${link.resource_type.replace(/_/g, ' ')} link for ${link.resource_id.slice(0, 12)}`}
+                                                            disabled={!canManageLinks}
                                                             onClick={() => handleUnlink(link.link_id)}
                                                         >
                                                             <Unlink className="h-3 w-3" />
