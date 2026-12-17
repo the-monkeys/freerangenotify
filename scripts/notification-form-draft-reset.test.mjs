@@ -137,3 +137,13 @@ test('webhook fan-out stays busy until every launched endpoint settles after a f
  assert.equal(state.inFlight.current,false);assert.deepEqual(state.errors,['endpoint-a unavailable']);
  assert.equal(state.rich.attachments[0].file_id,'file_recipient_a');
 });
+
+test('an invalid optional end date must not turn into an unbounded schedule',async()=>{
+ const state=exercise('bulk');
+ await state.handler({advScheduleEnabled:true,advRecurrenceEnabled:true,formData:{
+  channel:'email',priority:'normal',template_id:'template-a',scheduled_at:'2030-01-15T06:30:00.000Z',
+  recurrence:{cron_expression:'0 9 * * 1',end_date:''},
+ }})({preventDefault(){}});
+ assert.equal(state.requests.length,0);
+ assert.match(state.errors[0],/end time/i);
+});

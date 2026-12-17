@@ -1414,6 +1414,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
             return;
         }
 
+        if (formData.recurrence?.end_date === '') {
+            toast.error('Choose a valid end time or remove the end date.');
+            return;
+        }
         if (advRecurrenceEnabled && !formData.recurrence?.cron_expression) {
             toast.error('Choose a repeat frequency before scheduling.');
             return;
@@ -2468,7 +2472,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                     })() : ''}
                                                     onChange={(e) => {
                                                         const val = e.target.value;
-                                                        setFormData({ ...formData, scheduled_at: val ? scheduleToISO(val, bulkTimezone) : undefined });
+                                                        const instant = val ? scheduleToISO(val, bulkTimezone) : undefined;
+                                                        if (val && !instant) toast.error('This time does not exist in the selected timezone. Choose another time.');
+                                                        setFormData({ ...formData, scheduled_at: instant });
                                                     }}
                                                 />
                                                 <div className="space-y-1">
@@ -2552,11 +2558,21 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                                             ...formData,
                                                                             recurrence: {
                                                                                 ...formData.recurrence || { cron_expression: '' },
-                                                                                end_date: val ? scheduleToISO(val, bulkTimezone) : undefined
+                                                                                // Empty string marks an invalid time. Only an intentional clear removes the limit.
+                                                                                end_date: val ? (scheduleToISO(val, bulkTimezone) ?? '') : undefined
                                                                             }
                                                                         });
                                                                     }}
                                                                 />
+                                                                {formData.recurrence?.end_date === '' && (
+                                                                    <div role="alert" className="text-sm text-destructive">
+                                                                        This time does not exist in the selected timezone. Choose another time or
+                                                                        <Button type="button" variant="link" className="min-h-11 px-1" onClick={() => setFormData({
+                                                                            ...formData,
+                                                                            recurrence: { ...formData.recurrence!, end_date: undefined },
+                                                                        })}>Remove end date</Button>
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                             <div className="space-y-2">
                                                                 <Label htmlFor="recurrenceCount" className="text-xs text-muted-foreground">Max occurrences (optional)</Label>
@@ -2994,7 +3010,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                         })() : ''}
                                                         onChange={(e) => {
                                                             const val = e.target.value;
-                                                            setBroadcastScheduledAt(val ? scheduleToISO(val, broadcastTimezone) : undefined);
+                                                            const instant = val ? scheduleToISO(val, broadcastTimezone) : undefined;
+                                                            if (val && !instant) toast.error('This time does not exist in the selected timezone. Choose another time.');
+                                                            setBroadcastScheduledAt(instant);
                                                         }}
                                                     />
                                                     <div className="space-y-1">
