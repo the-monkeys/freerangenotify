@@ -136,6 +136,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
     const {
         data: notifsData,
         loading: notifsLoading,
+        error: historyError,
         refetch: refreshNotifications
     } = useApiQuery(
         () => notificationsAPI.list(apiKey, page, pageSize, filters),
@@ -146,8 +147,25 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
         }
     );
 
-    const notifications = useMemo(() => notifsData?.notifications || [], [notifsData]);
-    const totalNotifications = useMemo(() => notifsData?.total || 0, [notifsData]);
+    // The query hook retains previous data while it starts a new request.
+    // Keep controls mounted, but never offer a previous filter's receipts.
+    const [activeHistoryKey, setActiveHistoryKey] = useState(notificationsCacheKey);
+    const [retryingKey, setRetryingKey] = useState<string | null>(null);
+    useEffect(() => setActiveHistoryKey(notificationsCacheKey), [notificationsCacheKey]);
+    const historyLoading = notifsLoading || activeHistoryKey !== notificationsCacheKey || retryingKey === notificationsCacheKey;
+    const visibleHistory = historyLoading || historyError ? null : notifsData;
+    const notifications = useMemo(() => visibleHistory?.notifications || [], [visibleHistory]);
+    const totalNotifications = visibleHistory?.total || 0;
+    const activeHistoryTab = useRef<HTMLButtonElement>(null);
+    const retryHistory = async () => {
+        activeHistoryTab.current?.focus();
+        setRetryingKey(notificationsCacheKey);
+        try {
+            await refreshNotifications();
+        } finally {
+            setRetryingKey(current => current === notificationsCacheKey ? null : current);
+        }
+    };
 
     // 2. Users (limited to 100 for notification list email lookup)
     const { data: usersData } = useApiQuery(
@@ -191,7 +209,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
     );
     const digestRules = useMemo(() => digestData?.rules || [], [digestData]);
 
-    const loading = notifsLoading;
     const refresh = refreshNotifications;
     const quickHistoryScope = useMemo(() => ({ active: true, stop: null as (() => void) | null }), [notificationsCacheKey]);
     const setupQuickHistoryScope = () => {
@@ -1609,8 +1626,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
             default: return 'bg-gray-100 text-gray-700 border-gray-300';
         }
     };
-
-    if (loading) return <div className="flex justify-center py-4">Loading notifications...</div>;
 
     return (
         <Card>
@@ -3210,8 +3225,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                         onValueChange={v => { setFilters({ ...filters, status: v === 'scheduled' ? 'pending' : undefined }); setPage(1); }}
                     >
                         <TabsList className="h-auto shrink-0">
-                            <TabsTrigger value="all" className="min-h-11 min-w-11 text-xs">All</TabsTrigger>
-                            <TabsTrigger value="scheduled" className="min-h-11 text-xs flex items-center gap-1">
+                            <TabsTrigger ref={filters.status !== 'pending' ? activeHistoryTab : undefined} value="all" className="min-h-11 min-w-11 text-xs">All</TabsTrigger>
+                            <TabsTrigger ref={filters.status === 'pending' ? activeHistoryTab : undefined} value="scheduled" className="min-h-11 text-xs flex items-center gap-1">
                                 <Clock className="h-3.5 w-3.5" /> Scheduled
                             </TabsTrigger>
                         </TabsList>
@@ -3274,7 +3289,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                 </div>
 
                 {
-                    !notifications || notifications.length === 0 ? (
+                    historyLoading ? (
+                        <div role="status" className="py-8 text-center text-sm">Loading notifications...</div>
+                    ) : historyError ? (
+                        <div role="alert" className="space-y-2 py-8 text-center text-sm">
+                            <p>Could not load notification history. Your filters are unchanged.</p>
+                            <Button type="button" variant="outline" className="min-h-11" onClick={retryHistory}>Retry history</Button>
+                        </div>
+                    ) : notifications.length === 0 ? (
                         <div className="text-center py-8">
                             <p className="text-muted-foreground text-sm">No notification history found.</p>
                             {filters.status === 'pending' && (

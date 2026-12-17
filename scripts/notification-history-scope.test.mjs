@@ -59,3 +59,34 @@ test('bulk cancellation sends only checked IDs that remain visible after a refre
   await page.button('Cancel Batch').props.onClick();
   assert.deepEqual(cancelled,[['next']]);
 });
+
+test('changing notification history keeps filters mounted but hides previous rows and mutations',()=>{
+  const {render,result}=history();
+  result.loading=true;
+  const page=render('stale');
+  assert.ok(page.nodes.some(n=>n.props['aria-label']==='Notification history filters'));
+  assert.ok(page.nodes.some(n=>n.props.role==='status' && n.props.children==='Loading notifications...'));
+  assert.equal(page.checks.length,0);
+  assert.equal(page.button('Mark page read').props.disabled,true);
+});
+
+test('a failed history read cannot masquerade as empty or show a previous filter and supports retry',async()=>{
+  const {render,result}=history();
+  let retries=0;
+  result.error='offline';
+  result.refetch=async()=>{retries++};
+  for(const page of [render('stale'),render()]){
+    assert.ok(page.nodes.some(n=>n.props.role==='alert'));
+    assert.equal(page.checks.length,0);
+    assert.equal(page.button('Mark page read').props.disabled,true);
+    assert.ok(!page.nodes.some(n=>n.props.children==='No notification history found.'));
+  }
+  const page=render();
+  const current=page.nodes.find(n=>n.props.value==='all' && n.props.children==='All');
+  let focused=false;
+  assert.ok(current.props.ref);
+  current.props.ref.current={focus(){focused=true;}};
+  await page.button('Retry history').props.onClick();
+  assert.equal(retries,1);
+  assert.equal(focused,true);
+});
