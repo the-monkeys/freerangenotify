@@ -121,7 +121,7 @@ const UserMultiSelect: React.FC<UserMultiSelectProps> = ({
         <div className="space-y-2">
             <Dialog open={isOpen} onOpenChange={handleOpenChange}>
                 <DialogTrigger asChild>
-                    <Button variant="outline" type="button" className="w-full justify-between h-9 rounded-lg" disabled={disabled}>
+                    <Button variant="outline" type="button" className="w-full min-w-0 min-h-11 justify-between rounded-lg" disabled={disabled}>
                         <span className="truncate text-left">{disabled ? 'Not required for webhook channels' : selectorLabel}</span>
                         {selectedCount > 0 && (
                             <span className="text-xs text-muted-foreground">{selectedCount} selected</span>

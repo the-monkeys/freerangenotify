@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {loadUI, React} from './ui-render-helper.mjs';
+
+function composer() {
+  const query = {useApiQuery: (_fn,_deps,options) => ({
+    data: options?.cacheKey?.startsWith('workflows-list-')
+      ? {workflows:[{app_id:'cedar',id:'local',name:'Parcel updates',trigger_id:'parcel_updates'}]}
+      : null,
+    loading:false, error:null, refetch(){},
+  })};
+  const auth = {useAuth:()=>({user:{user_id:'owner',phone_verified:true}})};
+  const hooks = {...React, useState:initial=>[typeof initial==='function'?initial():initial,()=>{}],
+    useRef:value=>({current:value}),useEffect(){},useCallback:fn=>fn,useMemo:fn=>fn(),useId:()=> 'composer'};
+  // Open only the composer. Inspect all three tab definitions before Radix hides inactive panels.
+  const Page = loadUI('components/AppNotifications.tsx', {
+    react:hooks, '../services/api':{}, '../hooks/use-api-query':query,
+    '../hooks/use-billing-state':{useBillingState:()=>({usage:null,billingEnabled:false,loading:false})},
+    '../contexts/AuthContext':auth,
+  },{AbortController,URL,URLSearchParams,Blob}).default;
+  let slot=0;
+  const state=new Map();
+  hooks.useState=initial=>{
+    const i=slot++;
+    if (!state.has(i)) state.set(i,typeof initial==='function'?initial():initial);
+    return [state.get(i),value=>state.set(i,value)];
+  };
+  function render() {
+    slot=0;
+    const nodes=[];
+    function walk(n){
+      if(Array.isArray(n)) return n.forEach(walk);
+      if (!n?.props) return;
+      nodes.push(n);
+      walk(n.props.children);
+    }
+    walk(Page({apiKey:'dashboard:cedar',appId:'cedar',ownerPhoneVerified:true}));
+    return nodes;
+  }
+  render().find(n=>n.props.children==='Create Notification').props.onClick();
+  return render();
+}
+
+test('all three send modes constrain long choices, align fields and keep tabs touch sized', () => {
+  const nodes=composer();
+  for(const id of ['quickPriority','quickTemplate','advancedChannel','advancedPriority','sendWorkflow','broadcastWorkflow','broadcastChannel','broadcastTemplate','broadcastPriority']){
+    const control=nodes.find(n=>n.props.id===id);
+    assert.ok(control,id);
+    for(const token of ['w-full','min-h-11','whitespace-normal','[overflow-wrap:anywhere]']) {
+      assert.ok(control.props.className?.includes(token),id+' needs '+token);
+    }
+  }
+  for(const name of ['Quick Send','Bulk Send','Broadcast']){
+    assert.ok(nodes.some(n=>n.props.children===name && n.props.className?.includes('min-h-11')),name);
+  }
+});
