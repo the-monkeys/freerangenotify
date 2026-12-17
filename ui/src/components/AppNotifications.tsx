@@ -1362,13 +1362,21 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                 }
                 if (result?.partial === true || (typeof result?.unknown === 'number' && result.unknown > 0)) {
                     const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString() : 'unknown';
-                    const message = `Broadcast partially accepted: ${count(result.sent)} accepted, ${count(result.rejected ?? 0)} rejected, ${count(result.unknown ?? 0)} unknown, ${count(result.not_attempted ?? 0)} not attempted. Review operation ${result.operation_id ?? 'in notification history'} before another broadcast.`;
+                    const message = useWorkflow
+                        ? `Workflows started for ${count(result.sent)} of ${count(result.total)} recipients. ${count(result.rejected ?? 0)} rejected, ${count(result.unknown ?? 0)} unknown. Check workflow history before retrying.${result.operation_id ? ' Operation ' + result.operation_id : ''}`
+                        : `Broadcast partially accepted: ${count(result.sent)} accepted, ${count(result.rejected ?? 0)} rejected, ${count(result.unknown ?? 0)} unknown, ${count(result.not_attempted ?? 0)} not attempted. Review operation ${result.operation_id ?? 'in notification history'} before another broadcast.`;
                     setBroadcastOutcome(message);
                     toast.warning(message);
                     if (refreshFromList) refresh();
                     return;
                 }
                 broadcastAttempt.current = null;
+                if (result?.total === 0 && result.sent === 0) {
+                    const message = useWorkflow ? 'No recipients. No workflows started.' : 'No recipients. No notifications sent.';
+                    setBroadcastOutcome(message);
+                    toast.warning(message);
+                    return;
+                }
                 setBroadcastOutcome('');
             }
 
@@ -3093,7 +3101,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                             </div>
                                         </div>
 
-                                        {broadcastOutcome && <p role="status" aria-label="Broadcast outcome" className="mt-3 text-sm text-amber-700">{broadcastOutcome}</p>}
+                                        {broadcastOutcome && <p role="status" aria-label="Broadcast outcome" className="mt-3 text-sm text-amber-900 dark:text-amber-200 [overflow-wrap:anywhere]">{broadcastOutcome}</p>}
                                         {confirmingBroadcast && (
                                             <div className="mt-4 p-4 border-2 border-orange-400 bg-card rounded-lg shadow-sm text-center animate-in fade-in zoom-in duration-200">
                                                 <h4 className="font-bold text-foreground mb-2">⚠️ Confirm Broadcast</h4>

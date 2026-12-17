@@ -94,3 +94,39 @@ test('acknowledgement remains protected when its row leaves the page and later r
  const shifted=mergeFetchedHistory({notifications:[old],total:2},{notifications:[],total:2},protectedRows,{});
  const returned=mergeFetchedHistory(shifted,{notifications:[{...old,status:'sent'}],total:2},protectedRows,{});assert.equal(returned.notifications[0].status,'read');
 });
+
+test('a workflow broadcast with no recipients never claims success',async()=>{
+ const s=exercise({sent:0,total:0},{broadcastWorkflowTriggerId:'workshop'});
+ await s.run();
+ assert.equal(s.requests.length,1);
+ assert.match(s.warnings[0],/no recipients/i);
+ assert.equal(s.resets,0);
+ assert.equal(s.attempt.current,null);
+});
+test('workflow broadcast reports all outcomes and keeps the receipt for review',async()=>{
+ const s=exercise({sent:1,total:4,rejected:1,unknown:2,partial:true,operation_id:'operation-a'},{broadcastWorkflowTriggerId:'workshop'});
+ await s.run();
+ assert.equal(s.requests.length,1);
+ assert.equal(s.resets,0);
+ assert.match(s.warnings[0],/1 of 4.*1 rejected.*2 unknown.*workflow.*history/i);
+ assert.match(s.warnings[0],/operation-a/);
+ assert.equal(s.attempt.current.key,'same-attempt-key');
+});
+test('topic test distinguishes a complete, empty or uncertain workflow run',async()=>{
+ for(const [receipt,pattern] of [
+   [{triggered:1,rejected:1,unknown:2},/1 of 4.*1 rejected.*2 unknown/i],
+   [{triggered:0},/no subscribers/i],
+   [{triggered:2},null],
+ ]){
+  const success=[],warnings=[],errors=[];
+  const run=loadUIHandler('pages/workflows/WorkflowBuilder.tsx','handleTriggerByTopic',{
+   testsBlocked:false,canWrite:true,apiKey:'local',testTopicId:'weekend',topicPayload:{},triggerId:'workshop',
+   triggeringByTopic:false,setTriggeringByTopic(){},workflowsAPI:{triggerByTopic:async()=>receipt},
+   toast:{success:m=>success.push(m),warning:m=>warnings.push(m),error:m=>errors.push(m)},extractErrorMessage:e=>e.message,
+  });
+  await run();
+  assert.deepEqual(errors,[]);
+  if(pattern){assert.equal(success.length,0);assert.match(warnings[0],pattern);}
+  else {assert.equal(warnings.length,0);assert.match(success[0],/2/);}
+ }
+});

@@ -923,9 +923,6 @@ func (s *NotificationService) Broadcast(ctx context.Context, req notification.Br
 		if err != nil {
 			return nil, fmt.Errorf("failed to get topic subscribers: %w", err)
 		}
-		if len(allUserIDs) == 0 {
-			return nil, fmt.Errorf("topic %q has no subscribers", req.TopicKey)
-		}
 		s.logger.Info("Broadcast targeting topic subscribers",
 			zap.String("app_id", req.AppID),
 			zap.String("topic_key", req.TopicKey),
@@ -958,12 +955,15 @@ func (s *NotificationService) Broadcast(ctx context.Context, req notification.Br
 			}
 			offset += limit
 		}
-		if len(allUserIDs) == 0 {
-			return nil, fmt.Errorf("no users found for application %s", req.AppID)
-		}
 		s.logger.Info("Starting broadcast to all users",
 			zap.String("app_id", req.AppID),
 			zap.Int("user_count", len(allUserIDs)))
+	}
+
+	// A successful lookup with no matches is a definitive zero receipt.
+	// Return before touching the queue, template or workflow service.
+	if len(allUserIDs) == 0 {
+		return &notification.BroadcastResult{}, nil
 	}
 
 	// Workflow trigger path
@@ -979,7 +979,13 @@ func (s *NotificationService) Broadcast(ctx context.Context, req notification.Br
 			zap.String("app_id", req.AppID),
 			zap.String("trigger_id", req.WorkflowTriggerID),
 			zap.Int("triggered", result.Triggered))
-		return &notification.BroadcastResult{Triggered: result.Triggered}, nil
+		return &notification.BroadcastResult{
+			Triggered: result.Triggered,
+			Total:     len(allUserIDs),
+			Rejected:  result.Rejected,
+			Unknown:   result.Unknown,
+			Partial:   result.Rejected > 0 || result.Unknown > 0,
+		}, nil
 	}
 
 	// Standard notification broadcast

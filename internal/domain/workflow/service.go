@@ -57,11 +57,15 @@ type TriggerByTopicRequest struct {
 // TriggerByTopicResult is the response from TriggerByTopic.
 type TriggerByTopicResult struct {
 	Triggered    int      `json:"triggered"`
+	Rejected     int      `json:"rejected,omitempty"` // failed before an execution write
+	Unknown      int      `json:"unknown,omitempty"`  // persistence or enqueue acknowledgement lost
 	ExecutionIDs []string `json:"execution_ids"`
 }
 
 // TriggerForUserIDsResult is the response from TriggerForUserIDs (broadcast→workflow fan-out).
 type TriggerForUserIDsResult struct {
 	Triggered    int      `json:"triggered"`
+	Rejected     int      `json:"rejected,omitempty"` // failed before an execution write
+	Unknown      int      `json:"unknown,omitempty"`  // persistence or enqueue acknowledgement lost
 	ExecutionIDs []string `json:"execution_ids"`
 }

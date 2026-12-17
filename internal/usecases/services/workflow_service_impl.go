@@ -259,29 +259,35 @@ func (s *workflowService) TriggerWithOutcome(ctx context.Context, appID string, 
 	return exec, true, nil
 }
 
-// triggerForUsers triggers a workflow for each user. Returns execution IDs and continues on per-user errors.
-func (s *workflowService) triggerForUsers(ctx context.Context, appID, triggerID string, userIDs []string, payload map[string]any) ([]string, error) {
+// triggerForUsers triggers a workflow for each user. Report uncertain writes separately so callers do not replay them.
+func (s *workflowService) triggerForUsers(ctx context.Context, appID, triggerID string, userIDs []string, payload map[string]any) workflow.TriggerForUserIDsResult {
 	if len(userIDs) == 0 {
-		return []string{}, nil
+		return workflow.TriggerForUserIDsResult{ExecutionIDs: []string{}}
 	}
-	var execIDs []string
+	var result workflow.TriggerForUserIDsResult
 	for _, userID := range userIDs {
 		req := &workflow.TriggerRequest{
 			TriggerID: triggerID,
 			UserID:    userID,
 			Payload:   payload,
 		}
-		exec, err := s.Trigger(ctx, appID, req)
+		exec, attempted, err := s.TriggerWithOutcome(ctx, appID, req)
 		if err != nil {
+			if attempted {
+				result.Unknown++
+			} else {
+				result.Rejected++
+			}
 			s.logger.Warn("Failed to trigger workflow for user, skipping",
 				zap.String("user_id", userID),
 				zap.String("trigger_id", triggerID),
 				zap.Error(err))
 			continue
 		}
-		execIDs = append(execIDs, exec.ID)
+		result.ExecutionIDs = append(result.ExecutionIDs, exec.ID)
+		result.Triggered++
 	}
-	return execIDs, nil
+	return result
 }
 
 func (s *workflowService) TriggerByTopic(ctx context.Context, appID string, req *workflow.TriggerByTopicRequest) (*workflow.TriggerByTopicResult, error) {
@@ -292,22 +298,16 @@ func (s *workflowService) TriggerByTopic(ctx context.Context, appID string, req 
 	if err != nil {
 		return nil, err
 	}
-	execIDs, _ := s.triggerForUsers(ctx, appID, req.TriggerID, userIDs, req.Payload)
-	return &workflow.TriggerByTopicResult{
-		Triggered:    len(execIDs),
-		ExecutionIDs: execIDs,
-	}, nil
+	result := workflow.TriggerByTopicResult(s.triggerForUsers(ctx, appID, req.TriggerID, userIDs, req.Payload))
+	return &result, nil
 }
 
 func (s *workflowService) TriggerForUserIDs(ctx context.Context, appID, triggerID string, userIDs []string, payload map[string]any) (*workflow.TriggerForUserIDsResult, error) {
 	if len(userIDs) == 0 {
 		return &workflow.TriggerForUserIDsResult{Triggered: 0, ExecutionIDs: nil}, nil
 	}
-	execIDs, _ := s.triggerForUsers(ctx, appID, triggerID, userIDs, payload)
-	return &workflow.TriggerForUserIDsResult{
-		Triggered:    len(execIDs),
-		ExecutionIDs: execIDs,
-	}, nil
+	result := s.triggerForUsers(ctx, appID, triggerID, userIDs, payload)
+	return &result, nil
 }
 
 func (s *workflowService) CancelExecution(ctx context.Context, executionID, appID string) error {

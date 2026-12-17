@@ -417,7 +417,7 @@ func (h *NotificationHandler) Broadcast(c *fiber.Ctx) (returnedErr error) {
 		}
 		sent, total := len(result.Notifications), len(result.Notifications)
 		if result.Triggered > 0 {
-			sent, total = result.Triggered, result.Triggered
+			sent, total = result.Triggered, max(result.Total, result.Triggered)
 		} else if result.Total > 0 {
 			sent, total = result.Accepted, result.Total
 		}

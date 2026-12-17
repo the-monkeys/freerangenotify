@@ -804,6 +804,8 @@ export interface TriggerByTopicRequest {
 }
 
 export interface TriggerByTopicResult {
+    rejected?: number;
+    unknown?: number;
     triggered: number;
     execution_ids: string[];
 }

@@ -255,7 +255,16 @@ const WorkflowBuilder: React.FC = () => {
                 topic_id: testTopicId,
                 payload: topicPayload,
             });
-            toast.success(`Workflow triggered for ${result.triggered} subscriber(s)`);
+            const rejected = result.rejected ?? 0;
+            const unknown = result.unknown ?? 0;
+            if (rejected || unknown) {
+                const total = result.triggered + rejected + unknown;
+                toast.warning(`Workflows started for ${result.triggered} of ${total} subscribers. ${rejected} rejected, ${unknown} unknown. Check workflow history before retrying.`);
+            } else if (result.triggered === 0) {
+                toast.warning('No subscribers reached. No workflows started.');
+            } else {
+                toast.success(`Workflow triggered for ${result.triggered} subscriber(s)`);
+            }
         } catch (err: any) {
             toast.error(extractErrorMessage(err, 'Failed to trigger workflow by topic'));
         } finally {

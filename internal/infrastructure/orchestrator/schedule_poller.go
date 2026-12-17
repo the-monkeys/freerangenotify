@@ -184,6 +184,15 @@ func (p *SchedulePoller) runTickAt(ctx context.Context, now time.Time) {
 					break
 				}
 
+				// A partial fan-out must still advance this occurrence. Retrying it
+				// could duplicate confirmed or unacknowledged executions.
+				if result.Rejected > 0 || result.Unknown > 0 {
+					p.logger.Warn("Schedule workflow fan-out incomplete",
+						zap.String("schedule_id", sch.ID),
+						zap.Int("rejected", result.Rejected),
+						zap.Int("unknown", result.Unknown),
+						zap.Time("scheduled_at", next.UTC()))
+				}
 				p.logger.Info("Schedule executed",
 					zap.String("schedule_id", sch.ID),
 					zap.String("name", sch.Name),
