@@ -446,7 +446,7 @@ func (s *ImportOperationsTestSuite) updateTemplate(apiKey, templateID string, pa
 	return resp.StatusCode, result
 }
 
-func (s *ImportOperationsTestSuite) TestUpdateLinkedTemplate_MetadataFromTargetApp() {
+func (s *ImportOperationsTestSuite) TestUpdateLinkedTemplate_TargetCannotChangeSourceMetadata() {
 	// 1. Create template in source app.
 	tplID := s.createTemplate(s.sourceKey, "linked_update_test", "Hello {{.name}}")
 	s.templateIDs = append(s.templateIDs, tplID)
@@ -457,24 +457,26 @@ func (s *ImportOperationsTestSuite) TestUpdateLinkedTemplate_MetadataFromTargetA
 	s.importResources(s.targetAppID, s.sourceAppID, []string{"templates"})
 	time.Sleep(1 * time.Second)
 
-	// 3. Target app updates metadata (save defaults) — this is the failing case.
+	// Linking grants read access, while metadata stays under the source app's control.
+	readStatus, before := s.getTemplate(s.targetKey, tplID)
+	s.Require().Equal(http.StatusOK, readStatus)
+	s.Require().Equal(tplID, before["id"])
 	sampleData := map[string]interface{}{
 		"name": "Alice",
 	}
-	status, result := s.updateTemplate(s.targetKey, tplID, map[string]interface{}{
+	status, _ := s.updateTemplate(s.targetKey, tplID, map[string]interface{}{
 		"metadata": map[string]interface{}{
 			"category":    "newsletter",
 			"sample_data": sampleData,
 		},
 	})
-	s.Equal(http.StatusOK, status, "target app should be able to update linked template metadata")
-	s.Equal(tplID, result["id"], "returned template ID should match")
-
-	// 4. Verify the metadata persisted.
-	getStatus, getResult := s.getTemplate(s.targetKey, tplID)
-	s.Equal(http.StatusOK, getStatus)
-	meta, _ := getResult["metadata"].(map[string]interface{})
-	s.Equal("newsletter", meta["category"], "metadata category should persist")
+	s.Equal(http.StatusNotFound, status, "only the owner may update template metadata")
+	for _, key := range []string{s.sourceKey, s.targetKey} {
+		getStatus, after := s.getTemplate(key, tplID)
+		s.Require().Equal(http.StatusOK, getStatus)
+		s.Equal(tplID, after["id"])
+		s.Equal(before["metadata"], after["metadata"], "rejected edit must preserve original metadata")
+	}
 }
 
 func (s *ImportOperationsTestSuite) TestUpdateOwnTemplate_StillWorks() {
