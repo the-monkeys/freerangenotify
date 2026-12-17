@@ -13,7 +13,7 @@ export function BillingCard({ title, children }: { title: string; children: Reac
   return <Card className="min-w-0"><CardHeader><CardTitle className="break-words text-base [overflow-wrap:anywhere]">{title}</CardTitle></CardHeader><CardContent className="space-y-4">{children}</CardContent></Card>;
 }
 export function BillingLoadError({ label, retry }: { label: string; retry: () => void }) {
-  return <div role="alert" className="space-y-2 rounded-md border border-destructive/30 p-3 text-sm"><p>Could not load {label}.</p><Button type="button" variant="outline" onClick={retry}>Retry {label}</Button></div>;
+  return <div role="alert" className="space-y-2 rounded-md border border-destructive/30 p-3 text-sm"><p>Could not load {label}.</p><Button type="button" variant="outline" className="h-auto min-h-11 max-w-full whitespace-normal py-2" onClick={retry}>Retry {label}</Button></div>;
 }
 export function useBillingAction() {
   const alive = useRef(true);

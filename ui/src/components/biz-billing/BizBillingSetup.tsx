@@ -19,18 +19,18 @@ export default function BizBillingSetup({ apiKey, appId, canManage, currency, mo
     <div className="grid min-w-0 gap-4 lg:grid-cols-2">
       <BillingCard title="1. Your business">
         <p className="text-sm">Choose your business details, currency, tax and invoice numbering.</p>
-        <Button onClick={onSettings}>Configure business details</Button>
+        <Button className="h-auto min-h-11 max-w-full whitespace-normal py-2" onClick={onSettings}>Configure business details</Button>
       </BillingCard>
       <BillingCard title="2. What you sell">
         <p className="text-sm">A product describes your service. Its plans set prices and billing frequency.</p>
-        <Button variant="outline" onClick={onCatalog}>Open catalog</Button>
+        <Button className="h-auto min-h-11 max-w-full whitespace-normal py-2" variant="outline" onClick={onCatalog}>Open catalog</Button>
       </BillingCard>
       <BillingCard title="3. Collect payments">
         <p className={manualReady ? "font-medium text-emerald-700 dark:text-emerald-400" : "text-sm text-muted-foreground"}>{manualReady ? "Manual payments available" : lifecycle.loading ? "Checking billing readiness…" : "Confirm billing readiness before recording payments."}</p>
         <p className="text-sm">Record staff-confirmed cash, direct UPI or bank payments. Connect your own Razorpay account when you want online checkout or customer-authorized automatic payments.</p>
         <label className="block text-sm">Payment account environment
           <span className="relative mt-2 block">
-            <select aria-label="Payment account environment" value={mode} onChange={e => onMode(e.target.value as BillingMode)} className={`${billingSelectClass} appearance-none pr-10`}>
+            <select aria-label="Payment account environment" value={mode} onChange={e => onMode(e.target.value as BillingMode)} className={`${billingSelectClass} min-h-11 appearance-none pr-10`}>
               <option value="test">Test</option><option value="live">Live</option>
             </select>
             <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -41,13 +41,13 @@ export default function BizBillingSetup({ apiKey, appId, canManage, currency, mo
           <p>{mode === 'test' ? 'Test' : 'Live'} account: {merchant.data.configured ? merchant.data.account_id || 'connected' : 'not connected'}</p>
           {merchant.data.configured && <><p>API credentials: {merchant.data.api_authenticated ? 'authenticated' : 'verification needed'}</p><p>Account linkage: {merchant.data.account_verified ? 'verified' : 'signed callback verification needed'}</p><p>Automatic collection: {merchant.data.automatic_ready ? 'available after customer authorization' : 'not ready'}</p></>}
         </div>}
-        <Button variant="outline" onClick={onSettings}>Configure payment account</Button>
+        <Button className="h-auto min-h-11 max-w-full whitespace-normal py-2" variant="outline" onClick={onSettings}>Configure payment account</Button>
       </BillingCard>
       <BillingCard title="4. Billing readiness">
         {lifecycle.error ? <BillingLoadError label="billing readiness" retry={lifecycle.retry} /> : lifecycle.loading ? <p role="status">Loading billing readiness…</p> : <>
           <p className="text-sm">{lifecycle.data?.lifecycle_version === 2 ? 'Recoverable customer billing is active.' : 'Existing billing remains available. Review saved records before upgrading this application.'}</p>
           {!lifecycle.data?.new_collection_enabled && <p className="text-sm">New online collection is disabled by the deployment administrator.</p>}
-          {lifecycle.data?.lifecycle_version !== 2 && <Button disabled={!canManage || action.busy} onClick={() => void action.run(async () => { setReport(await bizBillingAPI.reviewUpgrade(apiKey, currency)); setConfirmed(false); }, 'Review prepared. Your billing records have not changed.')}>Review existing billing</Button>}
+          {lifecycle.data?.lifecycle_version !== 2 && <Button className="h-auto min-h-11 max-w-full whitespace-normal py-2" disabled={!canManage || action.busy} onClick={() => void action.run(async () => { setReport(await bizBillingAPI.reviewUpgrade(apiKey, currency)); setConfirmed(false); }, 'Review prepared. Your billing records have not changed.')}>Review existing billing</Button>}
         </>}
         <BillingActionStatus action={action} />
       </BillingCard>
@@ -59,7 +59,7 @@ export default function BizBillingSetup({ apiKey, appId, canManage, currency, mo
       {!!report.legacy_gateway_bindings?.length && <details className="text-sm"><summary>Retained payment-account references</summary>{report.legacy_gateway_bindings.map(ref => <p className="break-all" key={ref.kind + ref.id}>{ref.kind}: {ref.id}</p>)}</details>}
       {!report.writers_upgraded && <p className="text-sm">A deployment administrator must confirm that all billing services are ready. This confirmation cannot be supplied by this form.</p>}
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} disabled={!canManage || !report.ready} /><span>I reviewed the balances, currencies and retained payment references.</span></label>
-      <Button disabled={!canManage || !confirmed || !report.ready || !report.writers_upgraded || !lifecycle.data?.new_collection_enabled || action.busy} onClick={() => void action.run(async () => { const saved = await bizBillingAPI.persistUpgradeReview(apiKey, report); if (!saved.ready || !saved.writers_upgraded) throw new Error('Review changed'); await bizBillingAPI.activateUpgrade(apiKey, saved.id); lifecycle.retry(); setReport(undefined); }, 'Upgraded billing enabled.', 'The review changed or is not ready. Prepare a fresh review before activation.')}>Enable upgraded billing</Button>
+      <Button className="h-auto min-h-11 max-w-full whitespace-normal py-2" disabled={!canManage || !confirmed || !report.ready || !report.writers_upgraded || !lifecycle.data?.new_collection_enabled || action.busy} onClick={() => void action.run(async () => { const saved = await bizBillingAPI.persistUpgradeReview(apiKey, report); if (!saved.ready || !saved.writers_upgraded) throw new Error('Review changed'); await bizBillingAPI.activateUpgrade(apiKey, saved.id); lifecycle.retry(); setReport(undefined); }, 'Upgraded billing enabled.', 'The review changed or is not ready. Prepare a fresh review before activation.')}>Enable upgraded billing</Button>
     </BillingCard>}
   </div>;
 }
