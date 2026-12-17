@@ -60,3 +60,42 @@ test('bulk controls and long selected addresses stay within the dialog', () => {
   assert.ok(buttons.some(b=>b.props['aria-label']?.includes(reader.email)));
   assert.ok(nodes.some(x=>x.props.children===reader.email && x.props.className?.includes('wrap-anywhere')));
 });
+
+const beginAll=nodes=>nodes.find(x=>x.type==='button' && x.props.children?.includes('Select all')).props.onClick();
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+
+for (const action of ['close','clear','search','toggle']) {
+  test('late select-all cannot undo a later '+action, async () => {
+    let finish;
+    const {render,changes}=picker(()=>new Promise(resolve=>{finish=resolve;}));
+    beginAll(render());
+    const nodes=render();
+    if (action==='close') nodes.find(x=>x.props.onOpenChange).props.onOpenChange(false);
+    if (action==='clear') nodes.find(x=>x.props.children==='Clear').props.onClick();
+    if (action==='search') nodes.find(x=>x.props.placeholder).props.onChange('Maya');
+    if (action==='toggle') nodes.find(x=>x.props.onCheckedChange).props.onCheckedChange(false);
+    const expected=changes.slice();
+    finish({users:[reader,{user_id:'late-reader'}],total_count:2});
+    await settle();
+    assert.deepEqual(changes,expected);
+  });
+}
+
+test('failed and incomplete select-all results keep the current choices and allow retry',async()=>{
+  let attempt=0;
+  const {render,changes}=picker(async()=>{
+    if (!attempt++) throw new Error('read failed');
+    if (attempt===2) return {users:[reader],total_count:2};
+    return {users:[reader,{user_id:'reader-8'}],total_count:2};
+  });
+  for (let i=0;i<2;i++) {
+    beginAll(render());
+    await settle();
+    assert.deepEqual(changes,[]);
+    assert.ok(render().some(x=>x.props.role==='alert'));
+  }
+  beginAll(render());
+  await settle();
+  assert.deepEqual(changes,[[reader.user_id,'reader-8']]);
+  assert.ok(!render().some(x=>x.props.role==='alert'));
+});

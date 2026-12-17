@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from './ui/button';
 import SearchInputWithClear from './SearchInput';
 import { Checkbox } from './ui/checkbox';
@@ -32,6 +32,18 @@ const UserMultiSelect: React.FC<UserMultiSelectProps> = ({
     const [isOpen, setIsOpen] = useState(false);
     const [selectedById, setSelectedById] = useState<Map<string, User>>(new Map());
     const [selectingAll, setSelectingAll] = useState(false);
+
+    const [selectionError, setSelectionError] = useState('');
+    const selectionRevision = useRef(0);
+
+    // A pending "Select all" applies only to the choices and filter it started with.
+    const cancelSelection = useCallback(() => {
+        selectionRevision.current++;
+        setSelectingAll(false);
+        setSelectionError('');
+    }, []);
+
+    useEffect(() => () => { selectionRevision.current++; }, [apiKey]);
 
     const hasSearch = searchTerm.trim().length > 0;
 
@@ -78,19 +90,30 @@ const UserMultiSelect: React.FC<UserMultiSelectProps> = ({
     }, [value, onChange]);
 
     const handleSelectAll = useCallback(async () => {
+        const revision = ++selectionRevision.current;
+        setSelectionError('');
         setSelectingAll(true);
         try {
             const search = hasSearch ? searchTerm.trim() : undefined;
-            const { users: allUsers } = await usersAPI.listAll(apiKey, search);
+            const { users: allUsers, total_count } = await usersAPI.listAll(apiKey, search);
+            if (revision !== selectionRevision.current) return;
+            const uniqueCount = new Set(allUsers.map(user => user.user_id)).size;
+            if (uniqueCount !== total_count || uniqueCount !== allUsers.length) {
+                setSelectionError('The list changed while loading. Your selection is unchanged. Try Select all again.');
+                return;
+            }
             mergeUsersIntoSelection(allUsers);
         } catch {
-            // Caller may surface errors via toast elsewhere; keep dialog usable.
+            if (revision === selectionRevision.current) {
+                setSelectionError('Could not load all recipients. Your selection is unchanged. Try Select all again.');
+            }
         } finally {
-            setSelectingAll(false);
+            if (revision === selectionRevision.current) setSelectingAll(false);
         }
     }, [apiKey, hasSearch, searchTerm, mergeUsersIntoSelection]);
 
     const toggleUser = useCallback((user: User) => {
+        cancelSelection();
         setSelectedById((prev) => {
             const next = new Map(prev);
             next.set(user.user_id, user);
@@ -101,7 +124,7 @@ const UserMultiSelect: React.FC<UserMultiSelectProps> = ({
         } else {
             onChange([...value, user.user_id]);
         }
-    }, [value, onChange]);
+    }, [value, onChange, cancelSelection]);
 
     const selectedUsers = value
         .map((id) => selectedById.get(id))
@@ -114,7 +137,10 @@ const UserMultiSelect: React.FC<UserMultiSelectProps> = ({
 
     const handleOpenChange = (open: boolean) => {
         setIsOpen(open);
-        if (!open) setSearchTerm('');
+        if (!open) {
+            cancelSelection();
+            setSearchTerm('');
+        }
     };
 
     return (
@@ -140,7 +166,10 @@ const UserMultiSelect: React.FC<UserMultiSelectProps> = ({
                         <SearchInputWithClear
                             placeholder="Search by email, name, ID, phone..."
                             value={searchTerm}
-                            onChange={setSearchTerm}
+                            onChange={term => {
+                                cancelSelection();
+                                setSearchTerm(term);
+                            }}
                             autoFocus
                         />
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -161,12 +190,16 @@ const UserMultiSelect: React.FC<UserMultiSelectProps> = ({
                                 <button
                                     type="button"
                                     className="min-h-11 min-w-11 px-2 hover:text-foreground"
-                                    onClick={() => onChange([])}
+                                    onClick={() => {
+                                        cancelSelection();
+                                        onChange([]);
+                                    }}
                                 >
                                     Clear
                                 </button>
                             </div>
                         </div>
+                        {selectionError && <p role="alert" className="text-sm text-destructive">{selectionError}</p>}
                         <div className="max-h-72 overflow-y-auto rounded-lg border border-border bg-card/30">
                             {!hasSearch && (
                                 <p className="text-muted-foreground text-sm p-3">
