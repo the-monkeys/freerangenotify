@@ -37,6 +37,7 @@ import (
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/payment"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/providers"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/queue"
+	sharedredis "github.com/the-monkeys/freerangenotify/internal/infrastructure/redis"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/repository"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/secrets"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/sse"
@@ -1218,7 +1219,7 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 			wfRepoInst := repository.NewWorkflowRepository(dbManager.Client.GetClient(), logger)
 			wfRepo = wfRepoInst
 		}
-		container.EnvironmentService = usecases.NewEnvironmentService(envRepo, repos.Template, wfRepo, logger)
+		container.EnvironmentService = usecases.NewCoordinatedEnvironmentService(envRepo, repos.Template, wfRepo, logger, sharedredis.PromotionLease{Client: container.RedisClient})
 		container.EnvironmentHandler = handlers.NewEnvironmentHandler(
 			container.EnvironmentService,
 			container.Validator,

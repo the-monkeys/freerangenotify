@@ -16,7 +16,47 @@ import (
 	"go.uber.org/zap"
 )
 
+// PromotionLease keeps concurrent API processes from planning against the
+// same unfinished destination. A stale holder must never release a newer claim.
+type PromotionLease interface {
+	Acquire(context.Context, string, string, time.Duration) (bool, error)
+	Renew(context.Context, string, string, time.Duration) (bool, error)
+	Release(context.Context, string, string) error
+}
+
+const promotionTTL = 2 * time.Minute
+
+// Renew before each repository write. A long preflight or lost lease stops
+// before the next write. Bound the individual request well inside the lease.
+func (s *environmentService) promotionWrite(ctx context.Context, appID, token string, write func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.lease == nil {
+		return write(ctx)
+	}
+	attempt, cancel := context.WithTimeout(ctx, promotionTTL/2)
+	defer cancel()
+	held, err := s.lease.Renew(attempt, appID, token, promotionTTL)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return fmt.Errorf("promotion lease lost")
+	}
+	return write(attempt)
+}
+
+func (s *environmentService) releasePromotion(appID, token string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := s.lease.Release(ctx, appID, token); err != nil {
+		s.logger.Warn("Could not release promotion lease, awaiting expiry", zap.String("app_id", appID), zap.Error(err))
+	}
+}
+
 type environmentService struct {
+	lease     PromotionLease
 	envRepo   environment.Repository
 	tmplRepo  template.Repository
 	wfRepo    workflow.Repository
@@ -31,7 +71,13 @@ func NewEnvironmentService(
 	wfRepo workflow.Repository,
 	logger *zap.Logger,
 ) environment.Service {
+	return NewCoordinatedEnvironmentService(envRepo, tmplRepo, wfRepo, logger, nil)
+}
+
+// NewCoordinatedEnvironmentService adds cross-process exclusion to the local guard.
+func NewCoordinatedEnvironmentService(envRepo environment.Repository, tmplRepo template.Repository, wfRepo workflow.Repository, logger *zap.Logger, lease PromotionLease) environment.Service {
 	return &environmentService{
+		lease:    lease,
 		envRepo:  envRepo,
 		tmplRepo: tmplRepo,
 		wfRepo:   wfRepo,
@@ -148,6 +194,19 @@ func (s *environmentService) Promote(ctx context.Context, appID string, req envi
 	}
 	defer s.promoting.Delete(appID)
 
+	var token string
+	if s.lease != nil {
+		token = uuid.NewString()
+		acquired, err := s.lease.Acquire(ctx, appID, token, promotionTTL)
+		if err != nil {
+			return nil, errors.Internal("Could not check for an existing promotion. No resources were copied.", err)
+		}
+		if !acquired {
+			return nil, errors.Conflict("A promotion is already running for this application. Check the destination when it finishes.")
+		}
+		defer s.releasePromotion(appID, token)
+	}
+
 	// Resolve the entire graph before writing. Request order must not change the
 	// target IDs, and a missing dependency must not leave a partially copied graph.
 	plan := &promotionPlan{}
@@ -164,19 +223,22 @@ func (s *environmentService) Promote(ctx context.Context, appID string, req envi
 
 	result := &environment.PromoteResult{}
 	for _, op := range plan.templates {
-		var writeErr error
-		if op.update {
-			writeErr = s.tmplRepo.Update(ctx, op.item)
-		} else {
-			writeErr = s.tmplRepo.Create(ctx, op.item)
-		}
+		writeErr := s.promotionWrite(ctx, appID, token, func(attempt context.Context) error {
+			if op.update {
+				return s.tmplRepo.Update(attempt, op.item)
+			}
+			return s.tmplRepo.Create(attempt, op.item)
+		})
 		if writeErr != nil {
 			return nil, promotionWriteError(result, writeErr)
 		}
 		result.TemplatesPromoted++
 	}
 	for _, wf := range plan.workflows {
-		if err := s.wfRepo.CreateWorkflow(ctx, wf); err != nil {
+		err := s.promotionWrite(ctx, appID, token, func(attempt context.Context) error {
+			return s.wfRepo.CreateWorkflow(attempt, wf)
+		})
+		if err != nil {
 			return nil, promotionWriteError(result, err)
 		}
 		result.WorkflowsPromoted++

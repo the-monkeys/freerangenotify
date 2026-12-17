@@ -1,6 +1,6 @@
 # FreeRange Notify local release checks, 17 December 2026 IST
 
-**62/76 passed (81.6%). 62/76 executed (81.6%).** 0 failed, 12 unverified and 2 awaiting external access. Release sign-off remains open.
+**63/76 passed (82.9%). 63/76 executed (82.9%).** 0 failed, 11 unverified and 2 awaiting external access. Release sign-off remains open.
 
 The 5 December count of 3/16 measured checkpointed areas. It predates the return of Environments to scope. This new fixed sample tracks four named checkpoints per area plus eight release checks. Each has equal weight regardless of effort. The percentages apply only to these checkpoints. Full case inventory across controls, roles, states and viewports is unfinished. Earlier passes still belong to their original builds. Recheck affected paths on the final candidate.
 
@@ -24,7 +24,7 @@ See the [running record](2026-12-02-local-smoke-resume-context.md) for dates, fi
 | A14 Integration | P Owner key rotation invalidates earlier key | P | P Viewer cannot reveal key | P Per-app browser origin control and proxy consistency | 294–297, 364, 875–876, 17 December SSE and API website retests |
 | A15 Billing Setup | P Mock INR 147.50 checkout | P | N Restricted role in enabled billing fixture | P Partial and full refund with replay protection | 490–494 |
 | A16 Billing & Licensing | P Filter by app and return to All | P | N Restricted role on enabled account | N End-to-end usage metering and balance reconciliation | 403, 494 |
-| ENV Environments | P Promote resources with linked references | P | P Only Owner sees management | N Partial promotion under contention across separate processes | 860–865, 954 |
+| ENV Environments | P Promote resources with linked references | P | P Only Owner sees management | P Partial promotion under contention across separate processes | 860–865, 954, 17 December two-process verification |
 
 ## Shared release checks
 
@@ -39,9 +39,9 @@ See the [running record](2026-12-02-local-smoke-resume-context.md) for dates, fi
 
 ## Scope and next actions
 
-- Baseline on 17 December before the preview retest was 59 P, 2 F, 13 N and 2 B. Keep the denominator fixed and log status changes. Latest full UI regression before the Files focus fix passed 585/585 (output/dec17-after-stream-and-verify-ui.log). Automated test counts are tracked separately.
+- Baseline on 17 December before the preview retest was 59 P, 2 F, 13 N and 2 B. Keep the denominator fixed and log status changes. Latest full serial UI regression passed 587/587 (output/dec17-after-api-policy-ui.log). Automated test counts are tracked separately.
 - A05 logical expiry and physical cleanup after explicit deletion passed, including a real worker retry on 17 December. Automatic physical expiry is unsupported. Its original checkpoint remains unverified.
 - A14 subscriber SSE passed with two local websites, two live apps and a restricted Viewer. API restrictions also passed for two separate apps via the local proxy with scoped preflight, authenticated reads, removal and restoration. The API list is opt-in. Without app_id the generic preflight cannot select a policy, so the authenticated request checks the key’s application. See the 17 December A14 record for compatibility limits.
-- Billing evidence covers scratch mock payments only. Original mounts and 64 fingerprints were restored. Enabled role and metering tests need safe isolation. Keep the original data untouched. ENV concurrency across processes needs a controlled simulation on the existing machine.
+- Billing evidence covers scratch mock payments only. Original mounts and 64 fingerprints were restored. Enabled role and metering tests need safe isolation. Keep the original data untouched. ENV passed the two-process contention test using shared temporary Redis with simulated repositories and a live browser retry with a temporary reservation. This does not guarantee atomic storage across repositories.
 - G07 and G08 wait for Dave's test setup. Both mock paths passed. Push is on hold, WhatsApp is excluded, and Slack and Teams are deferred. Discord relay delivery passed. Native voting and direct worker delivery remain unverified. No live charge was attempted. Record any later scope change separately.
 - Local estimate of 3–5 focused working days assumes a stable shared machine, safe fixture access and no major new defect. No date for externally dependent checks. No CI, push, deployment or production measurement. Fictional users, messages and invoices are excluded from growth and revenue figures.
