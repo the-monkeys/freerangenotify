@@ -1509,3 +1509,45 @@ Same project, same 130-file temporary asset verification, ordinary fixture. Each
 - Cold All -> Scheduled on desktop and phone lost focus to the page. Cached clicks preserved focus. AppNotifications previously replaced its entire tree on a history cache miss, and the list ignored query errors. Changed it to keep filters and drafts mounted, hide stale rows during transitions and failures, and show separate loading, retry and genuine empty states. First new regressions failed, then 100 focused passes and UI build passed.
 - Inbuilt fixture on the same UI with exactly the first Scheduled list request held and rejected. All other reads were normal. First attempt maintained focus through loading but Retry removed its own button without restoring focus. Added a failing assertion, fixed that path and reran 100 tests and the build. Updated only the verified Notifications source each time.
 - Final fixture run at 390, 768 and 1440 px. Scheduled retained focus with zero stale checkboxes and Mark page read disabled. The alert did not claim empty history. Retry button 106x44 each time. On Enter a real read returned the genuine empty state, focused Scheduled and preserved the filter. All restored both original receipts unchecked, all three bulk actions disabled. Ordinary reload without fixture passed cold Scheduled / All switches and the selection isolation check. Removed both temporary fixture files after content checks. No mutations submitted.
+
+### 17 December 2026 IST - Warm navigation on 4d541168 during the 108-file UI regression
+
+Inbuilt browser on the regular Vite UI, 1383x1046, dark mode, same account. After warm-up, 20 keyboard visits per area, timed from triggering the link until the named content was visible. All 340 below the one-second target. Combined median / p95 / maximum 181 / 286 / 619 ms. No data writes. Repeated visits may use cached data. This measures usable content in the listed state, not all requests, external delivery or compiled cold entry.
+
+| Area | Visible marker | Median ms | p95 ms | Max ms |
+| --- | --- | ---: | ---: | ---: |
+| Overview | Highlighted code | 184 | 206 | 210 |
+| Subscribers | Fixture edit button | 162 | 174 | 175 |
+| Templates | Workshop confirmation heading | 169 | 187 | 196 |
+| Notifications | In-App receipt checkbox | 254 | 302 | 309 |
+| Files | Long file name copy control | 281 | 389 | 406 |
+| Providers | No providers | 168 | 195 | 213 |
+| Digest Rules | No digest rules | 164 | 192 | 203 |
+| Workflows | Workshop workflow actions | 183 | 233 | 253 |
+| Schedules | No schedules | 173 | 225 | 226 |
+| Topics | Workshop topic actions | 201 | 227 | 251 |
+| Team | No team members | 166 | 231 | 619 |
+| Import | No other apps | 169 | 287 | 289 |
+| Environments | No environments | 170 | 182 | 189 |
+| Settings | Core Settings | 207 | 221 | 224 |
+| Integration | Copy API key control only | 208 | 232 | 242 |
+| Billing Setup | Configure business details | 164 | 195 | 200 |
+| Billing and Licensing | Usage metering is not active | 192 | 286 | 315 |
+
+### 17 December 2026 IST - Full suite and empty fixture comparison
+
+- At 4d541168, 648/648 across all 108 local scripts/*.test.mjs files passed in 457.02 s, no cancelled, skipped or failed tests. output/dec17-ui-4d541168.log. This precedes the AppDetail retry patch.
+- The previous temporary owner session expired before the compiled repeat. The browser returned to public navigation with a 401. No saved login available and no existing password reset. Used the authorized local registration flow with fictional Imani Clarke and the existing Mailpit. First verification returned 400. Resend followed by keyboard entry succeeded. The local free plan opened the empty workspace, no card involved. Direct navigation to the previous owner's Notifications showed Application not found and no receipts. Created one new local empty application Juniper Paper & Bindery, f922af51-712d-5bb0-abf8-57d567289046. No integration credentials, real sends, customer edits or financial operations. Keep separate from the populated timing fixture.
+- Compiled UI on the same port. 20/20 keyboard entries to the empty app, p50/p95/max 745/994/1272 ms. Confirmed 2 unread reads and 2 admin SSE tokens each time. A single entry had 5 browser resource durations above 500 ms including browser request queuing up to 562 ms. No failed API resources in the 20 samples.
+- After warm-up, 20 loops of Overview, Subscribers, Templates, Notifications, Files and Providers. 119/120 within 1 second, combined median 83 ms, p95 219 ms. Subscribers outlier 3776 ms comprised 3754 ms in automated key activation then 22 ms to its marker. The round trip cannot be attributed to the API. Across this navigation sequence 265 completed API resources including startup, p95 118 ms, none over 500 ms or reporting HTTP errors. At each return to Providers, DOM count was exactly 341. One history read per cycle and unread and stream-token counts held at two. No growth observed in those indicators. Not a heap or listener leak proof. Returned to standard UI and removed verified temporary files.
+
+### 17 December 2026 IST - Matching an API delay to Elasticsearch
+
+- Correlated the outlying 1272 ms entry with allowlisted local route groups. At 12:06:22.845 to 12:06:23.568 UTC the existing Elasticsearch JVM paused for G1 remark, 723.656 ms (GC 483, 127M before and after, 512M max). Fiber billing, admin, application and billing reads overlapped it, taking 696.95, 701.50, 558.99 and 725.20 ms. All completed successfully within 53 ms of the pause ending. A following app read took 26.98 ms. The pause accounts for a server-side stall distinct from browser dispatch. It does not establish the cause of the earlier 3844 ms homepage render.
+- 31 recorded GC overhead events in the preceding four-hour review window. No reported cgroup OOM events. ES cgroup swap showed 245547008 bytes at inspection. No proof that more heap would help. Did not resize or restart the database, change VM settings, clear caches, take extra resources or bypass current app authorization. Preserve G05 as open.
+
+### 17 December 2026 IST - Application read recovery and identity
+
+- Inbuilt browser, held one initial application GET and simulated a 503 in a temporary isolated page on the same Vite UI. It showed Application not found for the existing bindery. New tests reproduced the 503 and timeout failures, and an unexpected response ID reaching the last-app storage path. This last case was synthetic. No evidence of actual cross-account content returned by the service.
+- The UI offers deliberate retry on temporary initial read failure. Denied, unauthenticated and missing responses retain the same message. Both initial and dependent refresh reject mismatched IDs before using data. 63 focused tests and build passed. Only AppDetail updated in the running UI after matching its baseline. The conditional rendering does not accelerate the dependency or bypass its authorization.
+- Retested with one 503, then actual local read on Retry at 320, 768 and 1440 px. No app name field while unavailable, 133x44 Retry in bounds, Enter restored Juniper Paper & Bindery with visible code sample. Normal previous-owner route remained Application not found with no Retry or receipts. Normal owned page reopened. Removed test fixture page and module after verification.

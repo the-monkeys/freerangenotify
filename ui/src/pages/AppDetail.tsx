@@ -152,14 +152,17 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
         setNavUnreadCount(count);
     }, [setNavUnreadCount]);
 
+    const [entryFailed, setEntryFailed] = useState(false);
+    const [entryAttempt, setEntryAttempt] = useState(0);
     useEffect(() => {
         if (!id) return;
         let ignore = false;
         const doFetch = async () => {
             setLoading(true);
+            setEntryFailed(false);
             try {
                 const appData = await applicationsAPI.get(id);
-                if (ignore) return;
+                if (ignore || appData.app_id !== id) return;
                 setApp(appData);
                 setAppName(appData.app_name);
                 setNavAppName(appData.app_name);
@@ -176,14 +179,17 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                 setEventMappingText(JSON.stringify(appData.settings?.inbound_webhook_config?.event_mapping || {}, null, 2));
 
             } catch (error) {
-                console.error('Failed to fetch app details:', error);
+                if (ignore) return;
+                // Denied and absent apps must remain indistinguishable.
+                const status = (error as { response?: { status?: number } } | null)?.response?.status;
+                setEntryFailed(status !== 401 && status !== 403 && status !== 404);
             } finally {
                 if (!ignore) setLoading(false);
             }
         };
         doFetch();
         return () => { ignore = true; };
-    }, [id]);
+    }, [id, entryAttempt]);
 
 
     const fetchAppDetails = async () => {
@@ -191,7 +197,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
         setLoading(true);
         try {
             const appData = await applicationsAPI.get(id);
-            if (!alive.current) return;
+            if (!alive.current || appData.app_id !== id) return;
             setApp(appData);
             if (!overviewDirtyRef.current) {
                 setAppName(appData.app_name);
@@ -291,6 +297,14 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
     }, [activeTab, id]);
 
     if (loading || (app && app.app_id !== id)) return <div className="flex justify-center items-center min-h-screen"><Spinner /></div>;
+    if (!app && entryFailed) return (
+        <div className="mx-auto max-w-md space-y-4 px-4 py-12 text-center">
+            <p role="alert">Could not load this application. Please try again.</p>
+            <Button type="button" className="min-h-11" onClick={() => setEntryAttempt(attempt => attempt + 1)}>
+                Retry application
+            </Button>
+        </div>
+    );
     if (!app) return <div className="flex justify-center items-center min-h-screen">Application not found</div>;
 
     return (
