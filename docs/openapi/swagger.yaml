@@ -314,6 +314,10 @@ components:
             type: object
         application.Settings:
             properties:
+                api_origins:
+                    items:
+                        type: string
+                    type: array
                 custom_providers:
                     description: Phase 3
                     items:
@@ -363,6 +367,10 @@ components:
                     allOf:
                         - $ref: '#/components/schemas/application.SMSAppConfig'
                     description: 'Billing: per-app SMS creds'
+                stream_origins:
+                    items:
+                        type: string
+                    type: array
                 subscriber_throttle:
                     additionalProperties:
                         $ref: '#/components/schemas/application.SubscriberThrottleConfig'
@@ -6489,6 +6497,13 @@ paths:
                                 additionalProperties: true
                                 type: object
                     description: Forbidden
+                "500":
+                    content:
+                        application/json:
+                            schema:
+                                additionalProperties: true
+                                type: object
+                    description: Internal Server Error
             security:
                 - BearerAuth: []
             summary: Import resources from another app
@@ -12840,6 +12855,11 @@ paths:
                   required: true
                   schema:
                     type: string
+                - description: Signed file environment (default if absent)
+                  in: query
+                  name: environment_id
+                  schema:
+                    type: string
                 - description: Unix expiry timestamp embedded in the signed URL
                   in: query
                   name: exp
@@ -16554,6 +16574,11 @@ paths:
                   schema:
                     default: 0
                     type: integer
+                - description: Exclude linked topics
+                  in: query
+                  name: owned_only
+                  schema:
+                    type: boolean
             responses:
                 "200":
                     content:
@@ -18818,12 +18843,23 @@ paths:
             x-feature-prerequisites: Requires this deployment's optional workflows feature and its configured service/provider.
     /v1/workflows/executions:
         get:
-            description: List workflow execution history with optional workflow_id filter
+            description: List workflow execution history with optional workflow and status filters
             parameters:
                 - description: Filter by workflow ID
                   in: query
                   name: workflow_id
                   schema:
+                    type: string
+                - description: Filter by execution status
+                  in: query
+                  name: status
+                  schema:
+                    enum:
+                        - running
+                        - paused
+                        - completed
+                        - failed
+                        - cancelled
                     type: string
                 - description: Limit results
                   in: query
@@ -18845,6 +18881,13 @@ paths:
                                 additionalProperties: true
                                 type: object
                     description: OK
+                "400":
+                    content:
+                        application/json:
+                            schema:
+                                additionalProperties: true
+                                type: object
+                    description: Bad Request
                 "401":
                     content:
                         application/json:

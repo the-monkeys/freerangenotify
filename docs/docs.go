@@ -467,6 +467,12 @@ const docTemplate = `{
         },
         "application.Settings": {
             "properties": {
+                "api_origins": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
                 "custom_providers": {
                     "description": "Phase 3",
                     "items": {
@@ -544,6 +550,12 @@ const docTemplate = `{
                         }
                     ],
                     "description": "Billing: per-app SMS creds"
+                },
+                "stream_origins": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
                 },
                 "subscriber_throttle": {
                     "additionalProperties": {
@@ -9064,6 +9076,13 @@ const docTemplate = `{
                             "additionalProperties": true,
                             "type": "object"
                         }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
                     }
                 },
                 "security": [
@@ -17486,6 +17505,12 @@ const docTemplate = `{
                         "type": "string"
                     },
                     {
+                        "description": "Signed file environment (default if absent)",
+                        "in": "query",
+                        "name": "environment_id",
+                        "type": "string"
+                    },
+                    {
                         "description": "Unix expiry timestamp embedded in the signed URL",
                         "in": "query",
                         "name": "exp",
@@ -22538,6 +22563,12 @@ const docTemplate = `{
                         "in": "query",
                         "name": "offset",
                         "type": "integer"
+                    },
+                    {
+                        "description": "Exclude linked topics",
+                        "in": "query",
+                        "name": "owned_only",
+                        "type": "boolean"
                     }
                 ],
                 "produces": [
@@ -25406,12 +25437,25 @@ const docTemplate = `{
         },
         "/v1/workflows/executions": {
             "get": {
-                "description": "List workflow execution history with optional workflow_id filter",
+                "description": "List workflow execution history with optional workflow and status filters",
                 "parameters": [
                     {
                         "description": "Filter by workflow ID",
                         "in": "query",
                         "name": "workflow_id",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Filter by execution status",
+                        "enum": [
+                            "running",
+                            "paused",
+                            "completed",
+                            "failed",
+                            "cancelled"
+                        ],
+                        "in": "query",
+                        "name": "status",
                         "type": "string"
                     },
                     {
@@ -25435,6 +25479,13 @@ const docTemplate = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"

@@ -314,6 +314,10 @@ components:
             type: object
         application.Settings:
             properties:
+                api_origins:
+                    items:
+                        type: string
+                    type: array
                 custom_providers:
                     description: Phase 3
                     items:
@@ -363,6 +367,10 @@ components:
                     allOf:
                         - $ref: '#/components/schemas/application.SMSAppConfig'
                     description: 'Billing: per-app SMS creds'
+                stream_origins:
+                    items:
+                        type: string
+                    type: array
                 subscriber_throttle:
                     additionalProperties:
                         $ref: '#/components/schemas/application.SubscriberThrottleConfig'
