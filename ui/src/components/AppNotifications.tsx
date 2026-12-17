@@ -676,7 +676,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
     // provider and dispatches via that provider's channel-specific renderer.
     // Sending a raw URL would route through the generic webhook provider and
     // post FRN's envelope shape — which Slack/Discord/Teams reject.
-    const [quickWebhookTarget, setQuickWebhookTarget] = useState<string>('');
+    const [quickWebhookOverride, setQuickWebhookTarget] = useState<string>('');
     const [quickRichContent, setQuickRichContent] = useState<RichContentData>(emptyRichContent());
     const quickRichContentEpoch = useRef(0);
     const quickRichContentDraft = quickRichContentEpoch.current;
@@ -838,6 +838,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
 
     // Quick-Send: detect variables from selected template
     const quickSelectedTemplate = useMemo(() => templates.find(t => t.id === quickTemplateId), [templates, quickTemplateId]);
+    // A legacy template may name an application webhook outside the provider list.
+    // An explicit choice, however, must still be listed when we send.
+    const quickWebhookTarget = quickWebhookOverride || quickSelectedTemplate?.webhook_target || '';
+    const listedQuickTarget = quickWebhookTarget && webhooks && Object.prototype.hasOwnProperty.call(webhooks, quickWebhookTarget)
+        ? quickWebhookTarget : '';
+    const unavailableOverride = !!quickWebhookOverride && !listedQuickTarget;
     const quickSelectedTemplateIsLinked = !!(appId && quickSelectedTemplate && quickSelectedTemplate.app_id !== appId);
     const isQuickWebhookLike = quickSelectedTemplate ? WEBHOOK_LIKE_CHANNELS.includes(quickSelectedTemplate.channel) : false;
     const quickVariables = useMemo(() => {
@@ -1006,7 +1012,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
         const quick = previewSource === 'quick';
         if (quick ? isQuickWebhookLike : WEBHOOK_LIKE_CHANNELS.includes(formData.channel)) {
             const count = quick
-                ? (quickWebhookTarget || quickSelectedTemplate?.webhook_target ? 1 : 0)
+                ? (quickWebhookTarget && !unavailableOverride ? 1 : 0)
                 : selectedTargets.length || (formSelectedTemplate?.webhook_target ? 1 : 0);
             return count ? `${count} webhook endpoint${count === 1 ? '' : 's'} selected` : 'No webhook endpoint selected';
         }
@@ -1153,7 +1159,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
             channel === 'webhook'
                 ? (quickWebhookTarget || selectedTemplate?.webhook_target || '')
                 : '';
-        if (channel === 'webhook' && !resolvedQuickWebhookTarget) {
+        if (channel === 'webhook' && (!resolvedQuickWebhookTarget || unavailableOverride)) {
             toast.error('Select a webhook endpoint before sending.');
             return;
         }
@@ -1710,6 +1716,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                         <Label htmlFor="quickTemplate">Template</Label>
                                         <Select value={quickTemplateId} onValueChange={(value) => {
 
+                                            if (value !== quickTemplateId) setQuickWebhookTarget('');
                                             setQuickTemplateId(value);
                                             setQuickMetaPreviewOpen(false);
                                             if (isMetaSelection(value)) {
@@ -1958,13 +1965,20 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                         )}
                                     </div>
                                 )}
+                                {quickSelectedTemplate?.channel === 'webhook' && quickWebhookTarget && !listedQuickTarget && (
+                                    <p role="status" className="text-sm text-muted-foreground">
+                                        {unavailableOverride
+                                            ? 'The selected provider is no longer listed. Choose another provider before sending.'
+                                            : 'This template uses a destination outside the current provider list. Check the template before sending.'}
+                                    </p>
+                                )}
                                 {quickSelectedTemplate?.channel === 'webhook' && (
                                     webhooks && Object.keys(webhooks).length > 0 ? (
                                         <div className="space-y-2 border-t border-border/50 pt-4 mt-2">
                                             <Label htmlFor="quickWebhookTarget">Saved webhook provider</Label>
-                                            <Select value={quickWebhookTarget} onValueChange={setQuickWebhookTarget}>
+                                            <Select value={listedQuickTarget} onValueChange={setQuickWebhookTarget}>
                                                 <SelectTrigger id="quickWebhookTarget" className={NOTIFICATION_SELECT_CLASS}>
-                                                    <SelectValue placeholder="Select webhook endpoint" />
+                                                    <SelectValue placeholder={quickWebhookTarget && !unavailableOverride ? "Use template destination" : "Select webhook endpoint"} />
                                                 </SelectTrigger>
                                                 <NotificationOptions>
                                                     {Object.keys(webhooks).map((name) => (
@@ -2114,7 +2128,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                     : (activePreviews[quickTemplateId]?.loading ? 'Rendering...' : 'Preview')}
                                         </Button>
                                     )}
-                                    <Button className="min-h-11" aria-busy={quickSending} onClick={() => handleQuickSend()} disabled={quickSending || (!isQuickWebhookLike && !quickTo) || !quickTemplateId}>
+                                    <Button className="min-h-11" aria-busy={quickSending} onClick={() => handleQuickSend()} disabled={quickSending || (!isQuickWebhookLike && !quickTo) || !quickTemplateId
+                                        || (quickSelectedTemplate?.channel === 'webhook' && (!quickWebhookTarget || unavailableOverride))}>
                                         {quickSending ? 'Sending...' : quickScheduleEnabled ? 'Schedule Notification' : 'Send Notification'}
                                     </Button>
                                     <Dialog open={quickBlankReview.length > 0} onOpenChange={open => {

@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {loadUI, React} from './ui-render-helper.mjs';
 
-function composer(enableSchedules = false, repeat = false, confirm = false, populated = false) {
+function composer(enableSchedules = false, repeat = false, confirm = false, populated = false, webhookFixture) {
   const query = {useApiQuery: (_fn,_deps,options) => ({
-    data: options?.cacheKey?.startsWith('workflows-list-')
+    data: options?.cacheKey?.startsWith('templates-list-') && webhookFixture
+      ? {templates:webhookFixture.templates}
+      : options?.cacheKey?.startsWith('workflows-list-')
       ? {workflows:['active','inactive','draft'].map(status=>({app_id:'cedar',id:status,name:'Parcel updates',trigger_id:'parcel_'+status,status}))}
       : populated && options?.cacheKey?.startsWith('notifs-')
         ? {notifications:[{notification_id:'receipt-1',user_id:'maya',channel:'in_app',status:'sent',content:{title:'Workshop confirmation',body:'Message details'}}],total:1}
@@ -36,10 +38,11 @@ function composer(enableSchedules = false, repeat = false, confirm = false, popu
       nodes.push(n);
       walk(n.props.children);
     }
-    walk(Page({apiKey:'dashboard:cedar',appId:'cedar',ownerPhoneVerified:true}));
+    walk(Page({apiKey:'dashboard:cedar',appId:'cedar',ownerPhoneVerified:true,webhooks:webhookFixture?.providers}));
     return nodes;
   }
   render().find(n=>n.props.children==='Create Notification').props.onClick();
+  if (webhookFixture) return render;
   if (enableSchedules) {
     const toggles = render().filter(n=>n.type==='button' && React.Children.toArray(n.props.children)
       .some(child=>React.Children.toArray(child.props?.children).some(text=>typeof text==='string' && text.includes('Schedule for later'))));
@@ -134,4 +137,37 @@ test('notification selection has a 44px target and phone details have room for t
  for(const target of targets)assert.match(target.props.className,/size-11/);
  assert.ok(nodes.some(n=>n.props.className?.includes('max-lg:grid')&&n.props.onClick));
  assert.ok(nodes.some(n=>n.props.children==='maya'&&n.props.className?.includes('overflow-wrap:anywhere')));
+});
+
+test('Quick Send shows the pinned provider and never carries a previous template override', () => {
+  const providers = { 'Juniper Dispatch': 'https://dispatch.example.test', 'Cedar Events': 'https://events.example.test' };
+  const render = composer(false, false, false, false, {
+    templates: ['Juniper Dispatch', 'Cedar Events', ''].map((webhook_target, i) => ({
+      id: String(i), name: 'update_' + i, app_id: 'cedar', channel: 'webhook', webhook_target,
+    })),
+    providers,
+  });
+  const select = id => render().find(n => n.props.onValueChange &&
+    React.Children.toArray(n.props.children).some(child => child.props?.id === id)).props;
+  const setTemplate = id => select('quickTemplate').onValueChange(id);
+  const provider = () => select('quickWebhookTarget');
+  const send = () => render().find(n => n.props['aria-busy'] !== undefined &&
+    React.Children.toArray(n.props.children).includes('Send Notification')).props;
+  setTemplate('0');
+  assert.equal(provider().value, 'Juniper Dispatch');
+  provider().onValueChange('Cedar Events');
+  assert.equal(provider().value, 'Cedar Events');
+  delete providers['Cedar Events'];
+  assert.equal(provider().value, '');
+  assert.equal(send().disabled, true);
+  providers['Cedar Events'] = 'https://events.example.test';
+  setTemplate('2');
+  assert.equal(provider().value, '');
+  assert.equal(send().disabled, true);
+  setTemplate('1');
+  assert.equal(provider().value, 'Cedar Events');
+  assert.equal(send().disabled, false);
+  delete providers['Cedar Events'];
+  assert.equal(send().disabled, false, 'legacy application webhooks are still supported');
+  assert.ok(render().some(n => String(n.props.children).includes('outside the current provider list')));
 });

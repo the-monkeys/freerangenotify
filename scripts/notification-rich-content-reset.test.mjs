@@ -113,3 +113,17 @@ test('Quick Send releases a failed request for a deliberate retry and keeps the 
  assert.deepEqual(plain(state.rich),original);assert.deepEqual(state.sending,[true,false]);
  await state.handler()();assert.equal(state.requests.length,2);assert.deepEqual(state.sending,[true,false,true,false]);
 });
+
+test('webhook request follows the shown target and never sends a vanished override', async () => {
+ const template = {id:'template-id',name:'catalogue',channel:'webhook',webhook_target:'Juniper Dispatch'};
+ const state = exercise();
+ const submit = (quickWebhookTarget, unavailableOverride = false) => state.handler('', {
+   templates:[template], quickSelectedTemplate:template, WEBHOOK_LIKE_CHANNELS:['webhook'],
+   quickWebhookTarget, unavailableOverride,
+ })();
+ await submit('Juniper Dispatch');
+ await submit('Cedar Events');
+ await submit('Cedar Events', true);
+ assert.deepEqual(state.requests.map(r=>r.payload.webhook_target), ['Juniper Dispatch','Cedar Events']);
+ assert.deepEqual(state.errors, ['Select a webhook endpoint before sending.']);
+});
