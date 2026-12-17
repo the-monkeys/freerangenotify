@@ -453,9 +453,9 @@ export default function TemplateLibrary() {
                                 {channelMeta[fullscreenTemplate.channel]?.label || fullscreenTemplate.channel}
                             </Badge>
                             {fullscreenTemplate.channel === 'email' && fullscreenTemplate.subject && (
-                                <Badge variant="outline" className="max-w-full text-[10px]">
+                                <p className="w-full min-w-0 font-medium leading-relaxed [overflow-wrap:anywhere]">
                                     Subject: {applyDefaultsToTemplateBody(fullscreenTemplate.subject, fullscreenDefaultRenderData)}
-                                </Badge>
+                                </p>
                             )}
                         </div>
 

@@ -63,16 +63,22 @@ test('library channels and search fit compact viewports with touch-sized control
   const data = ['email', 'webhook', 'sse', 'sms', 'push'].map(channel => ({
     channel, name: channel + '_notice', variables: [], body: 'Local test',
   }));
+  const sample = {...data[0],subject:'Welcome to Cedar Parcel Dispatch, Morgan. Your collection is ready at the harbour.'};
   const Page = loadUI('pages/TemplateLibrary.tsx', {
     react: {...React, useState(initial) {
       const index = slot++;
-      return React.useState(index === 2 ? data : index === 3 ? false : initial);
+      return React.useState(index === 2 ? data : index === 3 ? false : index === 8 ? sample : initial);
     }},
     'react-router-dom': {useNavigate: () => () => {}, useParams: () => ({id:'cedar'}), useSearchParams: () => [new URLSearchParams()]},
     '../contexts/AppNavContext': {useAppNav: () => ({})},
     '../services/api': {},
+    dompurify: require('dompurify')(new JSDOM('').window),
   }).default;
   const doc = new JSDOM(renderToStaticMarkup(React.createElement(Page))).window.document;
+  const subject = [...doc.querySelectorAll('span,p')].find(el=>el.textContent === 'Subject: '+sample.subject);
+  assert.ok(subject);
+  assert.match(subject.className,/overflow-wrap:anywhere/);
+  assert.doesNotMatch(subject.className,/whitespace-nowrap/);
   const tabs = doc.querySelector('[aria-label="Library channels"]');
   assert.equal(tabs.querySelectorAll('[role=tab]').length, 6);
   assert.match(tabs.className, /grid-cols-2/);
