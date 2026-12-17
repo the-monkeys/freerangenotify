@@ -44,6 +44,10 @@ func migrationFixture(t *testing.T, faults ...*lostBillingResponse) (*BizMigrati
 	ctx := context.Background()
 	app := map[string]interface{}{"app_id": scope.AppID, "name": "Owned migration fixture"}
 	require.NoError(t, bizbillingrepo.NewStore[map[string]interface{}](es, "applications", zap.NewNop()).Create(ctx, scope.AppID, &app))
+	// financialFixture indexes the customer with RefreshFalse. The first
+	// inventory uses search, while recovery explicitly refreshes its sources.
+	// Make the fixture visible before taking the baseline for either path.
+	require.NoError(t, bizbillingrepo.NewStore[user.User](es, "users", zap.NewNop()).Refresh(ctx))
 
 	ops.SetLifecycleGate(NewBizLifecycleGate(bizbillingrepo.NewLifecycleStateRepo(es)))
 
@@ -59,6 +63,7 @@ func TestBizMigrationDryRunNoWrites(t *testing.T) {
 	require.NoError(t, err)
 	first, err := service.Prepare(ctx, scope.AppID, MigrationOptions{DryRun: true, PrimaryCurrency: scope.Currency})
 	require.NoError(t, err)
+	require.Contains(t, first.SourceHashes, "users/"+scope.UserID)
 	second, err := service.Prepare(ctx, scope.AppID, MigrationOptions{DryRun: true, PrimaryCurrency: scope.Currency})
 	require.NoError(t, err)
 	_, reviewErr := service.reviews.Reports.Get(ctx, first.ID)
