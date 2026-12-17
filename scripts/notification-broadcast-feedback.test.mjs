@@ -130,3 +130,15 @@ test('topic test distinguishes a complete, empty or uncertain workflow run',asyn
   else {assert.equal(warnings.length,0);assert.match(success[0],/2/);}
  }
 });
+
+test('a Bulk Send webhook draft cannot send to endpoints from Broadcast',async()=>{
+ for(const workflow of ['','letterpress']){
+  const calls=[];
+  const state=exercise(null,{broadcastWorkflowTriggerId:workflow,formData:{channel:'webhook',template_id:'saved-template',priority:'normal'},
+    selectedTargets:['local-sink'],notificationsAPI:{send:async()=>calls.push('direct'),broadcast:async()=>calls.push('broadcast')}});
+  await state.run();
+  assert.deepEqual(calls,[]);
+  assert.match(state.errors[0],/webhook/i);
+  assert.equal(state.resets,0);
+ }
+});

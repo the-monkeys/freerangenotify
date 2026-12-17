@@ -5,7 +5,7 @@ import {loadUI, React} from './ui-render-helper.mjs';
 function composer(enableSchedules = false, repeat = false, confirm = false) {
   const query = {useApiQuery: (_fn,_deps,options) => ({
     data: options?.cacheKey?.startsWith('workflows-list-')
-      ? {workflows:[{app_id:'cedar',id:'local',name:'Parcel updates',trigger_id:'parcel_updates'}]}
+      ? {workflows:['active','inactive','draft'].map(status=>({app_id:'cedar',id:status,name:'Parcel updates',trigger_id:'parcel_'+status,status}))}
       : null,
     loading:false, error:null, refetch(){},
   })};
@@ -47,6 +47,8 @@ function composer(enableSchedules = false, repeat = false, confirm = false) {
       .some(child=>React.Children.toArray(child.props?.children).includes('Repeat'))).props.onClick();
   }
   if (confirm) {
+    const picker=render().find(n=>n.props.onValueChange && React.Children.toArray(n.props.children).some(child=>child.props?.id==='broadcastWorkflow'));
+    picker.props.onValueChange('parcel_active');
     const form=render().find(n=>n.type==='form' && n.props.onSubmit?.name==='handleBroadcastSubmit');
     form.props.onSubmit({preventDefault(){}});
   }
@@ -104,4 +106,21 @@ test('broadcast confirmation buttons fit narrow phones and remain touch sized',(
     assert.match(control.props.className||'',/min-h-11/);
     assert.equal(control.props.type,'button');
   }
+});
+
+test('workflow menus identify unavailable choices and block inactive and draft workflows',()=>{
+ const nodes=composer();
+ for(const status of ['active','inactive','draft']){
+  const choices=nodes.filter(n=>n.props.value==='parcel_'+status);
+  assert.equal(choices.length,2);
+  for(const option of choices){
+   assert.equal(!!option.props.disabled,status!=='active');
+   if(status!=='active')assert.ok(React.Children.toArray(option.props.children).join('').includes(status));
+  }
+ }
+});
+
+test('empty broadcast has no delivery action until a template or workflow is selected',()=>{
+ const nodes=composer();
+ assert.equal(nodes.find(n=>n.props.children==='Send Broadcast').props.disabled,true);
 });

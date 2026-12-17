@@ -800,11 +800,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                     ? 'To start a workflow, select exactly one subscriber. For multiple subscribers, choose None or use Broadcast.'
                     : '';
 
-    const broadcastAudience = formData.channel === 'webhook'
-        ? 'the selected webhook endpoints'
-        : broadcastTopicKey
-            ? `subscribers of topic “${broadcastTopicKey}”`
-            : 'all users in this application';
+    const broadcastBlocked = formData.channel === 'webhook'
+        || (!broadcastWorkflowTriggerId && !formData.template_id)
+        || (broadcastScheduleEnabled && !!broadcastWorkflowTriggerId);
+    const broadcastAudience = broadcastTopicKey
+        ? `subscribers of topic “${broadcastTopicKey}”`
+        : 'all users in this application';
 
     // Quick-Send: detect variables from selected template
     const quickSelectedTemplate = useMemo(() => templates.find(t => t.id === quickTemplateId), [templates, quickTemplateId]);
@@ -1244,11 +1245,17 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
 
     const handleBroadcastSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        if (broadcastWorkflowTriggerId && broadcastScheduleEnabled) return;
+        if (broadcastBlocked) return;
         setConfirmingBroadcast(true);
     };
 
     const executeBroadcast = async () => {
+        // Bulk Send may leave a webhook draft. Broadcast never targets endpoints.
+        if (formData.channel === 'webhook') {
+            toast.error('Use Bulk Send for webhook endpoints or choose a broadcast channel.');
+            setConfirmingBroadcast(false);
+            return;
+        }
         if (broadcastWorkflowTriggerId && broadcastScheduleEnabled) {
             toast.error('Workflow broadcasts run immediately. Turn off scheduling or remove the workflow.');
             setConfirmingBroadcast(false);
@@ -1331,63 +1338,37 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
             };
 
             let refreshFromList = true;
-            // Webhook broadcasts are not a "fan-out to users" operation; they are
-            // a single delivery to one (or more) webhook endpoints.
-            if (payload.channel === 'webhook') {
-                const pinned = formSelectedTemplate?.webhook_target || '';
-                const targets = selectedTargets.length > 0 ? selectedTargets : (pinned ? [pinned] : []);
-                if (targets.length === 0) {
-                    toast.error('Select at least one webhook endpoint.');
-                    setIsSubmitting(false);
-                    return;
-                }
-                const sendPromises = targets.map((t) =>
-                    notificationsAPI.send(apiKey, {
-                        user_id: '',
-                        channel: 'webhook',
-                        priority: payload.priority as any,
-                        template_id: payload.template_id,
-                        data: payload.data,
-                        scheduled_at: payload.scheduled_at,
-                        metadata: payload.metadata,
-                        webhook_target: t,
-                        ...richPayload,
-                    })
-                );
-                await Promise.all(sendPromises);
-            } else {
-                const body = JSON.stringify(payload);
-                if (!broadcastAttempt.current || broadcastAttempt.current.body !== body) {
-                    const key = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-                        ? crypto.randomUUID() : `broadcast-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-                    broadcastAttempt.current = { body, key };
-                }
-                const result = await notificationsAPI.broadcast(apiKey, payload, broadcastAttempt.current.key);
-                if (!useWorkflow) {
-                    // Full success normally has no recipient outcomes; partial
-                    // outcomes may be capped. Reconcile the actual scoped page.
-                    reconcileHistoryList(historyRevisionBeforeSend, 'Broadcast');
-                    refreshFromList = false;
-                }
-                if (result?.partial === true || (typeof result?.unknown === 'number' && result.unknown > 0)) {
-                    const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString() : 'unknown';
-                    const message = useWorkflow
-                        ? `Workflows started for ${count(result.sent)} of ${count(result.total)} recipients. ${count(result.rejected ?? 0)} rejected, ${count(result.unknown ?? 0)} unknown. Check workflow history before retrying.${result.operation_id ? ' Operation ' + result.operation_id : ''}`
-                        : `Broadcast partially accepted: ${count(result.sent)} accepted, ${count(result.rejected ?? 0)} rejected, ${count(result.unknown ?? 0)} unknown, ${count(result.not_attempted ?? 0)} not attempted. Review operation ${result.operation_id ?? 'in notification history'} before another broadcast.`;
-                    setBroadcastOutcome(message);
-                    toast.warning(message);
-                    if (refreshFromList) refresh();
-                    return;
-                }
-                broadcastAttempt.current = null;
-                if (result?.total === 0 && result.sent === 0) {
-                    const message = useWorkflow ? 'No recipients. No workflows started.' : 'No recipients. No notifications sent.';
-                    setBroadcastOutcome(message);
-                    toast.warning(message);
-                    return;
-                }
-                setBroadcastOutcome('');
+            const body = JSON.stringify(payload);
+            if (!broadcastAttempt.current || broadcastAttempt.current.body !== body) {
+                const key = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                    ? crypto.randomUUID() : `broadcast-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+                broadcastAttempt.current = { body, key };
             }
+            const result = await notificationsAPI.broadcast(apiKey, payload, broadcastAttempt.current.key);
+            if (!useWorkflow) {
+                // Full success normally has no recipient outcomes; partial
+                // outcomes may be capped. Reconcile the actual scoped page.
+                reconcileHistoryList(historyRevisionBeforeSend, 'Broadcast');
+                refreshFromList = false;
+            }
+            if (result?.partial === true || (typeof result?.unknown === 'number' && result.unknown > 0)) {
+                const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString() : 'unknown';
+                const message = useWorkflow
+                    ? `Workflows started for ${count(result.sent)} of ${count(result.total)} recipients. ${count(result.rejected ?? 0)} rejected, ${count(result.unknown ?? 0)} unknown. Check workflow history before retrying.${result.operation_id ? ' Operation ' + result.operation_id : ''}`
+                    : `Broadcast partially accepted: ${count(result.sent)} accepted, ${count(result.rejected ?? 0)} rejected, ${count(result.unknown ?? 0)} unknown, ${count(result.not_attempted ?? 0)} not attempted. Review operation ${result.operation_id ?? 'in notification history'} before another broadcast.`;
+                setBroadcastOutcome(message);
+                toast.warning(message);
+                if (refreshFromList) refresh();
+                return;
+            }
+            broadcastAttempt.current = null;
+            if (result?.total === 0 && result.sent === 0) {
+                const message = useWorkflow ? 'No recipients. No workflows started.' : 'No recipients. No notifications sent.';
+                setBroadcastOutcome(message);
+                toast.warning(message);
+                return;
+            }
+            setBroadcastOutcome('');
 
             resetAdvRichContent();
             setBroadcastScheduledAt(undefined);
@@ -1623,7 +1604,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
             </CardHeader>
             <CardContent>
                 {canWrite && showSendForm && (
-                    <Tabs defaultValue="quick" className="mb-8 min-w-0 [&_[data-slot=tabs-content]]:min-w-0">
+                    <Tabs defaultValue="quick" onValueChange={() => setConfirmingBroadcast(false)} className="mb-8 min-w-0 [&_[data-slot=tabs-content]]:min-w-0">
                         <TabsList className="grid min-h-[50px] w-full grid-cols-3 sm:w-fit">
                             <TabsTrigger className="min-h-11 min-w-0 max-sm:whitespace-normal max-sm:px-1 max-sm:text-xs" value="quick">Quick Send</TabsTrigger>
                             <TabsTrigger className="min-h-11 min-w-0 max-sm:whitespace-normal max-sm:px-1 max-sm:text-xs" value="advanced">Bulk Send</TabsTrigger>
@@ -2453,7 +2434,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 <NotificationOptions>
                                                     <SelectItem value="none">None</SelectItem>
                                                     {workflows.map((w) => (
-                                                        <SelectItem key={w.id} value={w.trigger_id}>{w.name} ({w.trigger_id})</SelectItem>
+                                                        <SelectItem key={w.id} value={w.trigger_id} disabled={w.status !== 'active'}>
+                                                            {w.name} ({w.trigger_id}){w.status !== 'active' ? ` - ${w.status || 'unavailable'}` : ''}
+                                                        </SelectItem>
                                                     ))}
                                                 </NotificationOptions>
                                             </Select>
@@ -2693,7 +2676,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                             <Card className="border-border/80 bg-card/40">
                                 <CardHeader>
                                     <CardTitle className="text-lg">Broadcast Notification</CardTitle>
-                                    <p className="text-sm text-muted-foreground mt-1 break-words">Send a notification to {broadcastAudience}.</p>
+                                    <p className="text-sm text-muted-foreground mt-1 break-words">{broadcastWorkflowTriggerId ? 'Run a workflow for' : 'Send a notification to'} {broadcastAudience}.</p>
                                 </CardHeader>
                                 <CardContent>
                                     <form onSubmit={handleBroadcastSubmit} className="space-y-4">
@@ -2704,7 +2687,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                             <div className="space-y-2">
                                                 <Label htmlFor="broadcastChannel">Channel</Label>
                                                 <Select
-                                                    value={formData.channel}
+                                                    value={formData.channel === 'webhook' ? '' : formData.channel}
                                                     onValueChange={(val) => {
                                                         const next = val as any;
                                                         const currentTemplate = templates.find(t => t.id === formData.template_id);
@@ -2724,7 +2707,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                     }}
                                                 >
                                                     <SelectTrigger id="broadcastChannel" className={NOTIFICATION_SELECT_CLASS}>
-                                                        <SelectValue />
+                                                        <SelectValue placeholder="Choose a broadcast channel" />
                                                     </SelectTrigger>
                                                     <NotificationOptions>
                                                         <SelectItem value="email">Email</SelectItem>
@@ -2736,6 +2719,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                         <SelectItem value="sse">SSE</SelectItem>
                                                     </NotificationOptions>
                                                 </Select>
+                                                {formData.channel === 'webhook' && (
+                                                    <p role="alert" className="text-sm text-destructive">
+                                                        Webhook endpoints are available in Bulk Send. Choose a broadcast channel to continue here.
+                                                    </p>
+                                                )}
                                             </div>
                                             <div className="space-y-2">
                                                 <Label htmlFor="broadcastTemplate">Template</Label>
@@ -2983,7 +2971,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                     <NotificationOptions>
                                                         <SelectItem value="none">Send notifications (no workflow)</SelectItem>
                                                         {workflows.map((w) => (
-                                                            <SelectItem key={w.id} value={w.trigger_id ?? w.id}>{w.name} ({w.trigger_id})</SelectItem>
+                                                            <SelectItem key={w.id} value={w.trigger_id ?? w.id} disabled={w.status !== 'active'}>
+                                                                {w.name} ({w.trigger_id}){w.status !== 'active' ? ` - ${w.status || 'unavailable'}` : ''}
+                                                            </SelectItem>
                                                         ))}
                                                     </NotificationOptions>
                                                 </Select>
@@ -3111,7 +3101,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 <Button
                                                     type="submit"
                                                     className="bg-orange-600 hover:bg-orange-700 text-white"
-                                                    disabled={isSubmitting || (broadcastScheduleEnabled && !!broadcastWorkflowTriggerId)}
+                                                    disabled={isSubmitting || broadcastBlocked}
                                                 >
                                                     {isSubmitting ? 'Processing...' : broadcastScheduleEnabled ? 'Schedule Broadcast' : 'Send Broadcast'}
                                                 </Button>
@@ -3119,10 +3109,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                         </div>
 
                                         {broadcastOutcome && <p role="status" aria-label="Broadcast outcome" className="mt-3 text-sm text-amber-900 dark:text-amber-200 [overflow-wrap:anywhere]">{broadcastOutcome}</p>}
-                                        {confirmingBroadcast && (
+                                        {confirmingBroadcast && !broadcastBlocked && (
                                             <div className="mt-4 p-4 border-2 border-orange-400 bg-card rounded-lg shadow-sm text-center animate-in fade-in zoom-in duration-200">
                                                 <h4 className="font-bold text-foreground mb-2">⚠️ Confirm Broadcast</h4>
-                                                <p className="text-sm text-foreground mb-4 break-words">Send this notification to {broadcastAudience}?<br />Messages already delivered cannot be recalled.</p>
+                                                <p className="text-sm text-foreground mb-4 break-words">{broadcastWorkflowTriggerId ? 'Run this workflow now for' : 'Send this notification to'} {broadcastAudience}?<br />Messages already delivered cannot be recalled.</p>
                                                 <div className="flex flex-col justify-center gap-3 sm:flex-row sm:flex-wrap">
                                                     <Button
                                                         variant="outline"
@@ -3137,7 +3127,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                         className="min-h-11 bg-orange-800 text-white hover:bg-orange-900"
                                                         onClick={executeBroadcast}
                                                         type="button"
-                                                        disabled={isSubmitting || (broadcastScheduleEnabled && !!broadcastWorkflowTriggerId)}
+                                                        disabled={isSubmitting || broadcastBlocked}
                                                     >
                                                         {isSubmitting ? 'Sending...' : 'Yes, Broadcast'}
                                                     </Button>
