@@ -7,7 +7,7 @@ for (const [file,label] of [['topics/TopicsList','Topic'],['schedules/SchedulesL
   for (const role of ['viewer','editor','owner','admin','unknown']) {
     test(label+' list permissions for '+role,()=>{
       const canWrite = ['owner','admin','editor'].includes(role);
-      const row = {id:'one',name:'Cedar dispatch',key:'dispatch',status:'inactive',workflow_trigger_id:'sort',cron:'0 9 * * *',target_type:'all'};
+      const row = {id:'one',name:'Cedar dispatch',key:'dispatch',description:'Reminders for collection at the High Street counter.',status:'inactive',workflow_trigger_id:'sort',cron:'0 9 * * *',target_type:'all'};
       const data = {role,app_id:'cedar',topics:[row],schedules:[row],workflows:[{id:'workflow',trigger_id:'sort',name:'Sort'}],total:1};
       const Page = loadUI('pages/'+file+'.tsx',{
         '../../contexts/AuthContext':{useAuth:()=>({user:{user_id:'member'}})},
@@ -19,6 +19,11 @@ for (const [file,label] of [['topics/TopicsList','Topic'],['schedules/SchedulesL
         assert.match(html,/Cedar dispatch/);
         assert.equal(html.includes('New '+label),canWrite);
         assert.match(html,/Actions for Cedar dispatch/);
+        if (label === 'Topic') {
+          assert.doesNotMatch(html,/truncate max-w-\[200px\]/);
+          assert.match(html,/overflow-wrap:anywhere/);
+          if (canWrite) assert.match(html,/\[&amp;_input\]:min-h-11/);
+        }
       }
     });
   }

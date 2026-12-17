@@ -53,7 +53,7 @@ const SlidePanel: React.FC<SlidePanelProps> = ({ open, onClose, title, size = 'd
             >
                 {/* Header */}
                 <div className="flex items-center justify-between px-5 py-4 border-b border-border shrink-0">
-                    <h3 className="text-base font-semibold text-foreground truncate">
+                    <h3 title={title} className="min-w-0 line-clamp-3 text-base font-semibold text-foreground [overflow-wrap:anywhere]">
                         {title || 'Preview'}
                     </h3>
                     <button

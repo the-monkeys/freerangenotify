@@ -341,20 +341,20 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
                             <TableBody>
                                 {topics.map((topic) => (
                                     <TableRow key={topic.id}>
-                                        <TableCell className="whitespace-normal">
+                                        <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
                                             <div>
                                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                                     <span className="min-w-0 break-words font-medium">{topic.name}</span>
                                                     {topic.linked && <Badge variant="outline">Linked · read-only</Badge>}
                                                 </div>
                                                 {topic.description && (
-                                                    <p className="text-xs text-muted-foreground truncate max-w-[200px]">
+                                                    <p className="text-xs text-muted-foreground line-clamp-2 max-w-prose">
                                                         {topic.description}
                                                     </p>
                                                 )}
                                             </div>
                                         </TableCell>
-                                        <TableCell className="hidden md:table-cell font-mono text-xs text-muted-foreground">
+                                        <TableCell className="hidden md:table-cell max-w-52 whitespace-normal [overflow-wrap:anywhere] font-mono text-xs text-muted-foreground">
                                             {topic.key}
                                         </TableCell>
                                         <TableCell className="hidden md:table-cell">
@@ -362,7 +362,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
-                                                    className="gap-1.5"
+                                                    className="min-h-11 min-w-11 gap-1.5"
                                                     aria-label={`Subscribers for ${topic.name}, ${topic.subscriber_count ?? 0} total`}
                                                     onClick={() => loadSubscribers(topic)}
                                                 >
@@ -376,13 +376,13 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
                                         </TableCell>
                                         <TableCell>
                                             {!topic.linked && (
-                                                <DropdownMenu>
+                                                <DropdownMenu modal={false}>
                                                     <DropdownMenuTrigger asChild>
                                                         <Button variant="ghost" size="sm" className="min-h-11 min-w-11" aria-label={`Actions for ${topic.name}`}>
                                                             <MoreHorizontal className="h-4 w-4" />
                                                         </Button>
                                                     </DropdownMenuTrigger>
-                                                    <DropdownMenuContent align="end">
+                                                    <DropdownMenuContent align="end" className="[&_[role=menuitem]]:min-h-11">
                                                         {canWrite && (<DropdownMenuItem onClick={() => openEdit(topic)}>
                                                             <Pencil className="h-3.5 w-3.5 mr-2" />
                                                             Edit
@@ -425,7 +425,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, c
                 onClose={() => setShowEditor(false)}
                 title={editingTopic ? 'Edit Topic' : 'New Topic'}
             >
-                <div className="space-y-4">
+                <div className="space-y-4 [&_input]:min-h-11 [&_button]:min-h-11">
                     <div className="space-y-2">
                         <Label htmlFor={`${formId}-name`}>Name <span className="text-destructive">*</span></Label>
                         <Input id={`${formId}-name`} value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="e.g., Marketing Updates" />
