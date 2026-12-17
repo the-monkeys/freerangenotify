@@ -108,7 +108,7 @@ async function reliabilityPage(page: Page, options: {
         let status = 200;
         if (pathname === '/admin/me') data = { user_id: 'admin', full_name: 'UI Test', email: 'ui@example.test', phone_verified: true };
         else if (pathname === '/apps/reliability') data = { data: {
-            app_id: 'reliability', app_name: 'Delivery reliability', api_key: 'fixture-key',
+            app_id: 'reliability', app_name: 'Delivery reliability', admin_user_id: 'admin', owner_phone_verified: true, api_key: 'fixture-key',
             settings: { email_config: { smtp_host: 'smtp.example.test', smtp_port: 587, from_email: 'sender@example.test' } },
         } };
         else if (pathname === '/billing/usage') { data = options.usage ?? reliabilityUsage; status = options.usageStatus ?? 200; }
@@ -136,6 +136,12 @@ async function selectReliabilityTemplate(page: Page, name = 'SMS fixture') {
     await page.getByRole('option', { name }).click();
 }
 
+async function chooseQuickRecipient(page: Page) {
+    await expect(page.getByRole('button', { name: 'Send Notification', exact: true })).toBeDisabled();
+    await page.getByRole('combobox').filter({ hasText: 'Select a user' }).click();
+    await page.getByRole('button', { name: /user1@example\.test/ }).click();
+}
+
 const historicalNotification = (metadata?: Record<string, unknown>) => ({
     notification_id: 'historical', user_id: 'user-1', app_id: 'reliability', channel: 'email',
     priority: 'normal', status: 'failed', content: { title: 'Earlier SMTP attempt', body: 'Hello' },
@@ -148,6 +154,7 @@ browserTest.describe('Delivery reliability UI', () => {
         await reliabilityPage(page);
         await openTab(page, 'Quick Send');
         await selectReliabilityTemplate(page);
+        await chooseQuickRecipient(page);
         const estimate = page.getByRole('status', { name: 'Cost estimate' });
         await expect(estimate).toContainText('800 credits per recipient');
         await expect(estimate).toContainText('Estimated total: 800 credits');
@@ -243,6 +250,7 @@ browserTest.describe('Delivery reliability UI', () => {
             await reliabilityPage(page, options);
             await openTab(page, 'Quick Send');
             await selectReliabilityTemplate(page);
+            await chooseQuickRecipient(page);
             const estimate = page.getByRole('status', { name: 'Cost estimate' });
             if (variant === 'old') await expect(estimate).toContainText('Currently available: 1,500 credits');
             else if (variant === 'reserved') await expect(estimate).toContainText('Currently available: 700 credits');
@@ -304,6 +312,7 @@ browserTest.describe('Delivery reliability UI', () => {
         await reliabilityPage(page, options);
         await openTab(page, 'Quick Send');
         await selectReliabilityTemplate(page);
+        await chooseQuickRecipient(page);
         const estimate = page.getByRole('status', { name: 'Cost estimate' });
         await expect(estimate).toContainText('Estimated total: 800 credits');
         options.breakdown = { billing_enabled: false };
@@ -318,7 +327,7 @@ browserTest.describe('Delivery reliability UI', () => {
         await reliabilityPage(page, { notifications: [historicalNotification()] });
         const row = page.getByRole('row').filter({ hasText: 'Earlier SMTP attempt' });
         const sentColumn = await page.getByRole('columnheader').allTextContents();
-        await expect(row.getByRole('cell').nth(sentColumn.indexOf('Sent At'))).toHaveText('-');
+        await expect(row.getByRole('cell').nth(sentColumn.indexOf('Sent At'))).toHaveText('-', { useInnerText: true });
         await row.click();
         await expect(page.getByText('Original provider error', { exact: true })).toBeVisible();
         await expect(page.getByText('Created At', { exact: true })).toBeVisible();
