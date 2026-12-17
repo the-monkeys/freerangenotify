@@ -17,24 +17,39 @@ var dnsLabel = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 // An absent list retains the installation's legacy policy. An explicitly
 // empty list stays empty through subsequent saves and admits no browser origin.
 func (s *Settings) NormalizeStreamOrigins() error {
-	if s.StreamOrigins == nil {
-		return nil
+	normalized, err := normalizeWebsites(s.StreamOrigins)
+	if err == nil {
+		s.StreamOrigins = normalized
 	}
-	if len(*s.StreamOrigins) > 50 {
-		return ErrStreamOrigin
+	return err
+}
+
+func (s *Settings) NormalizeAPIOrigins() error {
+	normalized, err := normalizeWebsites(s.APIOrigins)
+	if err == nil {
+		s.APIOrigins = normalized
 	}
-	normalized := make([]string, 0, len(*s.StreamOrigins))
-	for _, raw := range *s.StreamOrigins {
+	return err
+}
+
+func normalizeWebsites(field *[]string) (*[]string, error) {
+	if field == nil {
+		return nil, nil
+	}
+	if len(*field) > 50 {
+		return nil, ErrStreamOrigin
+	}
+	normalized := make([]string, 0, len(*field))
+	for _, raw := range *field {
 		origin, err := streamOrigin(strings.TrimSpace(raw))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !slices.Contains(normalized, origin) {
 			normalized = append(normalized, origin)
 		}
 	}
-	s.StreamOrigins = &normalized
-	return nil
+	return &normalized, nil
 }
 
 func streamOrigin(raw string) (string, error) {

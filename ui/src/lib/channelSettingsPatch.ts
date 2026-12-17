@@ -2,10 +2,12 @@
 // must not restore a disconnected sender from an old browser snapshot.
 export function channelSettingsPatch(before: Record<string, any>, after: Record<string, any>): Record<string, any> {
   const patch = changedFields(before, after);
-  if (patch.stream_origins !== undefined) {
-    patch.stream_origins = patch.stream_origins.map((value: string) => value.trim()).filter(Boolean);
-  } else {
-    delete patch.stream_origins;
+  for (const field of ['stream_origins', 'api_origins']) {
+    if (patch[field] !== undefined) {
+      patch[field] = patch[field].map((value: string) => value.trim()).filter(Boolean);
+    } else {
+      delete patch[field];
+    }
   }
   const oldEvents = before.inbound_webhook_config?.event_mapping;
   const events = after.inbound_webhook_config?.event_mapping;

@@ -29,6 +29,7 @@ type Application struct {
 // Settings represents application-specific settings
 type Settings struct {
 	StreamOrigins          *[]string                           `json:"stream_origins,omitempty" es:"stream_origins"`
+	APIOrigins             *[]string                           `json:"api_origins,omitempty" es:"api_origins"`
 	RateLimit              int                                 `json:"rate_limit" es:"rate_limit"`             // requests per hour
 	RetryAttempts          int                                 `json:"retry_attempts" es:"retry_attempts"`     // max retry attempts
 	DefaultTemplate        string                              `json:"default_template" es:"default_template"` // default template ID

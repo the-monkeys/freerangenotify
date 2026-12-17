@@ -600,6 +600,12 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                     saved={app.settings?.stream_origins}
                                                     onChange={origins => setSettings({ ...settings, stream_origins: origins })}
                                                 />
+                                                <StreamOrigins
+                                                    kind="api"
+                                                    origins={settings.api_origins}
+                                                    saved={app.settings?.api_origins}
+                                                    onChange={origins => setSettings({ ...settings, api_origins: origins })}
+                                                />
                                                 <div className="space-y-2">
                                                     <Label htmlFor="validationUrl">Validation URL (Zero-Trust API)</Label>
                                                     <Input

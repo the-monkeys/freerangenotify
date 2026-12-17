@@ -80,10 +80,14 @@ func redactSettings(fields map[string]interface{}, prefix string, configured map
 // PreserveSettingsSecrets accepts old request shapes but does not turn blank or
 // masked display fields into replacement credentials. Clear is a separate action.
 func PreserveSettingsSecrets(current, incoming application.Settings, clear []string) (application.Settings, error) {
+	if incoming.APIOrigins == nil {
+		incoming.APIOrigins = current.APIOrigins
+	} else if err := incoming.NormalizeAPIOrigins(); err != nil {
+		return current, err
+	}
 	if incoming.StreamOrigins == nil {
 		incoming.StreamOrigins = current.StreamOrigins
-	}
-	if err := incoming.NormalizeStreamOrigins(); err != nil {
+	} else if err := incoming.NormalizeStreamOrigins(); err != nil {
 		return current, err
 	}
 	oldRaw, _ := json.Marshal(current)
@@ -131,6 +135,9 @@ func MergeSettingsPatch(current application.Settings, raw []byte, clear []string
 	}
 	if err := json.Unmarshal(raw, &patch); err != nil {
 		return current, err
+	}
+	if origins, ok := patch["api_origins"]; ok && origins == nil {
+		return current, application.ErrStreamOrigin
 	}
 	if origins, ok := patch["stream_origins"]; ok && origins == nil {
 		return current, application.ErrStreamOrigin

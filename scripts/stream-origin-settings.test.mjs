@@ -32,3 +32,25 @@ test('empty lines are ignored and clearing the last entry keeps browser restrict
  assert.equal(update(before.stream_origins),'{}');
  assert.equal(update(undefined),'{}');
 });
+
+test('the application API list stays separate from subscriber streams and keys stay on the server', () => {
+ const form = (origins,saved) => renderToStaticMarkup(React.createElement(StreamOrigins, {kind:'api',origins,saved,onChange(){}}));
+ const legacy = form();
+ assert.match(legacy, /Choose API websites/);
+ assert.doesNotMatch(legacy, /<textarea/);
+ const closed = form([], ['https://orders.example.com']);
+ assert.match(closed, /No websites/);
+ assert.match(closed, /for="apiOrigins"/);
+ assert.match(closed, /aria-describedby="apiOriginHelp"/);
+ assert.match(closed, /app_id/);
+ assert.match(closed, /app key on the server/);
+ assert.doesNotMatch(closed, /short-lived token/);
+ assert.match(closed, /Undo changes/);
+ const streams = ['https://alerts.example.com'];
+ const before = {stream_origins:streams,api_origins:['https://orders.example.com']};
+ const patch = values => JSON.stringify(channelSettingsPatch(before, {...before,api_origins:values}));
+ assert.equal(patch(['  https://shop.example.com ', '']), '{"api_origins":["https://shop.example.com"]}');
+ assert.equal(patch([' ']),'{"api_origins":[]}');
+ assert.equal(patch(before.api_origins),'{}');
+ assert.equal(patch(undefined),'{}');
+});
