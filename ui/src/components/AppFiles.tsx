@@ -147,7 +147,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey, canWrite = true }) => {
                     <CardTitle>Files</CardTitle>
                     <p className="text-sm text-muted-foreground mt-1">
                         Managed files. Reference any row's <code className="font-mono">file_id</code> from a notification's
-                        attachments, or share via a short-lived signed download URL. Upload and provider limits apply. <a href="/docs/file-attachments" className="underline">File guide</a>.
+                        attachments, or share via a short-lived signed download URL. Upload and provider limits apply. <a href="/docs/file-attachments" className="flex min-h-11 w-fit max-w-full items-center underline">File guide</a>
                     </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>button]:grow">

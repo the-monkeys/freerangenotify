@@ -1127,7 +1127,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                         <Card>
                             <CardHeader>
                                 <CardTitle>API Credentials</CardTitle>
-                                <p className="text-sm text-muted-foreground">Keep API keys on your backend. The app ID identifies your app; it does not authenticate requests. <a href="/docs/getting-started" className="underline">Integration guide</a></p>
+                                <p className="text-sm text-muted-foreground">Keep API keys on your backend. The app ID identifies your app; it does not authenticate requests. <a href="/docs/getting-started" className="flex min-h-11 w-fit max-w-full items-center underline">Integration guide</a></p>
                             </CardHeader>
                             <CardContent>
                                 {!isOwner ? (

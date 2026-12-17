@@ -242,7 +242,7 @@ export default function WorkspaceBilling({ appId }: WorkspaceBillingProps = {}) 
                         ) : (
                             <>
                                 Manage your account subscription and shared credits across your applications.{' '}
-                                <Link to="/docs/pricing" className="text-accent hover:underline">
+                                <Link to="/docs/pricing" className="flex min-h-11 w-fit max-w-full items-center text-accent hover:underline">
                                     Understand credit burn and overage
                                 </Link>
                             </>

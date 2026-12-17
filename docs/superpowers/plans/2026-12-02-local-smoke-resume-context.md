@@ -1420,3 +1420,8 @@ All rows refer to the same retained local project and fictional Cedar Parcel Dis
 
 - At 700x320 the sticky billing section header covered the focused Insights control at y=122–166 after Tab from Operations. Hit testing returned the overlaid section picker instead. The header now stays in flow below 36rem viewport height. Failing test first, then 13 passing checks and successful UI build.
 - Same inbuilt fixture after update. Repeated Operations arrow-key navigation and Tab at 700x320. Insights at y=138–182 with its center receiving input, followed by visible Refresh and Connectors. Focus remained reachable in all six settings (actual CSS sizes 577x324, 700x320, 844x390, 1024x500, 768x1023 and 1440x900). The header was static on the first four and sticky on the two tall settings. No data changed.
+
+### 17 December 2026 IST — guide link targets and navigation
+
+- Original links measured 17–43 px high at 390 px, some split between lines. All four red regressions passed after giving each guide a separate wrapping target. 17 related tests and UI build passed. Applied only Notifications, Files, AppDetail and WorkspaceBilling to the running UI after matching baselines.
+- Inbuilt browser, 18 viewport settings per link. All 72 observations met 44 px both ways, with no clipped text or right edge. Enter at phone size opened Notifications and delivery lifecycle, Files and attachments, Getting started, and Pricing and credits at their respective hrefs. Browser Back restored the correct page in each case. Restored normal viewport, dark theme and the Lark & Finch app.
