@@ -152,7 +152,7 @@ func newExampleRouter(t *testing.T) *fiber.App {
 	ns := usecases.NewNotificationService(nr, ur, ar, tr, &exampleQueue{}, logger, usecases.NotificationServiceConfig{MaxRetries: 3}, nil, nil)
 	nh := handlers.NewNotificationHandler(ns, logger)
 	app.Post("/v1/apps", middleware.JWTAuth(&exampleAuth{}, logger), ah.Create)
-	lifecycle := lifecycleRoutes(app, ah, th, nh, tr, logger)
+	lifecycle := lifecycleRoutes(app, ah, th, nh, tr, ur, logger)
 	v1 := app.Group("/v1", middleware.APIKeyAuth(as, logger))
 	lifecycle(v1)
 	billingGuideRoutes(v1, logger)

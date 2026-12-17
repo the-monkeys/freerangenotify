@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/domain/workflow"
 	appErrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 	"github.com/the-monkeys/freerangenotify/pkg/validator"
@@ -70,7 +71,7 @@ var workflowHTTPCases = []struct {
 
 func workflowHTTPRequest(t *testing.T, s *workflowHTTPService, method, path, body string) (int, map[string]any) {
 	t.Helper()
-	h := NewWorkflowHandler(s, validator.New(), zap.NewNop())
+	h := NewWorkflowHandler(s, workflowReaders{reader: &user.User{AppID: "owned-app", UserID: "owned-user"}}, validator.New(), zap.NewNop())
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error { c.Locals("app_id", "owned-app"); return c.Next() })
 	app.Post("/workflows", h.Create)

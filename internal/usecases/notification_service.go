@@ -1307,9 +1307,21 @@ func recipientLookupFailure(err error) error {
 // resolveUserID converts an email, external user_id, or internal UUID to an internal user ID.
 // Priority: owned UUID → email lookup → external_id lookup → user_id lookup (ES document ID).
 func (s *NotificationService) resolveUserID(ctx context.Context, appID, identifier string) (string, error) {
+	return ResolveRecipientID(ctx, s.userRepo, appID, identifier)
+}
+
+// ResolveRecipientID resolves an existing subscriber in the authenticated
+// application and environment before a notification or workflow is queued.
+func ResolveRecipientID(ctx context.Context, users user.Repository, appID, identifier string) (string, error) {
+	if users == nil {
+		return "", errors.Internal("Recipient lookup unavailable", nil)
+	}
+	if appID == "" || strings.TrimSpace(identifier) == "" {
+		return "", errors.BadRequest("recipient is required")
+	}
 	// UUID syntax never establishes application ownership.
 	if _, err := uuid.Parse(identifier); err == nil {
-		u, err := s.userRepo.GetByID(ctx, identifier)
+		u, err := users.GetByID(ctx, identifier)
 		if failure := recipientLookupFailure(err); failure != nil {
 			return "", failure
 		}
@@ -1321,7 +1333,7 @@ func (s *NotificationService) resolveUserID(ctx context.Context, appID, identifi
 
 	// Try email lookup
 	if strings.Contains(identifier, "@") {
-		u, err := s.userRepo.GetByEmail(ctx, appID, identifier)
+		u, err := users.GetByEmail(ctx, appID, identifier)
 		if failure := recipientLookupFailure(err); failure != nil {
 			return "", failure
 		}
@@ -1331,7 +1343,7 @@ func (s *NotificationService) resolveUserID(ctx context.Context, appID, identifi
 	}
 
 	// Try external_id lookup
-	u, err := s.userRepo.GetByExternalID(ctx, appID, identifier)
+	u, err := users.GetByExternalID(ctx, appID, identifier)
 	if failure := recipientLookupFailure(err); failure != nil {
 		return "", failure
 	}
@@ -1340,7 +1352,7 @@ func (s *NotificationService) resolveUserID(ctx context.Context, appID, identifi
 	}
 
 	// Try direct lookup by user_id (external identifier stored as ES document ID)
-	u, err = s.userRepo.GetByID(ctx, identifier)
+	u, err = users.GetByID(ctx, identifier)
 	if failure := recipientLookupFailure(err); failure != nil {
 		return "", failure
 	}

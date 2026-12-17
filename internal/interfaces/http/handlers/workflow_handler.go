@@ -8,7 +8,9 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/resourcelink"
+	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/domain/workflow"
+	"github.com/the-monkeys/freerangenotify/internal/usecases"
 	pkgerrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 	"github.com/the-monkeys/freerangenotify/pkg/validator"
 	"go.uber.org/zap"
@@ -16,6 +18,7 @@ import (
 
 // WorkflowHandler handles HTTP requests for workflow operations.
 type WorkflowHandler struct {
+	users     user.Repository
 	service   workflow.Service
 	validator *validator.Validator
 	logger    *zap.Logger
@@ -27,11 +30,11 @@ func (h *WorkflowHandler) SetLinkRepo(repo resourcelink.Repository) { h.linkRepo
 func (h *WorkflowHandler) SetWorkflowRepo(repo workflow.Repository) { h.wfRepo = repo }
 
 // NewWorkflowHandler creates a new workflow handler.
-func NewWorkflowHandler(service workflow.Service, v *validator.Validator, logger *zap.Logger) *WorkflowHandler {
+func NewWorkflowHandler(service workflow.Service, users user.Repository, v *validator.Validator, logger *zap.Logger) *WorkflowHandler {
 	if logger == nil {
 		logger = zap.NewNop()
 	}
-	return &WorkflowHandler{service: service, validator: v, logger: logger}
+	return &WorkflowHandler{users: users, service: service, validator: v, logger: logger}
 }
 
 // Create handles POST /v1/workflows
@@ -306,8 +309,13 @@ func (h *WorkflowHandler) Trigger(c *fiber.Ctx) error {
 		})
 	}
 
-	envID, _ := c.Locals("environment_id").(string)
-	exec, err := h.service.Trigger(channelconnection.WithEnvironment(c.Context(), envID), appID, &req)
+	ctx := resourceContext(c)
+	recipient, err := usecases.ResolveRecipientID(ctx, h.users, appID, req.UserID)
+	if err != nil {
+		return h.serviceError(c, err)
+	}
+	req.UserID = recipient
+	exec, err := h.service.Trigger(ctx, appID, &req)
 	if err != nil {
 		return h.serviceError(c, err)
 	}

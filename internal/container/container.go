@@ -741,6 +741,7 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 			container.WorkflowService = services.NewWorkflowService(wfRepo, wfQueue, logger)
 			container.WorkflowHandler = handlers.NewWorkflowHandler(
 				container.WorkflowService,
+				repos.User,
 				container.Validator,
 				logger,
 			)

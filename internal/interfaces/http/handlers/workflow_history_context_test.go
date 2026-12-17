@@ -27,7 +27,7 @@ func TestWorkflowHistoryHandlerKeepsEnvironmentContext(t *testing.T) {
 	for _, env := range []string{"", "development"} {
 		t.Run("environment="+env, func(t *testing.T) {
 			s := &workflowHistoryContextService{}
-			h := NewWorkflowHandler(s, validator.New(), zap.NewNop())
+			h := NewWorkflowHandler(s, nil, validator.New(), zap.NewNop())
 			app := fiber.New()
 			app.Use(func(c *fiber.Ctx) error {
 				c.Locals("app_id", "owned-app")
