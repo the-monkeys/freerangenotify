@@ -37,9 +37,23 @@ See the [running record](2026-12-02-local-smoke-resume-context.md) for dates, fi
 - G07 B Live MSG91 normal SMS with approved test credentials and handset
 - G08 B Live MSG91 OTP with approved test credentials and handset
 
+## Open work and effort estimate, 17 December
+
+The earlier 3/16 count cannot measure the latest work. On this fixed sample the comparable change is 59 to 63 passes out of 76, up 5.3 percentage points before rounding. Of the 68 area checkpoints, 63 passed. Thirteen areas have all four sampled passes. The eight shared checks remain open. The sample cannot estimate the percentage of all individual button, route, state and device combinations.
+
+| Remaining scope | Count | Evidence or dependency |
+| --- | ---: | --- |
+| A05 and A08 | 2 | Automatic timed file removal is absent. Verify scope against the retention contract. The scheduler passed controlled clocks. Live transition evidence requires an isolated clock or a real daylight-saving change. Never change the shared system clock. |
+| A15, A16 and G02 | 4 | Two enabled billing role checks, usage and balance reconciliation, and permission and app separation across the final candidate. Allow 1–2 days including review of the two items above, with an isolated fixture available. |
+| G03 and G04 | 2 | Allow 1–2 days for alignment, overflow, error and long text, dialogs, keyboard, contrast, zoom, landscape and reduced motion across remaining critical paths. The panel patch passed automated checks. Browser retest pending after webview timeouts. |
+| G01, G05 and G06 | 3 | Allow about one day for upgrade and rollback evidence, built-page performance and final regression. 60 read samples and 60 keyed retry requests passed, with three intended sends and no duplicates. Browser rendering remains unmeasured. |
+| G07 and G08 | 2 | Live SMS and OTP require the designated handset and MSG91 credentials. No live verification date yet. |
+
+The estimate covers focused local work after access resumes. It cannot guarantee a release date, close an unsupported requirement, or substitute for a live transition or provider test.
+
 ## Scope and next actions
 
-- Baseline on 17 December before the preview retest was 59 P, 2 F, 13 N and 2 B. Keep the denominator fixed and log status changes. Latest full serial UI regression passed 587/587 (output/dec17-after-api-policy-ui.log). Automated test counts are tracked separately.
+- Baseline on 17 December before the preview retest was 59 P, 2 F, 13 N and 2 B. Keep the denominator fixed and log status changes. Latest full serial UI regression passed 587/587 (output/dec17-after-panelfocus-ui.log). Automated test counts are tracked separately.
 - A05 logical expiry and physical cleanup after explicit deletion passed, including a real worker retry on 17 December. Automatic physical expiry is unsupported. Its original checkpoint remains unverified.
 - A14 subscriber SSE passed with two local websites, two live apps and a restricted Viewer. API restrictions also passed for two separate apps via the local proxy with scoped preflight, authenticated reads, removal and restoration. The API list is opt-in. Without app_id the generic preflight cannot select a policy, so the authenticated request checks the key’s application. See the 17 December A14 record for compatibility limits.
 - Billing evidence covers scratch mock payments only. Original mounts and 64 fingerprints were restored. Enabled role and metering tests need safe isolation. Keep the original data untouched. ENV passed the two-process contention test using shared temporary Redis with simulated repositories and a live browser retry with a temporary reservation. This does not guarantee atomic storage across repositories.
