@@ -1559,3 +1559,8 @@ Inbuilt browser on the regular Vite UI, 1383x1046, dark mode, same account. Afte
 - Returned to standard Applications and opened the expected owned app. Metrics UI absent. Removed only the temporary timing files and the 130 verified build files. All six original services running. All 32 UI source paths changed since 1d003bbf matched the running UI against 52e80576 after line-ending normalization. Retained 90-document template content still matched 9319d799a295 including all 85 legacy v1 references (29 email, 28 SMS, 28 webhook).
 
 - At 52e80576 the full serial scripts/*.test.mjs suite passed 655/655 across 109 files in 444.36 seconds, zero skipped or cancelled. output/dec17-ui-52e80576.log. This excludes later new homepage tests.
+
+### 17 December 2026 IST - Stable homepage actions
+
+- At 320 px the landing headline grew from 151 to 189 px as Channel Complexity finished typing. View Pricing moved from y=569 to 607. The nested pause also allowed two pending timers and the whole page rendered on each letter. A simulated reduced-motion preference still started typing.
+- Isolated the headline clock, reserved wrapped phrase height, used a stable accessible phrase and made the landing actions at least 44 px tall. Five focused tests and the production build passed. Inbuilt retest on the updated existing UI tracked all four complete phrases and the intervening typing at each width. View Pricing held at y=615, 461 and 588 at 320, 768 and 1440 px respectively, 44 px high. Heading announced Ship Notifications Without Delivery Headaches. Reduced-motion change tested with a simulated preference, no OS setting changes. Inbox filter overlap tracked separately.

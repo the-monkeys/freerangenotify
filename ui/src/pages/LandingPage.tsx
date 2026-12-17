@@ -18,12 +18,59 @@ const HERO_TYPED_PHRASES = [
     'Provider Lock-in'
 ];
 
+// Keep the typing clock local so it cannot redraw the header or the rest of the page.
+const HeroPhrase = () => {
+    const [preference] = useState(() => typeof window === 'undefined'
+        ? undefined
+        : window.matchMedia?.('(prefers-reduced-motion: reduce)'));
+    const [reduced, setReduced] = useState(preference?.matches ?? false);
+    const [index, setIndex] = useState(0);
+    const [length, setLength] = useState(0);
+    const [deleting, setDeleting] = useState(false);
+    const phrase = HERO_TYPED_PHRASES[index];
+
+    useEffect(() => {
+        if (!preference) return;
+        const update = () => setReduced(preference.matches);
+        preference.addEventListener('change', update);
+        return () => preference.removeEventListener('change', update);
+    }, [preference]);
+
+    useEffect(() => {
+        if (reduced) return;
+        const pause = !deleting && length === phrase.length;
+        const timer = setTimeout(() => {
+            if (pause) {
+                setDeleting(true);
+            } else if (deleting && length === 1) {
+                setLength(0);
+                setDeleting(false);
+                setIndex(i => (i + 1) % HERO_TYPED_PHRASES.length);
+            } else {
+                setLength(length + (deleting ? -1 : 1));
+            }
+        }, pause ? 1300 : deleting ? 45 : 85);
+        return () => clearTimeout(timer);
+    }, [reduced, deleting, length, phrase]);
+
+    return (
+        <span className="inline-grid max-w-full align-top text-accent/80 dark:text-accent">
+            <span className="sr-only">{HERO_TYPED_PHRASES[0]}</span>
+            {/* Reserve the tallest wrapped phrase at this width, including caret space. */}
+            {HERO_TYPED_PHRASES.map(text => (
+                <span key={text} aria-hidden="true" className="invisible col-start-1 row-start-1 pr-1.5">{text}</span>
+            ))}
+            <span aria-hidden="true" className="col-start-1 row-start-1 pr-1.5">
+                {reduced ? HERO_TYPED_PHRASES[0] : phrase.slice(0, length)}
+                {!reduced && <span className="absolute ml-1 inline-block h-[0.95em] w-[1.5px] bg-accent animate-pulse" />}
+            </span>
+        </span>
+    );
+};
+
 const LandingPage: React.FC = () => {
     const navigate = useNavigate();
     const { isAuthenticated } = useAuth();
-    const [typedText, setTypedText] = useState('');
-    const [phraseIndex, setPhraseIndex] = useState(0);
-    const [isDeleting, setIsDeleting] = useState(false);
     const [userCount, setUserCount] = useState<number | null>(null);
 
     const handleGetStarted = () => {
@@ -65,31 +112,6 @@ const LandingPage: React.FC = () => {
     ];
 
     useEffect(() => {
-        const currentPhrase = HERO_TYPED_PHRASES[phraseIndex];
-
-        const timeout = setTimeout(() => {
-            if (!isDeleting) {
-                const nextText = currentPhrase.slice(0, typedText.length + 1);
-                setTypedText(nextText);
-
-                if (nextText === currentPhrase) {
-                    setTimeout(() => setIsDeleting(true), 1300);
-                }
-            } else {
-                const nextText = currentPhrase.slice(0, typedText.length - 1);
-                setTypedText(nextText);
-
-                if (nextText.length === 0) {
-                    setIsDeleting(false);
-                    setPhraseIndex((prev) => (prev + 1) % HERO_TYPED_PHRASES.length);
-                }
-            }
-        }, isDeleting ? 45 : 85);
-
-        return () => clearTimeout(timeout);
-    }, [typedText, isDeleting, phraseIndex]);
-
-    useEffect(() => {
         // Fetch public stats without requiring auth; ignore failures.
         fetch('/v1/public/stats')
             .then((res) => res.ok ? res.json() : null)
@@ -114,7 +136,7 @@ const LandingPage: React.FC = () => {
                                 initial={{ opacity: 0, x: -24 }}
                                 animate={{ opacity: 1, x: 0 }}
                                 transition={{ duration: 0.55, ease: 'easeOut' }}
-                                className="max-w-3xl lg:col-span-7"
+                                className="min-w-0 max-w-3xl lg:col-span-7"
                             >
                                 <Badge variant="outline" className="mb-6 border-border/80 bg-background/80">
                                     Notification Infra for Production Systems
@@ -123,23 +145,20 @@ const LandingPage: React.FC = () => {
                                     Ship Notifications
                                     <br />
                                     Without{' '}
-                                    <span className="inline-block min-w-[11ch] sm:min-w-[16ch] text-accent/80 dark:text-accent">
-                                        {typedText}
-                                        <span className="ml-1 inline-block h-[0.95em] w-[1.5px] align-[-0.08em] bg-accent animate-pulse" />
-                                    </span>
+                                    <HeroPhrase />
                                 </h1>
                                 <p className="text-base sm:text-lg text-muted-foreground max-w-2xl leading-relaxed mb-10">
                                     FreeRange Notify gives your product one fast API for email, push, SMS, webhook, and real-time browser delivery,
                                     backed by queue-driven reliability and observability.
                                 </p>
                                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4">
-                                    <Button size="lg" className="px-7" onClick={handleGetStarted}>
+                                    <Button size="lg" className="min-h-11 px-7" onClick={handleGetStarted}>
                                         {isAuthenticated ? 'Go to Dashboard' : 'Start Building'}
                                     </Button>
                                     <Button
                                         size="lg"
                                         variant="outline"
-                                        className="px-7"
+                                        className="min-h-11 px-7"
                                         onClick={() => {
                                             const el = document.getElementById('pricing');
                                             if (el) {
@@ -255,7 +274,7 @@ const LandingPage: React.FC = () => {
                                     Production products rely on FreeRange Notify for critical updates, account events, and engagement flows.
                                 </p>
                             </div>
-                            <Button variant="outline" className="w-fit" onClick={() => navigate('/docs')}>
+                            <Button variant="outline" className="min-h-11 w-fit" onClick={() => navigate('/docs')}>
                                 Integration Docs
                             </Button>
                         </div>
@@ -280,7 +299,7 @@ const LandingPage: React.FC = () => {
                                             </CardDescription>
                                         </CardHeader>
                                         <CardContent>
-                                            <Button asChild variant="outline" className="w-fit gap-1.5">
+                                            <Button asChild variant="outline" className="min-h-11 w-fit gap-1.5">
                                                 <a href={product.url} target="_blank" rel="noopener noreferrer">
                                                     Visit Product
                                                     <ArrowUpRight className="h-3.5 w-3.5" />
