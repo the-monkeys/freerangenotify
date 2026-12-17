@@ -138,7 +138,22 @@ func MergeSettingsPatch(current application.Settings, raw []byte, clear []string
 	if incoming.EmailConfig != nil && incoming.EmailConfig.SMTP != nil && incoming.EmailConfig.SMTP.Port == 0 {
 		incoming.EmailConfig.SMTP.Port = 587
 	}
-	return PreserveSettingsSecrets(current, incoming, clear)
+	next, err := PreserveSettingsSecrets(current, incoming, clear)
+	if err != nil {
+		return current, err
+	}
+	// A missing event is an unchanged partial update. An explicit null removes
+	// only that event, even when the last entry disappears from the stored map.
+	inbound, _ := patch["inbound_webhook_config"].(map[string]interface{})
+	events, _ := inbound["event_mapping"].(map[string]interface{})
+	if next.InboundWebhookConfig != nil {
+		for name, trigger := range events {
+			if trigger == nil {
+				delete(next.InboundWebhookConfig.EventMapping, name)
+			}
+		}
+	}
+	return next, nil
 }
 func mergePresentFields(current, patch map[string]interface{}) {
 	for key, value := range patch {

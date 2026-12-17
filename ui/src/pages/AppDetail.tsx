@@ -404,6 +404,12 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                     toast.error('Event mapping must be a JSON object');
                                                     return;
                                                 }
+                                                if (Object.entries(parsed).some(([event, trigger]) =>
+                                                    !event.trim() || typeof trigger !== 'string' || !trigger.trim()
+                                                )) {
+                                                    toast.error('Give each event a name and a workflow trigger ID. Remove the event to stop it.');
+                                                    return;
+                                                }
                                             } catch {
                                                 toast.error('Event mapping must be valid JSON');
                                                 return;
@@ -411,7 +417,6 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                         }
                                         await applicationsAPI.updateSettings(id!, { ...channelSettingsPatch(app.settings || {}, settings), settings_revision: app.updated_at });
                                         await fetchAppDetails();
-                                        setEventMappingText(JSON.stringify(settings.inbound_webhook_config?.event_mapping || {}, null, 2));
                                         toast.success('Settings saved successfully!');
                                     } catch (err: any) {
                                         toast.error('Error saving settings: ' + (err.response?.data?.message || err.message));
@@ -518,7 +523,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
 
                                     {workflows.length > 0 && (
                                         <AccordionItem value="inbound-webhooks" className="border bg-card rounded-lg px-4">
-                                            <AccordionTrigger className="text-base font-semibold hover:no-underline">Inbound Webhooks (Phase 7)</AccordionTrigger>
+                                            <AccordionTrigger className="text-base font-semibold hover:no-underline">Inbound Webhooks</AccordionTrigger>
                                             <AccordionContent className="pt-4 pb-4">
                                                 <p className="text-sm text-muted-foreground mb-4">
                                                     Receive webhooks from external systems (Stripe, CRM, etc.) and trigger workflows. Use X-API-Key to identify the app.
@@ -552,7 +557,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                                 const raw = e.target.value;
                                                                 setEventMappingText(raw);
                                                                 try {
-                                                                    const parsed = JSON.parse(raw || '{}');
+                                                                    const parsed = JSON.parse(raw.trim() || '{}');
                                                                     if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
                                                                         setSettings({
                                                                             ...settings,
@@ -566,7 +571,7 @@ const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId 
                                                             }}
                                                             placeholder='{"payment.received": "payment_workflow", "order.shipped": "shipping_workflow"}'
                                                         />
-                                                        <p className="text-xs text-muted-foreground">Map event names to workflow trigger_ids. POST body: {"{ \"event\": \"...\", \"user_id\": \"external_id or email\", \"payload\": {...} }"}</p>
+                                                        <p className="text-xs text-muted-foreground">Match each event name to a workflow trigger ID. Remove an event and save to stop that trigger. POST body: {"{ \"event\": \"...\", \"user_id\": \"external_id or email\", \"payload\": {...} }"}</p>
                                                     </div>
                                                     <div className="p-3 bg-muted rounded text-xs font-mono">
                                                         POST /v1/webhooks/inbound<br />
