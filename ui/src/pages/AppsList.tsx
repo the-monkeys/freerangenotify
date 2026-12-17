@@ -18,7 +18,7 @@ import { clearApplicationCreation, readApplicationCreation, saveApplicationCreat
 import { useApps } from '../contexts/AppsContext';
 
 const AppsListContent: React.FC<{ ownerID: string }> = ({ ownerID }) => {
-  const { apps, loading, refreshApps } = useApps();
+  const { apps, loading, loadFailed, refreshApps } = useApps();
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [pending, setPending] = useState<PendingApplicationCreation | null>(() => readApplicationCreation(ownerID));
   const [showForm, setShowForm] = useState(pending !== null);
@@ -157,8 +157,16 @@ const AppsListContent: React.FC<{ ownerID: string }> = ({ ownerID }) => {
       )}
 
       {loading ? (
-        <div className="flex justify-center items-center py-12">
-          <Spinner />
+        <div role="status" className="flex justify-center items-center gap-2 py-12 text-sm">
+          <Spinner aria-hidden="true" />
+          Loading applications...
+        </div>
+      ) : loadFailed ? (
+        <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center text-sm">
+          <p>We could not load your applications. Check your connection and try again.</p>
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => void refreshApps()}>
+            Try again
+          </Button>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -190,7 +198,7 @@ const AppsListContent: React.FC<{ ownerID: string }> = ({ ownerID }) => {
         </div>
       )}
 
-      {!loading && apps.length === 0 && (
+      {!loading && !loadFailed && apps.length === 0 && (
         <div className="text-center mt-20 text-muted-foreground">
           <div className="text-5xl mb-4">📦</div>
           <h2 className="text-xl font-semibold mb-2">No applications yet</h2>

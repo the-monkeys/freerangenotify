@@ -211,8 +211,8 @@ export const applicationsAPI = {
       page_size: result?.page_size ?? 100,
     };
   },
-  list: async () => {
-    const { data } = await api.get<ApiResponse<ApplicationListResponse>>('/apps/');
+  list: async (signal?: AbortSignal) => {
+    const { data } = await api.get<ApiResponse<ApplicationListResponse>>('/apps/', { signal });
     return data.data?.applications ?? [];
   },
 
