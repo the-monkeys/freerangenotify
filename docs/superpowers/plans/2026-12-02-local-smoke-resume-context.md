@@ -1083,3 +1083,9 @@ All rows refer to the same retained local project and fictional Cedar Parcel Dis
 
 - At 320 the library email subject clipped both ends in a single-line badge. Reproduced with a long synthetic subject in the rendered library, then switched to wrapping text. Preserved the email sandbox and rendering behavior.
 - Shared local build with A05 file rows passed TypeScript/Vite and 26 focused tests. Updated byte-checked sources in the existing UI. Reloaded the library and opened Welcome Email. At 320 the subject wrapped to two lines in 240 px and all text was visible. At 390, 768, 1440 it fit a single line with zero horizontal or vertical overflow. Tablet, Mobile and Desktop controls selected the 768, 390 and 1024 preview widths on the narrow phone. No changes to stored templates.
+
+### 17 December 2026 IST - A05 Files row fit
+
+- Reproduced on retained cedar-harbor.txt. The table width exceeded its container by 703/634/272/0 px at 320/390/768/1440, hiding Copy, Download and Delete. A failing rendered regression covered a long filename, MIME type, opaque ID and Pinned state for writers and read-only users.
+- Stacked file details below desktop, kept all seven columns in the markup, preserved action names and access checks. Passed the 26-test focused run and TypeScript/Vite shared with the subject repair. Updated in place.
+- All four widths had zero table or active control overflow. On phone Copy returned File ID copied, an unmatched filter showed the page-specific message, MIME and ID fragments found the file, and Refresh retained it. At 390 the browser emitted a download event and resolved a path. No new byte comparison in this pass. Cancelled Delete on all four widths. At 320 the confirmation itself still overflowed by 28 px, tracked separately.

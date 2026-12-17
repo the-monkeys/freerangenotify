@@ -149,7 +149,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey, canWrite = true }) => {
                         attachments, or share via a short-lived signed download URL. Upload and provider limits apply. <a href="/docs/file-attachments" className="underline">File guide</a>.
                     </p>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>button]:grow">
                     <Button type="button" size="sm" className="min-h-11" variant="outline" onClick={() => void load()} disabled={loading}>
                         <RefreshCw className={`h-3.5 w-3.5 mr-1 ${loading ? 'animate-spin' : ''}`} />
                         Refresh
@@ -197,8 +197,8 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey, canWrite = true }) => {
                     <Button type="button" variant="outline" className="min-h-11" onClick={() => void load()}>Retry</Button>
                 </div>}
                 {!loadError && <div className="rounded-md border overflow-hidden">
-                    <Table>
-                        <TableHeader>
+                    <Table className="max-xl:block">
+                        <TableHeader className="max-xl:sr-only">
                             <TableRow>
                                 <TableHead>Name</TableHead>
                                 <TableHead>File ID</TableHead>
@@ -209,7 +209,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey, canWrite = true }) => {
                                 <TableHead className="text-right">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
-                        <TableBody>
+                        <TableBody className="max-xl:block">
                             {loading && (
                                 <TableRow>
                                     <TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-8">
@@ -229,20 +229,32 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey, canWrite = true }) => {
                                 </TableRow>
                             )}
                             {!loading && filtered.map((f) => (
-                                <TableRow key={f.file_id}>
-                                    <TableCell className="font-medium truncate max-w-[220px]" title={f.name}>{f.name}</TableCell>
-                                    <TableCell>
+                                <TableRow key={f.file_id} className="max-xl:grid max-xl:grid-cols-2 max-xl:py-2 [&>td]:whitespace-normal [&>td]:[overflow-wrap:anywhere] max-xl:[&>td]:py-1">
+                                    <TableCell className="col-span-full font-medium" title={f.name}>
+                                        <span aria-hidden="true" className="block text-xs font-medium text-muted-foreground xl:hidden">Name</span>
+                                        {f.name}
+                                    </TableCell>
+                                    <TableCell className="col-span-full">
+                                        <span aria-hidden="true" className="block text-xs font-medium text-muted-foreground xl:hidden">File ID</span>
                                         <code className="font-mono text-[11px] text-muted-foreground">{f.file_id}</code>
                                     </TableCell>
-                                    <TableCell>{formatBytes(f.size)}</TableCell>
                                     <TableCell>
-                                        <Badge variant="outline" className="text-[10px] font-mono">{f.mime_type}</Badge>
+                                        <span aria-hidden="true" className="block text-xs font-medium text-muted-foreground xl:hidden">Size</span>
+                                        {formatBytes(f.size)}
                                     </TableCell>
-                                    <TableCell className="text-xs text-muted-foreground">{formatDate(f.created_at)}</TableCell>
+                                    <TableCell>
+                                        <span aria-hidden="true" className="block text-xs font-medium text-muted-foreground xl:hidden">Type</span>
+                                        <Badge variant="outline" className="max-w-full whitespace-normal break-all text-[10px] font-mono">{f.mime_type}</Badge>
+                                    </TableCell>
                                     <TableCell className="text-xs text-muted-foreground">
+                                        <span aria-hidden="true" className="block text-xs font-medium text-muted-foreground xl:hidden">Uploaded</span>
+                                        {formatDate(f.created_at)}
+                                    </TableCell>
+                                    <TableCell className="text-xs text-muted-foreground">
+                                        <span aria-hidden="true" className="block text-xs font-medium text-muted-foreground xl:hidden">Expires</span>
                                         {f.expires_at ? formatDate(f.expires_at) : <Badge variant="secondary" className="text-[10px]">Pinned</Badge>}
                                     </TableCell>
-                                    <TableCell className="text-right">
+                                    <TableCell className="col-span-full text-right">
                                         <div className="inline-flex gap-1">
                                             <Button
                                                 type="button"
