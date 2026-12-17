@@ -1,12 +1,28 @@
 import React, { useEffect, useState } from 'react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import SyntaxHighlighter from 'react-syntax-highlighter/dist/esm/prism-light';
+import go from 'react-syntax-highlighter/dist/esm/languages/prism/go';
+import python from 'react-syntax-highlighter/dist/esm/languages/prism/python';
+import javascript from 'react-syntax-highlighter/dist/esm/languages/prism/javascript';
+import jsExtras from 'react-syntax-highlighter/dist/esm/languages/prism/js-extras';
+import java from 'react-syntax-highlighter/dist/esm/languages/prism/java';
+import cpp from 'react-syntax-highlighter/dist/esm/languages/prism/cpp';
+import rust from 'react-syntax-highlighter/dist/esm/languages/prism/rust';
+import ruby from 'react-syntax-highlighter/dist/esm/languages/prism/ruby';
+import vscDarkPlus from 'react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus';
 import { applicationsAPI } from '../../services/api';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
 import { Copy, Check, Terminal } from 'lucide-react';
 import { toast } from 'sonner';
+
+// Keep the full documentation highlighter off the Overview route.
+for (const [name, grammar] of Object.entries({ go, python, javascript, java, cpp, rust, ruby })) {
+    SyntaxHighlighter.registerLanguage(name, grammar);
+}
+
+// Match the JavaScript extensions installed when visiting Docs.
+SyntaxHighlighter.registerLanguage('js-extras', jsExtras);
 
 interface AppCodeSamplesProps {
     appId: string;

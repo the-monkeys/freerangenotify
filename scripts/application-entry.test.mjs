@@ -34,3 +34,14 @@ test('integration code highlighting is outside the application form startup path
   assert.ok(!files.has(resolve(root, 'components/apps/AppCodeSamples.tsx')), 'Integration examples block the application form');
   assert.ok(![...packages].some(name => name.startsWith('react-syntax-highlighter')), 'Syntax highlighting blocks the application form');
 });
+
+test('Overview only registers the seven languages offered by its code sample picker', () => {
+  const source = readFileSync(resolve(root, 'components/apps/AppCodeSamples.tsx'), 'utf8');
+  const literals = ts.createSourceFile('samples.tsx', source, ts.ScriptTarget.Latest, true);
+  const imports = literals.statements.filter(ts.isImportDeclaration).map(s => s.moduleSpecifier.text);
+  assert.ok(imports.includes('react-syntax-highlighter/dist/esm/prism-light'));
+  assert.ok(!imports.includes('react-syntax-highlighter'));
+  const prefix = 'react-syntax-highlighter/dist/esm/languages/prism/';
+  assert.deepEqual(imports.filter(s => s.startsWith(prefix)).map(s => s.slice(prefix.length)).sort(),
+    ['cpp', 'go', 'java', 'javascript', 'js-extras', 'python', 'ruby', 'rust']);
+});
