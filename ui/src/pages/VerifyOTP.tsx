@@ -126,24 +126,26 @@ const VerifyOTP: React.FC = () => {
             <CardHeader className="space-y-1">
                 <CardTitle className="text-2xl font-bold text-center">Verify Your Email</CardTitle>
                 <CardDescription className="text-center">
-                    We sent a 6-digit code to <span className="font-medium text-foreground">{email}</span>
+                    We sent a 6-digit code to <span className="font-medium text-foreground [overflow-wrap:anywhere]">{email}</span>
                 </CardDescription>
             </CardHeader>
             <CardContent>
-                <div className="space-y-6">
+                <div className="@container space-y-6">
                     {/* OTP Input */}
-                    <div className="flex justify-center gap-2" onPaste={handlePaste}>
+                    <div role="group" aria-label="Email verification code" onPaste={handlePaste}
+                        className="grid grid-cols-[repeat(3,3rem)] justify-center gap-1.5 @min-[294px]:grid-cols-[repeat(6,minmax(2.75rem,3rem))]">
                         {otp.map((digit, index) => (
                             <Input
                                 key={index}
                                 ref={(el) => { inputRefs.current[index] = el; }}
                                 type="text"
                                 inputMode="numeric"
+                                aria-label={`Digit ${index + 1} of ${OTP_LENGTH}`}
                                 maxLength={1}
                                 value={digit}
                                 onChange={(e) => handleChange(index, e.target.value)}
                                 onKeyDown={(e) => handleKeyDown(index, e)}
-                                className="w-12 h-14 text-center text-2xl font-bold"
+                                className="w-full min-w-11 h-14 text-center text-2xl font-bold"
                                 autoComplete="one-time-code"
                             />
                         ))}
@@ -152,7 +154,7 @@ const VerifyOTP: React.FC = () => {
                     {/* Verify Button */}
                     <Button
                         onClick={() => handleVerify()}
-                        className="w-full"
+                        className="min-h-11 w-full whitespace-normal"
                         disabled={loading || otp.some((d) => d === '')}
                     >
                         {loading ? 'Verifying...' : 'Verify & Create Account'}
@@ -168,7 +170,7 @@ const VerifyOTP: React.FC = () => {
                         ) : (
                             <button
                                 onClick={handleResend}
-                                className="text-muted-foreground hover:text-foreground underline font-medium"
+                                className="inline-flex min-h-11 items-center text-muted-foreground hover:text-foreground underline font-medium"
                             >
                                 Resend Code
                             </button>
@@ -177,7 +179,7 @@ const VerifyOTP: React.FC = () => {
 
                     {/* Back to register */}
                     <div className="text-center text-sm">
-                        <Link to="/register" className="text-muted-foreground hover:text-foreground underline font-medium">
+                        <Link to="/register" className="inline-flex min-h-11 items-center text-muted-foreground hover:text-foreground underline font-medium">
                             Use a different email
                         </Link>
                     </div>
