@@ -322,7 +322,19 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
     const [mediaFiles, setMediaFiles] = useState<{ url: string; previewUrl: string; type: string; name: string }[]>([]);
 
     // Inbox selection & actions state
-    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+    const [checkedIds, setSelectedIds] = useState<Set<string>>(new Set());
+    // Only the current page can authorize a bulk action. A background refresh
+    // can drop a checked row without changing the page or even the row count.
+    const selectedIds = useMemo(() => {
+        const visible = new Set(notifications.map(item => item.notification_id));
+        return new Set([...checkedIds].filter(id => visible.has(id)));
+    }, [checkedIds, notifications]);
+    useEffect(() => {
+        setSelectedIds(new Set());
+    }, [notificationsCacheKey]);
+    useEffect(() => {
+        if (selectedIds.size !== checkedIds.size) setSelectedIds(selectedIds);
+    }, [checkedIds, selectedIds]);
     const [detailNotif, setDetailNotif] = useState<Notification | null>(null);
     const [bulkActing, setBulkActing] = useState(false);
     const pageReadInFlight = useRef(false);
