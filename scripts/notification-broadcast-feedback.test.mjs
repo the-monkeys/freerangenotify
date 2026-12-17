@@ -3,7 +3,7 @@ import test from 'node:test';
 import {loadUI,loadUIHandler} from './ui-render-helper.mjs';
 function exercise(response,extra={}){
  const s={requests:[],reconciled:[],fallbacks:0,refreshes:0,resets:0,warnings:[],outcomes:[],errors:[],attempt:{current:null},scope:{active:true,stop:null}};
- const globals={apiKey:'owned-app',formData:{channel:'sse',priority:'normal',template_id:'template-a'},broadcastScheduleEnabled:false,checkVerificationAndBlock:()=>false,
+ const globals={apiKey:'owned-app',formData:{channel:'sse',priority:'normal',template_id:'template-a'},broadcastScheduleEnabled:false,broadcastScheduledAt:undefined,setBroadcastScheduledAt(){},setBroadcastScheduleEnabled(){},checkVerificationAndBlock:()=>false,
   setConfirmingBroadcast(){},setIsSubmitting(){},dataInput:'{}',parseCustomData:JSON.parse,broadcastWorkflowTriggerId:'',broadcastTopicKey:'',broadcastDigestRuleId:'',digestRules:[],
   isMetaSelection:()=>false,advRichContent:{},isRichContentEmpty:()=>true,selectedTargets:[],formSelectedTemplate:{id:'template-a'},broadcastAttempt:s.attempt,
   advancedHistoryScope:s.scope,getApiQueryCacheRevision:()=>7,notificationsCacheKey:'notifs-owned-app-1-{}',

@@ -623,6 +623,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
     const [advScheduleEnabled, setAdvScheduleEnabled] = useState(false);
     const [broadcastScheduleEnabled, setBroadcastScheduleEnabled] = useState(false);
     const [scheduleTimezone, setScheduleTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    // Each send mode owns its timing even when the template and content are shared.
+    const [bulkTimezone, setBulkTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const [broadcastTimezone, setBroadcastTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const [broadcastScheduledAt, setBroadcastScheduledAt] = useState<string>();
     const [advRecurrenceEnabled, setAdvRecurrenceEnabled] = useState(false);
     const [advRecurrencePreset, setAdvRecurrencePreset] = useState('');
 
@@ -1235,17 +1239,18 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
     };
 
     const executeBroadcast = async () => {
-        if (broadcastScheduleEnabled && !formData.scheduled_at) {
+        const scheduledAt = broadcastScheduleEnabled ? broadcastScheduledAt : undefined;
+        if (broadcastScheduleEnabled && !scheduledAt) {
             toast.error('Choose a send time before scheduling.');
             setConfirmingBroadcast(false);
             return;
         }
-        if (formData.scheduled_at && !Number.isFinite(new Date(formData.scheduled_at).getTime())) {
+        if (scheduledAt && !Number.isFinite(new Date(scheduledAt).getTime())) {
             toast.error('Scheduled time must be a valid date and time.');
             setConfirmingBroadcast(false);
             return;
         }
-        if (formData.scheduled_at && new Date(formData.scheduled_at) <= new Date()) {
+        if (scheduledAt && new Date(scheduledAt) <= new Date()) {
             toast.error('Scheduled time must be in the future.');
             setConfirmingBroadcast(false);
             return;
@@ -1303,7 +1308,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                 priority: formData.priority,
                 template_id: (useWorkflow || isMeta) ? undefined : formData.template_id,
                 data: mergedData,
-                scheduled_at: formData.scheduled_at,
+                scheduled_at: scheduledAt,
                 workflow_trigger_id: broadcastWorkflowTriggerId || undefined,
                 topic_key: broadcastTopicKey || undefined,
                 metadata: broadcastDigestRule ? { digest_key: broadcastDigestRule.digest_key } : undefined,
@@ -1362,7 +1367,13 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
             }
 
             resetAdvRichContent();
-            setFormData(createEmptyForm());
+            setBroadcastScheduledAt(undefined);
+            setBroadcastScheduleEnabled(false);
+            setFormData(previous => ({
+                ...createEmptyForm(),
+                scheduled_at: previous.scheduled_at,
+                recurrence: previous.recurrence,
+            }));
             setDataInput('');
             setBroadcastWorkflowTriggerId('');
             setBroadcastTopicKey('');
@@ -2447,25 +2458,25 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                     type="datetime-local"
                                                     className="min-h-11 min-w-0 w-full max-sm:px-1 max-sm:text-xs"
                                                     required
-                                                    min={nowInTimezone(scheduleTimezone)}
+                                                    min={nowInTimezone(bulkTimezone)}
                                                     value={formData.scheduled_at ? (() => {
                                                         try {
                                                             const d = new Date(formData.scheduled_at);
                                                             if (isNaN(d.getTime())) return '';
-                                                            return formatInTimezone(d, scheduleTimezone);
+                                                            return formatInTimezone(d, bulkTimezone);
                                                         } catch { return ''; }
                                                     })() : ''}
                                                     onChange={(e) => {
                                                         const val = e.target.value;
-                                                        setFormData({ ...formData, scheduled_at: val ? scheduleToISO(val, scheduleTimezone) : undefined });
+                                                        setFormData({ ...formData, scheduled_at: val ? scheduleToISO(val, bulkTimezone) : undefined });
                                                     }}
                                                 />
                                                 <div className="space-y-1">
                                                     <Label htmlFor="advScheduleTz" className="text-xs">Timezone</Label>
                                                     <TimezonePicker
                                                         id="advScheduleTz"
-                                                        value={scheduleTimezone}
-                                                        onChange={setScheduleTimezone}
+                                                        value={bulkTimezone}
+                                                        onChange={setBulkTimezone}
                                                         placeholder="Search timezone..."
                                                     />
                                                 </div>
@@ -2527,12 +2538,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                                     id="recurrenceEnd"
                                                                     type="datetime-local"
                                                                     className="min-h-11 min-w-0 w-full max-sm:px-1 max-sm:text-xs"
-                                                                    min={nowInTimezone(scheduleTimezone)}
+                                                                    min={nowInTimezone(bulkTimezone)}
                                                                     value={formData.recurrence?.end_date ? (() => {
                                                                         try {
                                                                             const d = new Date(formData.recurrence!.end_date!);
                                                                             if (isNaN(d.getTime())) return '';
-                                                                            return formatInTimezone(d, scheduleTimezone);
+                                                                            return formatInTimezone(d, bulkTimezone);
                                                                         } catch { return ''; }
                                                                     })() : ''}
                                                                     onChange={(e) => {
@@ -2541,7 +2552,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                                             ...formData,
                                                                             recurrence: {
                                                                                 ...formData.recurrence || { cron_expression: '' },
-                                                                                end_date: val ? scheduleToISO(val, scheduleTimezone) : undefined
+                                                                                end_date: val ? scheduleToISO(val, bulkTimezone) : undefined
                                                                             }
                                                                         });
                                                                     }}
@@ -2954,7 +2965,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                 onClick={() => {
                                                     const next = !broadcastScheduleEnabled;
                                                     setBroadcastScheduleEnabled(next);
-                                                    if (!next) setFormData({ ...formData, scheduled_at: undefined });
+                                                    if (!next) setBroadcastScheduledAt(undefined);
                                                 }}
                                             >
                                                 <span className="flex items-center gap-2">
@@ -2973,25 +2984,25 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                         type="datetime-local"
                                                         className="min-h-11 min-w-0 w-full max-sm:px-1 max-sm:text-xs"
                                                         required
-                                                        min={nowInTimezone(scheduleTimezone)}
-                                                        value={formData.scheduled_at ? (() => {
+                                                        min={nowInTimezone(broadcastTimezone)}
+                                                        value={broadcastScheduledAt ? (() => {
                                                             try {
-                                                                const d = new Date(formData.scheduled_at);
+                                                                const d = new Date(broadcastScheduledAt);
                                                                 if (isNaN(d.getTime())) return '';
-                                                                return formatInTimezone(d, scheduleTimezone);
+                                                                return formatInTimezone(d, broadcastTimezone);
                                                             } catch { return ''; }
                                                         })() : ''}
                                                         onChange={(e) => {
                                                             const val = e.target.value;
-                                                            setFormData({ ...formData, scheduled_at: val ? scheduleToISO(val, scheduleTimezone) : undefined });
+                                                            setBroadcastScheduledAt(val ? scheduleToISO(val, broadcastTimezone) : undefined);
                                                         }}
                                                     />
                                                     <div className="space-y-1">
                                                         <Label htmlFor="broadcastScheduleTz" className="text-xs">Timezone</Label>
                                                         <TimezonePicker
                                                             id="broadcastScheduleTz"
-                                                            value={scheduleTimezone}
-                                                            onChange={setScheduleTimezone}
+                                                            value={broadcastTimezone}
+                                                            onChange={setBroadcastTimezone}
                                                             placeholder="Search timezone..."
                                                         />
                                                     </div>

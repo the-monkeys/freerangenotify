@@ -3,11 +3,11 @@ import test from 'node:test';
 import {loadUI,loadUIHandler} from './ui-render-helper.mjs';
 const path='components/AppNotifications.tsx';
 const timezone=loadUI('lib/timezone.ts');
-function exercise(mode,enabled,time){
+function exercise(mode,enabled,time,bulkTime=time){
  const state={requests:[],errors:[],busy:[],resets:0};
  const capture=async(_key,payload)=>{state.requests.push(JSON.parse(JSON.stringify(payload)));throw Error('captured request');};
  const template={id:'owned-template',name:'owned-template',channel:'email'};
- const globals={advancedHistoryScope:{active:true,stop:null},getApiQueryCacheRevision:()=>0,notificationsCacheKey:'notifs-owned-app-1-{}',reconcileAdvancedHistory(){},apiKey:'owned-app',formData:{channel:'email',priority:'normal',template_id:template.id,scheduled_at:time},
+ const globals={advancedHistoryScope:{active:true,stop:null},getApiQueryCacheRevision:()=>0,notificationsCacheKey:'notifs-owned-app-1-{}',reconcileAdvancedHistory(){},apiKey:'owned-app',formData:{channel:'email',priority:'normal',template_id:template.id,scheduled_at:bulkTime},broadcastScheduledAt:time,
   advScheduleEnabled:enabled,advRecurrenceEnabled:false,broadcastScheduleEnabled:enabled,quickScheduleEnabled:enabled,
   advSendInFlight:{current:false},quickSendInFlight:{current:false},selectedUsers:['recipient-a','recipient-b'],selectedTargets:[],formSelectedTemplate:template,
   quickHistoryScope:{active:true,stop:null},
@@ -42,3 +42,22 @@ for(const mode of ['quick','bulk','broadcast']){
   const state=exercise(mode,false,undefined);await state.run();assert.equal(state.requests.length,1);assert.equal(state.requests[0].scheduled_at,undefined);
  });
 }
+
+test('immediate broadcast ignores a separate scheduled Bulk Send draft',async()=>{
+ for(const bulk of ['2030-12-01T10:00:00.000Z','2000-01-01T10:00:00.000Z']) {
+  const state=exercise('broadcast',false,undefined,bulk);
+  await state.run();
+  assert.equal(state.requests.length,1);
+  assert.equal(state.requests[0].scheduled_at,undefined);
+ }
+});
+test('only the time selected in the broadcast form may schedule a broadcast',async()=>{
+ const expected='2030-12-15T06:30:00.000Z';
+ const state=exercise('broadcast',true,expected,'2030-12-16T10:15:00.000Z');
+ await state.run();
+ assert.equal(state.requests[0].scheduled_at,expected);
+ const missing=exercise('broadcast',true,undefined,expected);
+ await missing.run();
+ assert.equal(missing.requests.length,0);
+ assert.match(missing.errors[0],/time/);
+});
