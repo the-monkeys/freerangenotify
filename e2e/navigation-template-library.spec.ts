@@ -52,7 +52,7 @@ for (const width of [390, 768, 1280]) {
     const iframe = page.locator('iframe[title="Fullscreen Preview: library_28"]');
     await expect(iframe).toBeVisible();
     await expect(page.getByText('Subject: Welcome Aarav', { exact: true })).toBeVisible();
-    await expect(iframe).toHaveAttribute('srcdoc', source.replace('{{.customer_name}}', 'Aarav'));
+    await expect(iframe.contentFrame().locator('body')).toHaveText('Hello Aarav');
     await expect(iframe).toHaveAttribute('sandbox', '');
     for (const [name, width] of [['Desktop', 1024], ['Tablet', 768], ['Mobile', 390]] as const) {
       const control = page.getByRole('group', { name: 'Email preview size' }).getByRole('button', { name, exact: true });

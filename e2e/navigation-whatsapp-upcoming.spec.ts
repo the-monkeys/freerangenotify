@@ -8,7 +8,7 @@ for (const width of [390, 768, 1280]) test(`WhatsApp stays visible and disabled 
     await page.getByRole('navigation', { name: 'Application navigation' }).getByRole('link', { name: 'More', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible();
   }
-  const upcoming = page.getByRole('button', { name: 'WhatsApp — Upcoming', exact: true });
+  const upcoming = page.getByRole('button', { name: 'WhatsApp: Upcoming', exact: true });
   await expect(upcoming).toBeVisible();
   await expect(upcoming).toBeDisabled();
   await expect(upcoming).toHaveAttribute('aria-disabled', 'true');
@@ -32,16 +32,13 @@ for (const width of [390, 768, 1280]) test(`WhatsApp stays visible and disabled 
   }
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await expect(page).toHaveURL(/tab=settings/);
-  const shortcut = page.getByRole('button', { name: 'WhatsApp tab (Upcoming)', exact: true });
-  await expect(shortcut).toBeVisible();
-  await expect(shortcut).toBeDisabled();
-  await shortcut.evaluate(element => (element as HTMLButtonElement).click());
-  await expect(page).toHaveURL(/tab=settings/);
+  await expect(page.getByRole('button', { name: 'SMS and OTP', exact: true })).toBeVisible();
+  await expect(page.getByTestId('connection-whatsapp')).toHaveCount(0);
   expect(new URL(page.url()).searchParams.get('keep')).toBe('1');
   expect(fixture.writes.filter(write => write.path !== '/admin/sse/token')).toHaveLength(0);
 });
 
-test('saved WhatsApp URLs preserve existing connection and SMS access', async ({ page }) => {
+test('saved WhatsApp URLs stay inactive and retired SMS records remain readable in Settings', async ({ page }) => {
   const fixture = await billingFixture(page);
   await page.route('**/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
@@ -55,15 +52,18 @@ test('saved WhatsApp URLs preserve existing connection and SMS access', async ({
     return route.fallback();
   });
   await page.goto('/apps/billing-a?tab=whatsapp&environment=default&keep=1');
-  await expect(page.getByRole('heading', { name: 'WhatsApp — Upcoming', exact: true })).toBeVisible();
-  await expect(page.getByTestId('connection-whatsapp').getByLabel('Account SID', { exact: true })).toHaveValue('existing-whatsapp');
-  const sms = page.getByTestId('connection-sms');
-  await expect(sms.getByLabel('Account SID', { exact: true })).toHaveValue('existing-sms');
-  await expect(sms.getByRole('button', { name: 'Save connection', exact: true })).toBeEnabled();
-  await expect(sms.getByRole('button', { name: 'Validate readiness', exact: true })).toBeEnabled();
+  const heading = page.getByRole('heading', { name: 'WhatsApp (Upcoming)', exact: true });
+  await expect(heading).toBeVisible();
+  await expect(page.getByTestId('connection-whatsapp')).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'WhatsApp — Upcoming', exact: true })).toBeVisible();
-  await expect(sms.getByLabel('Account SID', { exact: true })).toHaveValue('existing-sms');
+  await expect(heading).toBeVisible();
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  const sms = page.getByTestId('connection-sms');
+  await expect(sms.getByText('Historical account: existing-sms')).toBeVisible();
+  await expect(sms.getByLabel('Provider', { exact: true })).toHaveValue('msg91');
+  await expect(sms.getByRole('button', { name: 'Check configuration' })).toBeDisabled();
+  await expect(sms.getByRole('button', { name: 'Disconnect' })).toBeDisabled();
+  await expect(sms.getByLabel('SMS API key')).toHaveValue('');
   expect(new URL(page.url()).searchParams.get('keep')).toBe('1');
   expect(fixture.writes.filter(write => write.path !== '/admin/sse/token')).toHaveLength(0);
 });
