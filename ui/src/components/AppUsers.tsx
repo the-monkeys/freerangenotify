@@ -271,7 +271,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
             <CardHeader>
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
                     <CardTitle>Application Users</CardTitle>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
                         <Button
                             variant="ghost"
                             size="sm"
@@ -336,16 +336,18 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
             <CardContent>
                 {importProgress && <p role="status" aria-label="CSV import progress" className="mb-4 whitespace-pre-wrap text-sm">{importProgress}</p>}
                 <SearchInputWithClear
-                    className="mb-4 max-w-md"
+                    className="mb-4 max-w-md [&>button]:right-0 [&>button]:grid [&>button]:size-11 [&>button]:place-items-center"
+                    inputClassName="min-h-11 pr-11 [&::-webkit-search-cancel-button]:hidden"
                     type="search"
-                    placeholder="Search by email, name, ID, phone..."
+                    placeholder="Find subscribers"
+                    ariaLabel="Search subscribers by email, name, ID or phone"
                     value={searchInput}
                     onChange={setSearchInput}
                     showSearchIcon
                 />
                 {canWrite && showAddForm && (
-                    <form onSubmit={handleUpdateUser} aria-busy={savingUser} className="mb-8 bg-muted p-6 rounded border border-border">
-                        <fieldset disabled={savingUser} className="space-y-4">
+                    <form onSubmit={handleUpdateUser} aria-busy={savingUser} className="mb-8 min-w-0 bg-muted p-3 sm:p-6 rounded border border-border">
+                        <fieldset disabled={savingUser} className="min-w-0 space-y-4 [&_[data-slot=input]]:min-h-11 [&_label.cursor-pointer]:min-h-11">
                         <h4 className="text-lg font-semibold mb-4">{editingUser ? 'Edit User' : 'Add New User'}</h4>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div className="space-y-2">
@@ -356,8 +358,8 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
                                     value={formData.user_id || ''}
                                     onChange={(e) => setFormData({ ...formData, user_id: e.target.value })}
                                     placeholder="e.g. EMP_001 (Optional)"
-                                    disabled={!!editingUser}
-                                    className={editingUser ? "bg-muted cursor-not-allowed" : ""}
+                                    readOnly={!!editingUser}
+                                    className={editingUser ? "bg-muted font-mono text-xs" : ""}
                                 />
                                 {!editingUser && (
                                     <p className="text-xs text-muted-foreground">
@@ -413,10 +415,10 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
                                     value={formData.language || 'en'}
                                     onValueChange={(v) => setFormData({ ...formData, language: v })}
                                 >
-                                    <SelectTrigger id="language">
+                                    <SelectTrigger id="language" className="w-full min-w-0 min-h-11 data-[size=default]:h-auto whitespace-normal text-left [overflow-wrap:anywhere] *:data-[slot=select-value]:line-clamp-none">
                                         <SelectValue />
                                     </SelectTrigger>
-                                    <SelectContent>
+                                    <SelectContent position="popper" align="start" collisionPadding={12} className="w-(--radix-select-trigger-width) [&_[role=option]]:min-h-11 [&_[role=option]]:[overflow-wrap:anywhere]">
                                         {LANGUAGES.map(l => (
                                             <SelectItem key={l.code} value={l.code}>{l.label} ({l.code})</SelectItem>
                                         ))}
@@ -429,10 +431,10 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
                                     value={formData.timezone || getBrowserTimezone()}
                                     onValueChange={(v) => setFormData({ ...formData, timezone: v })}
                                 >
-                                    <SelectTrigger id="timezone">
+                                    <SelectTrigger id="timezone" className="w-full min-w-0 min-h-11 data-[size=default]:h-auto whitespace-normal text-left [overflow-wrap:anywhere] *:data-[slot=select-value]:line-clamp-none">
                                         <SelectValue />
                                     </SelectTrigger>
-                                    <SelectContent>
+                                    <SelectContent position="popper" align="start" collisionPadding={12} className="w-(--radix-select-trigger-width) [&_[role=option]]:min-h-11 [&_[role=option]]:[overflow-wrap:anywhere]">
                                         {getTimezones().map(tz => (
                                             <SelectItem key={tz} value={tz}>{tz}</SelectItem>
                                         ))}
@@ -442,7 +444,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
 
                             <div className="col-span-full space-y-3">
                                 <Label className="block mb-2">Preferences</Label>
-                                <div className="flex gap-6 flex-wrap">
+                                <div className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2 xl:grid-cols-4">
                                     <div className="flex items-center space-x-2">
                                         <Checkbox
                                             id="email_enabled"
@@ -511,13 +513,13 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
                                     </div>
 
                                     {formData.preferences?.quiet_hours?.enabled && (
-                                        <div className="flex gap-4 ml-6">
+                                        <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
                                             <div className="space-y-1">
                                                 <Label htmlFor="quiet_start" className="text-xs">Start Time</Label>
                                                 <Input
                                                     id="quiet_start"
                                                     type="time"
-                                                    className="w-auto"
+                                                    className="w-full min-w-0"
                                                     value={formData.preferences?.quiet_hours?.start || ''}
                                                     onChange={(e) => setFormData({
                                                         ...formData,
@@ -537,7 +539,7 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
                                                 <Input
                                                     id="quiet_end"
                                                     type="time"
-                                                    className="w-auto"
+                                                    className="w-full min-w-0"
                                                     value={formData.preferences?.quiet_hours?.end || ''}
                                                     onChange={(e) => setFormData({
                                                         ...formData,
@@ -576,8 +578,8 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
                     </p>
                 ) : (
                     <div className="overflow-x-auto">
-                        <Table>
-                            <TableHeader>
+                        <Table className="max-md:block">
+                            <TableHeader className="max-md:sr-only">
                                 <TableRow>
                                     <TableHead>Email</TableHead>
                                     <TableHead>Name</TableHead>
@@ -587,19 +589,30 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
                                     <TableHead>Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
-                            <TableBody>
+                            <TableBody className="max-md:block">
                                 {users.map((user) => {
                                     const linked = Boolean(user.app_id && user.app_id !== appId);
                                     return (
-                                        <TableRow key={user.user_id}>
-                                            <TableCell className="font-medium">
+                                        <TableRow key={user.user_id} className="max-md:grid max-md:grid-cols-2 max-md:py-2 [&>td]:whitespace-normal [&>td]:[overflow-wrap:anywhere] max-md:[&>td]:px-1 max-md:[&>td]:py-1">
+                                            <TableCell className="col-span-full font-medium">
+                                                <span aria-hidden="true" className="block text-xs font-normal text-muted-foreground md:hidden">Email</span>
                                                 {user.email || '-'}
                                                 {linked && <span className="block text-xs font-normal text-muted-foreground">Linked · read-only</span>}
                                             </TableCell>
-                                            <TableCell>{user.full_name || '-'}</TableCell>
-                                            <TableCell>{user.phone || '-'}</TableCell>
-                                            <TableCell>{user.language || 'en'}</TableCell>
+                                            <TableCell className="col-span-full">
+                                                <span aria-hidden="true" className="block text-xs text-muted-foreground md:hidden">Name</span>
+                                                {user.full_name || '-'}
+                                            </TableCell>
+                                            <TableCell className="col-span-full">
+                                                <span aria-hidden="true" className="block text-xs text-muted-foreground md:hidden">Phone</span>
+                                                {user.phone || '-'}
+                                            </TableCell>
                                             <TableCell>
+                                                <span aria-hidden="true" className="block text-xs text-muted-foreground md:hidden">Language</span>
+                                                {user.language || 'en'}
+                                            </TableCell>
+                                            <TableCell>
+                                                <span aria-hidden="true" className="block text-xs text-muted-foreground md:hidden">Quiet Hours</span>
                                                 {user.preferences?.quiet_hours?.enabled ? (
                                                     <span className="text-xs text-amber-600 font-medium">
                                                         {user.preferences.quiet_hours.start || '?'} – {user.preferences.quiet_hours.end || '?'}
@@ -608,15 +621,15 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
                                                     <span className="text-xs text-muted-foreground">Off</span>
                                                 )}
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell className="col-span-full max-md:empty:hidden">
                                                 {canWrite && !linked && (
-                                                    <>
+                                                    <div className="flex items-center gap-2 max-md:justify-end">
                                                         <button
                                                             onClick={() => handleEditClick(user)}
                                                             disabled={savingUser}
                                                             aria-label={`Edit subscriber ${user.full_name || user.email || user.user_id}`}
                                                             title="Edit subscriber"
-                                                            className="text-foreground hover:underline font-semibold mr-4"
+                                                            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-muted"
                                                         >
                                                             <Edit className="h-4 w-4 inline" />
                                                         </button>
@@ -625,11 +638,11 @@ const AppUsers: React.FC<AppUsersProps> = ({ apiKey, appId, canWrite = true }) =
                                                             disabled={savingUser}
                                                             aria-label={`Delete subscriber ${user.full_name || user.email || user.user_id}`}
                                                             title="Delete subscriber"
-                                                            className="text-red-600 hover:underline font-semibold"
+                                                            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-destructive hover:bg-destructive/10"
                                                         >
                                                             <Trash2 className="h-4 w-4 inline" />
                                                         </button>
-                                                    </>
+                                                    </div>
                                                 )}
                                             </TableCell>
                                         </TableRow>

@@ -108,7 +108,7 @@ export function PhoneInput({
   );
 
   return (
-    <div className="flex gap-2">
+    <div className="flex min-w-0 flex-wrap gap-2">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
@@ -116,7 +116,7 @@ export function PhoneInput({
             role="combobox"
             aria-expanded={open}
             aria-label={`Country code: ${country.name} ${country.dialCode}`}
-            className="w-[140px] justify-between px-3"
+            className="min-h-11 grow basis-[140px] justify-between px-3"
             disabled={disabled}
             data-testid="phone-country-trigger"
           >
@@ -126,14 +126,15 @@ export function PhoneInput({
             <ChevronsUpDown className="ml-1 h-4 w-4 shrink-0 opacity-50" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-[300px] p-0" align="start">
-          <Command>
+        <PopoverContent className="w-[300px] max-w-[calc(100vw-2rem)] p-0" align="start" collisionPadding={12}>
+          <Command className="max-h-[calc(var(--radix-popover-content-available-height)-2px)] [&_[data-slot=command-input-wrapper]]:h-11 [&_[data-slot=command-input-wrapper]]:shrink-0">
             <CommandInput placeholder="Search country..." />
-            <CommandList>
+            <CommandList className="min-h-0">
               <CommandEmpty>No country found.</CommandEmpty>
               <CommandGroup>
                 {COUNTRIES.map((c) => (
                   <CommandItem
+                    className="min-h-11"
                     key={c.code}
                     value={`${c.name} ${c.dialCode} ${c.code}`}
                     onSelect={() => handleCountryChange(c.code)}
@@ -148,7 +149,7 @@ export function PhoneInput({
                       )}
                     />
                     <span className="mr-2">{getFlagEmoji(c.code)}</span>
-                    <span className="flex-1">{c.name}</span>
+                    <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">{c.name}</span>
                     <span className="text-muted-foreground">
                       {c.dialCode}
                     </span>
@@ -165,7 +166,7 @@ export function PhoneInput({
         placeholder={placeholder}
         value={localNumber}
         onChange={handleNumberChange}
-        className="flex-1"
+        className="min-h-11 min-w-0 flex-[2_1_10rem]"
         disabled={disabled}
         data-testid="phone-number-input"
       />

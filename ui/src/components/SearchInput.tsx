@@ -7,6 +7,7 @@ interface SearchInputProps {
     value: string;
     onChange: (value: string) => void;
     placeholder?: string;
+    ariaLabel?: string;
     className?: string;
     inputClassName?: string;
     showSearchIcon?: boolean;
@@ -19,6 +20,7 @@ export const SearchInput: React.FC<SearchInputProps> = ({
     onChange,
     placeholder = 'Search...',
     className,
+    ariaLabel,
     inputClassName,
     showSearchIcon = false,
     autoFocus = false,
@@ -30,6 +32,7 @@ export const SearchInput: React.FC<SearchInputProps> = ({
         )}
         <Input
             type={type}
+            aria-label={ariaLabel}
             placeholder={placeholder}
             value={value}
             onChange={(e) => onChange(e.target.value)}
