@@ -588,7 +588,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, canWrite = t
                     <div className="space-y-1">
                         <CardTitle className="text-xl">Notification Templates</CardTitle>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap sm:justify-end">
                         <Badge variant="outline" className="rounded-sm py-1.5 px-2">
                             {totalCount} {filterActive ? (totalCount === 1 ? 'Result' : 'Results') : 'Total'}
                         </Badge>
@@ -615,7 +615,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, canWrite = t
                 </div>
             </CardHeader>
             <CardContent className="space-y-5">
-                <div role="search" aria-label="Find templates" className="grid min-w-0 grid-cols-[minmax(0,1fr)_8.75rem] items-end gap-3 sm:flex">
+                <div role="search" aria-label="Find templates" className="grid min-w-0 grid-cols-1 items-end gap-3 sm:flex">
                     <div className="min-w-0 flex-1 space-y-2">
                         <Label htmlFor="template-search">Search templates</Label>
                         <Input id="template-search" type="search" maxLength={128} value={search}
@@ -626,19 +626,19 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, canWrite = t
                         <Label htmlFor="template-channel">Channel</Label>
                         <Select value={channel} onValueChange={value => { setChannel(value); setPage(1); }}>
                             <SelectTrigger id="template-channel" aria-label="Filter by channel" className="min-h-11 w-full"><SelectValue /></SelectTrigger>
-                            <SelectContent>
+                            <SelectContent position="popper" align="start" collisionPadding={12} className="w-(--radix-select-trigger-width) [&_[role=option]]:min-h-11 [&_[role=option]]:[overflow-wrap:anywhere]">
                                 <SelectItem value="all">All channels</SelectItem>
                                 {['email', 'sms', 'push', 'webhook', 'in_app', 'sse', 'slack', 'discord', 'whatsapp'].map(value =>
                                     <SelectItem key={value} value={value}>{formatChannelLabel(value)}</SelectItem>)}
                             </SelectContent>
                         </Select>
                     </div>
-                    {(search || channel !== 'all') && <Button variant="outline" className="col-span-2 min-h-11" onClick={() => { setSearch(''); setChannel('all'); setPage(1); }}>Clear filters</Button>}
+                    {(search || channel !== 'all') && <Button variant="outline" className="min-h-11" onClick={() => { setSearch(''); setChannel('all'); setPage(1); }}>Clear filters</Button>}
                 </div>
 
                 {canWrite && showAddForm && (
                     <form onSubmit={handleCreateTemplate} className="rounded-xl border border-border bg-background p-4 sm:p-5 space-y-4">
-                        <fieldset disabled={savingTemplate} className="min-w-0 space-y-4">
+                        <fieldset disabled={savingTemplate} className="min-w-0 space-y-4 [&_[data-slot=input]]:min-h-11">
                         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                             <h4 className="text-base font-semibold">{editingTemplate ? 'Edit Template' : 'Create Template'}</h4>
                             {editingTemplate && (
@@ -667,10 +667,10 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, canWrite = t
                                     onValueChange={(value) => setFormData({ ...formData, channel: value as any })}
                                     disabled={!!editingTemplate}
                                 >
-                                    <SelectTrigger id="templateChannel" className="w-full min-h-11">
+                                    <SelectTrigger id="templateChannel" className="w-full min-w-0 min-h-11 data-[size=default]:h-auto whitespace-normal text-left [overflow-wrap:anywhere] *:data-[slot=select-value]:line-clamp-none">
                                         <SelectValue />
                                     </SelectTrigger>
-                                    <SelectContent>
+                                    <SelectContent position="popper" align="start" collisionPadding={12} className="w-(--radix-select-trigger-width) [&_[role=option]]:min-h-11 [&_[role=option]]:[overflow-wrap:anywhere]">
                                         <DeliveryChannelOptions legacyChannels={editingTemplate ? [editingTemplate.channel] : []} />
                                     </SelectContent>
                                 </Select>
@@ -684,10 +684,10 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, canWrite = t
                                     value={formData.webhook_target || '__default__'}
                                     onValueChange={(value) => setFormData({ ...formData, webhook_target: value === '__default__' ? '' : value })}
                                 >
-                                    <SelectTrigger id="webhookTarget" className="w-full min-h-11">
+                                    <SelectTrigger id="webhookTarget" className="w-full min-w-0 min-h-11 data-[size=default]:h-auto whitespace-normal text-left [overflow-wrap:anywhere] *:data-[slot=select-value]:line-clamp-none">
                                         <SelectValue placeholder="Default (Application Webhook URL)" />
                                     </SelectTrigger>
-                                    <SelectContent>
+                                    <SelectContent position="popper" align="start" collisionPadding={12} className="w-(--radix-select-trigger-width) [&_[role=option]]:min-h-11 [&_[role=option]]:[overflow-wrap:anywhere]">
                                         <SelectItem value="__default__">Default (Application Webhook URL)</SelectItem>
                                         {Object.keys(webhooks).map(name => (
                                             <SelectItem key={name} value={name}>{name}</SelectItem>
@@ -829,7 +829,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, canWrite = t
                                                         type="button"
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-6 px-2"
+                                                        className="max-lg:min-h-11 px-2"
                                                         title="Copy Template ID"
                                                         onClick={() => {
                                                             navigator.clipboard.writeText(tmpl.id);
@@ -841,10 +841,10 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, canWrite = t
                                                     </Button>
                                                 </div>}
                                             </div>
-                                            <div className="flex shrink-0 flex-wrap items-center gap-2 sm:max-w-[55%] sm:justify-end">
-                                                {canWrite && <Button variant="outline" size="sm" className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => openPreviewDialog(tmpl)}><Eye className="size-3.5" />Preview</Button>}
-                                                {canWrite && !isLinked && <Button variant="outline" size="sm" disabled={savingTemplate} className="min-h-11 border-input sm:min-h-8 dark:border-muted-foreground/40" onClick={() => handleEditTemplate(tmpl)}><Pencil className="size-3.5" />Edit</Button>}
-                                                <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" aria-expanded={!!expandedTemplates[tmpl.id]} aria-controls={`template-details-${tmpl.id}`}
+                                            <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:[&>button]:flex-auto sm:max-w-[55%] sm:justify-end">
+                                                {canWrite && <Button variant="outline" size="sm" className="min-h-11 border-input lg:min-h-8 dark:border-muted-foreground/40" onClick={() => openPreviewDialog(tmpl)}><Eye className="size-3.5" />Preview</Button>}
+                                                {canWrite && !isLinked && <Button variant="outline" size="sm" disabled={savingTemplate} className="min-h-11 border-input lg:min-h-8 dark:border-muted-foreground/40" onClick={() => handleEditTemplate(tmpl)}><Pencil className="size-3.5" />Edit</Button>}
+                                                <Button variant="ghost" size="sm" className="min-h-11 lg:min-h-8" aria-expanded={!!expandedTemplates[tmpl.id]} aria-controls={`template-details-${tmpl.id}`}
                                                     onClick={() => setExpandedTemplates(previous => ({ ...previous, [tmpl.id]: !previous[tmpl.id] }))}>
                                                     <ChevronDown className={`size-3.5 ${expandedTemplates[tmpl.id] ? 'rotate-180' : ''}`} />{expandedTemplates[tmpl.id] ? 'Hide details' : 'Details'}
                                                 </Button>
@@ -855,7 +855,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, canWrite = t
                                         {isLinked ? (
                                             <p className="text-sm text-muted-foreground">Manage this template in its source application.</p>
                                         ) : (
-                                            <Button variant="outline" size="sm" onClick={() => fetchVersionHistory(tmpl)}>v{tmpl.version} History</Button>
+                                            <Button variant="outline" size="sm" className="max-lg:min-h-11" onClick={() => fetchVersionHistory(tmpl)}>v{tmpl.version} History</Button>
                                         )}
                                         {tmpl.channel === 'webhook' && (
                                             <div className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">

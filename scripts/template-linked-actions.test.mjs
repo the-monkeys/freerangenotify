@@ -65,3 +65,15 @@ test('only an owned template preview can save or reset persisted defaults', () =
     assert.ok(owned.includes(action), `Owned preview must still offer ${action}`);
   }
 });
+
+test('template filters stack on narrow phones and keep row controls accessible on tablets', () => {
+  const doc = render();
+  const filters = doc.querySelector('[aria-label="Find templates"]');
+  assert.match(filters.className, /grid-cols-1/);
+  for (const button of doc.querySelectorAll('article button')) {
+    if (['Edit','Preview','Hide details','Copy ID','v1 History'].includes(button.textContent.trim())) {
+      assert.match(button.className, /min-h-11/);
+      assert.doesNotMatch(button.className, /sm:min-h-8/);
+    }
+  }
+});

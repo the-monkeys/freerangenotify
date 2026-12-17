@@ -56,3 +56,28 @@ test('library rows keep variables metadata and disable imports while a copy is p
   assert.match(html, /disabled=""/);
   assert.match(html, /Invoice Email/);
 });
+
+test('library channels and search fit compact viewports with touch-sized controls', () => {
+  const { JSDOM } = require('jsdom');
+  let slot = 0;
+  const data = ['email', 'webhook', 'sse', 'sms', 'push'].map(channel => ({
+    channel, name: channel + '_notice', variables: [], body: 'Local test',
+  }));
+  const Page = loadUI('pages/TemplateLibrary.tsx', {
+    react: {...React, useState(initial) {
+      const index = slot++;
+      return React.useState(index === 2 ? data : index === 3 ? false : initial);
+    }},
+    'react-router-dom': {useNavigate: () => () => {}, useParams: () => ({id:'cedar'}), useSearchParams: () => [new URLSearchParams()]},
+    '../contexts/AppNavContext': {useAppNav: () => ({})},
+    '../services/api': {},
+  }).default;
+  const doc = new JSDOM(renderToStaticMarkup(React.createElement(Page))).window.document;
+  const tabs = doc.querySelector('[aria-label="Library channels"]');
+  assert.equal(tabs.querySelectorAll('[role=tab]').length, 6);
+  assert.match(tabs.className, /grid-cols-2/);
+  for (const control of doc.querySelectorAll('[role=tab],input[type=search]')) {
+    assert.match(control.className, /min-h-11/);
+    assert.doesNotMatch(control.className, /sm:min-h-8/);
+  }
+});

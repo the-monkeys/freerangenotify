@@ -185,9 +185,9 @@ function TemplateLibraryCard({ template, category, cloning, onOpenFullscreen, on
             <p className="line-clamp-2 text-sm text-muted-foreground">{template.description || 'Ready to import and adapt.'}</p>
             {typeof template.metadata?.usecase === 'string' && <p className="line-clamp-1 text-xs text-muted-foreground">{template.metadata.usecase}</p>}
         </div>
-        <div className="flex shrink-0 gap-2">
-            <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => onOpenFullscreen(template)}>Preview</Button>
-            {onImport && <Button size="sm" className="min-h-11 sm:min-h-8" disabled={cloning !== null} onClick={() => onImport(template.name)}>
+        <div className="grid grid-flow-col auto-cols-fr gap-2 sm:flex sm:shrink-0">
+            <Button variant="outline" size="sm" className="min-h-11 lg:min-h-8" onClick={() => onOpenFullscreen(template)}>Preview</Button>
+            {onImport && <Button size="sm" className="min-h-11 lg:min-h-8" disabled={cloning !== null} onClick={() => onImport(template.name)}>
                 {cloning === template.name ? <><Loader2 className="size-4 animate-spin" />Importing…</> : 'Import'}
             </Button>}
         </div>
@@ -415,23 +415,23 @@ export default function TemplateLibrary() {
                 <CardHeader>
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div><CardTitle>Template Library</CardTitle><p className="mt-1 text-sm text-muted-foreground">{canWrite ? 'Choose a template to preview or import.' : 'Choose a template to preview.'}</p></div>
-                        <Button variant="outline" size="sm" onClick={() => navigate(templatesHref)}><ArrowLeft className="size-4" />Back to Templates</Button>
+                        <Button variant="outline" size="sm" className="max-lg:min-h-11 max-sm:w-full" onClick={() => navigate(templatesHref)}><ArrowLeft className="size-4" />Back to Templates</Button>
                     </div>
                 </CardHeader>
                 <CardContent className="space-y-3">
                     <label className="block space-y-1 text-sm">
                         <span>Search library</span>
-                        <Input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search names, descriptions or categories" />
+                        <Input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, description, category" className="min-h-11" />
                     </label>
                     <Tabs value={activeChannel} onValueChange={setActiveChannel}>
-                        <TabsList aria-label="Library channels" variant="line" className="group-data-horizontal/tabs:h-auto grid w-full grid-cols-3 gap-1 sm:flex sm:flex-wrap sm:justify-start">
-                            {channelsWithCounts.map(ch => <TabsTrigger key={ch.id} value={ch.id} className="min-h-11 gap-1.5 px-2 sm:min-h-8">
+                        <TabsList aria-label="Library channels" variant="line" className="group-data-horizontal/tabs:h-auto grid w-full grid-cols-2 gap-x-1 gap-y-2 min-[460px]:grid-cols-3 sm:flex sm:flex-wrap sm:justify-start">
+                            {channelsWithCounts.map(ch => <TabsTrigger key={ch.id} value={ch.id} className="min-h-11 h-auto gap-1.5 px-1 max-sm:[&_svg]:hidden sm:flex-none sm:px-2">
                                 {ch.icon}{ch.label}<Badge variant="outline" className="px-1 text-xs">{ch.count}</Badge>
                             </TabsTrigger>)}
                         </TabsList>
                     </Tabs>
                     {loading ? <div aria-label="Loading library" className="space-y-3">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-16 w-full" />)}</div>
-                        : loadError ? <div role="alert" className="flex flex-wrap items-center gap-3 py-6">Could not load the template library.<Button variant="outline" size="sm" onClick={() => setLoadAttempt(value => value + 1)}>Retry</Button></div>
+                        : loadError ? <div role="alert" className="flex flex-wrap items-center gap-3 py-6">Could not load the template library.<Button variant="outline" size="sm" className="max-lg:min-h-11" onClick={() => setLoadAttempt(value => value + 1)}>Retry</Button></div>
                         : <section aria-label="Library templates">
                             <p className="text-xs text-muted-foreground" aria-live="polite">{filteredTemplates.length} {filteredTemplates.length === 1 ? 'template' : 'templates'}</p>
                             {filteredTemplates.length === 0 ? <p className="py-8 text-sm text-muted-foreground">No templates match your search and channel.</p> : filteredTemplates.map(t => <TemplateLibraryCard key={t.name} template={t} category={getCategory(t)} cloning={cloning} onOpenFullscreen={openPreview} onImport={canWrite ? handleImport : undefined} />)}
