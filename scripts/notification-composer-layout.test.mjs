@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {loadUI, React} from './ui-render-helper.mjs';
 
-function composer(enableSchedules = false, repeat = false) {
+function composer(enableSchedules = false, repeat = false, confirm = false) {
   const query = {useApiQuery: (_fn,_deps,options) => ({
     data: options?.cacheKey?.startsWith('workflows-list-')
       ? {workflows:[{app_id:'cedar',id:'local',name:'Parcel updates',trigger_id:'parcel_updates'}]}
@@ -46,6 +46,10 @@ function composer(enableSchedules = false, repeat = false) {
     if (repeat) render().find(n=>n.type==='button' && React.Children.toArray(n.props.children)
       .some(child=>React.Children.toArray(child.props?.children).includes('Repeat'))).props.onClick();
   }
+  if (confirm) {
+    const form=render().find(n=>n.type==='form' && n.props.onSubmit?.name==='handleBroadcastSubmit');
+    form.props.onSubmit({preventDefault(){}});
+  }
   return render();
 }
 
@@ -88,4 +92,16 @@ test('repeat settings have touch sized controls and accurately describe twice-mo
   assert.match(count.props.className||'', /min-h-11/);
   assert.equal(count.props.min,1);
   assert.ok(nodes.some(n=>n.props.value==='biweekly' && n.props.children==='Twice monthly (1st and 15th)'));
+});
+
+test('broadcast confirmation buttons fit narrow phones and remain touch sized',()=>{
+  const nodes=composer(false,false,true);
+  const group=nodes.find(n=>React.Children.toArray(n.props.children).some(child=>child.props?.children==='Yes, Broadcast'));
+  assert.ok(group);
+  assert.match(group.props.className,/flex-col/);
+  assert.match(group.props.className,/sm:flex-row/);
+  for(const control of React.Children.toArray(group.props.children)){
+    assert.match(control.props.className||'',/min-h-11/);
+    assert.equal(control.props.type,'button');
+  }
 });

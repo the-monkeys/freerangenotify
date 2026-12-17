@@ -3096,11 +3096,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                         {broadcastOutcome && <p role="status" aria-label="Broadcast outcome" className="mt-3 text-sm text-amber-700">{broadcastOutcome}</p>}
                                         {confirmingBroadcast && (
                                             <div className="mt-4 p-4 border-2 border-orange-400 bg-card rounded-lg shadow-sm text-center animate-in fade-in zoom-in duration-200">
-                                                <h4 className="font-bold text-orange-800 mb-2">⚠️ Confirm Broadcast</h4>
+                                                <h4 className="font-bold text-foreground mb-2">⚠️ Confirm Broadcast</h4>
                                                 <p className="text-sm text-foreground mb-4 break-words">Send this notification to {broadcastAudience}?<br />Messages already delivered cannot be recalled.</p>
-                                                <div className="flex justify-center gap-3">
+                                                <div className="flex flex-col justify-center gap-3 sm:flex-row sm:flex-wrap">
                                                     <Button
                                                         variant="outline"
+                                                        className="min-h-11"
                                                         onClick={() => setConfirmingBroadcast(false)}
                                                         type="button"
                                                         disabled={isSubmitting}
@@ -3108,7 +3109,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = 
                                                         Cancel
                                                     </Button>
                                                     <Button
-                                                        className="bg-orange-600 hover:bg-orange-700"
+                                                        className="min-h-11 bg-orange-800 text-white hover:bg-orange-900"
                                                         onClick={executeBroadcast}
                                                         type="button"
                                                         disabled={isSubmitting || (broadcastScheduleEnabled && !!broadcastWorkflowTriggerId)}

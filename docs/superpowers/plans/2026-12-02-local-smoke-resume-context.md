@@ -1147,3 +1147,9 @@ All rows refer to the same retained local project and fictional Cedar Parcel Dis
 - Offline Go run passed 40 top-level cases including the handler regression. Two opt-in Redis cases skipped here, previously exercised in isolation. Logs in output/wftime-{red,red-ui,green,verified,build}.log.
 
 - Updated only the API in the existing cluster after the queue checks. API hash f9573ec4ad53, health, mounts, network, configuration and five peer identities verified. Reloaded the inbuilt browser with the new API online, the 2030 workflow case remained blocked. No new workflow execution requested.
+
+### 17 December 2026 IST - Broadcast confirmation alignment and contrast
+
+- A 320 px inbuilt browser screenshot showed tightly packed buttons and a dark orange heading on navy. The new layout test failed against the fixed row. Changed confirmation buttons to stacked phone controls with a wrapping row from 640 px, 44 px minimum heights, theme foreground for the heading and white on dark orange for confirmation.
+- All 73 focused tests and TypeScript/Vite passed. Retested the long Letterpress topic and workflow at 320/390/768/1440 in both themes. Both buttons measured 44 px high, with zero row or label overflow in all eight cases. Phone buttons matched the inner width of 174 and 244 px. Tablet and desktop pairs shared the same top edge. Topic menu also fit all four widths. See output/confirmfit-{red,green,build}.log.
+- A pointer click during viewport reset landed on Providers. Cancel closed that form. Restored the original theme and Notifications by keyboard, verified Enter on Cancel hides the confirmation and retains the composer. No provider registration or broadcast. Follow-up finding, an empty draft can still open the confirmation before final validation.
