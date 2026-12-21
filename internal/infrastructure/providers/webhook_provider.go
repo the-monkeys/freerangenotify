@@ -7,8 +7,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
@@ -83,8 +86,7 @@ func (p *WebhookProvider) Send(ctx context.Context, notif *notification.Notifica
 	p.logger.Info("Sending Webhook",
 		zap.String("notification_id", notif.NotificationID),
 		zap.String("user_id", userID), // Might be empty
-		zap.String("template_id", notif.TemplateID),
-		zap.String("url", targetURL))
+		zap.String("template_id", notif.TemplateID))
 
 	// Prepare payload using deterministic renderer helpers.
 	webhookPayload := render.BuildGenericWebhookPayload(notif)
@@ -94,16 +96,10 @@ func (p *WebhookProvider) Send(ctx context.Context, notif *notification.Notifica
 		return NewErrorResult(fmt.Errorf("failed to marshal notification: %w", err), ErrorTypeInvalid), nil
 	}
 
-	// Debug: Log the full payload being sent
-	p.logger.Debug("Webhook payload",
-		zap.String("notification_id", notif.NotificationID),
-		zap.String("url", targetURL),
-		zap.String("payload", string(payload)))
-
 	// Create Request
 	req, err := http.NewRequestWithContext(ctx, "POST", targetURL, bytes.NewBuffer(payload))
 	if err != nil {
-		return NewErrorResult(fmt.Errorf("failed to create request: %w", err), ErrorTypeInvalid), nil
+		return NewErrorResult(errors.New("invalid webhook URL"), ErrorTypeInvalid), nil
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -126,7 +122,9 @@ func (p *WebhookProvider) Send(ctx context.Context, notif *notification.Notifica
 		}
 
 		resp, err = p.client.Do(req)
-		if err == nil {
+		if err != nil {
+			err = safeWebhookTransportError(err)
+		} else {
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 				resp.Body.Close()
 				break
@@ -138,7 +136,6 @@ func (p *WebhookProvider) Send(ctx context.Context, notif *notification.Notifica
 
 		p.logger.Warn("Webhook send failed, retrying",
 			zap.Int("attempt", i+1),
-			zap.String("url", targetURL),
 			zap.Error(err))
 	}
 
@@ -156,9 +153,21 @@ func (p *WebhookProvider) Send(ctx context.Context, notif *notification.Notifica
 	result := NewResult("webhook-"+notif.NotificationID, deliveryTime)
 	result.Metadata["credential_source"] = CredSourceBYOC
 	result.Metadata["billing_channel"] = "webhook"
-	result.Metadata["url"] = targetURL
+	result.Metadata["url"] = (&url.URL{Scheme: req.URL.Scheme, Host: req.URL.Host}).String()
 
 	return result, nil
+}
+
+// HTTP client errors can include an endpoint with credentials in its path or query.
+func safeWebhookTransportError(err error) error {
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	var networkError net.Error
+	if errors.As(err, &networkError) && networkError.Timeout() {
+		return context.DeadlineExceeded
+	}
+	return errors.New("webhook connection failed")
 }
 
 // GetName returns the provider name

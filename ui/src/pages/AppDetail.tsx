@@ -1,32 +1,15 @@
+import { automationTriggerClass, automationMenuClass } from '../lib/automation-select';
+import { loadWorkflowCatalog } from '../lib/workflowCatalog';
+import { localWorkflows } from '../lib/dashboardScope';
 import { channelSettingsPatch } from "../lib/channelSettingsPatch";
-import React, { useEffect, useState, useCallback } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { applicationsAPI, providersAPI, workflowsAPI, tenantsAPI,channelConnectionsAPI,type ChannelConnectionView } from '../services/api';
-import type { Application, ApplicationSettings, Workflow as WorkflowType, Tenant } from '../types';
-import AppUsers from '../components/AppUsers';
-import AppTemplates from '../components/AppTemplates';
-import AppNotifications from '../components/AppNotifications';
-import AppFiles from '../components/AppFiles';
-import WorkspaceBilling from './WorkspaceBilling';
-import AppTeam from '../components/apps/AppTeam';
-import AppProviders from '../components/apps/AppProviders';
-import AppEnvironments from '../components/apps/AppEnvironments';
-import AppImport from '../components/apps/AppImport';
-import AppCodeSamples from '../components/apps/AppCodeSamples';
-import DigestRulesList from './digest/DigestRulesList';
-import TopicsList from './topics/TopicsList';
-import SchedulesList from './schedules/SchedulesList';
-import WorkflowsList from './workflows/WorkflowsList';
-import TemplateLibrary from './TemplateLibrary';
-import WhatsAppConnect from '../components/whatsapp/WhatsAppConnect';
-import ChannelConnections from '../components/whatsapp/ChannelConnections';
-import WhatsAppTemplates from './whatsapp/WhatsAppTemplates';
-import WhatsAppRichTemplates from './whatsapp/WhatsAppRichTemplates';
-import WhatsAppConversations from './whatsapp/WhatsAppConversations';
-import TwilioWhatsAppTemplates from './whatsapp/TwilioWhatsAppTemplates';
-import AppBizBilling from '../components/AppBizBilling';
+import React, { lazy, Suspense, useEffect, useState, useCallback, useRef } from 'react';
+import { Navigate, useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { applicationsAPI } from '../services/api';
+import { useAppProviders } from '../hooks/use-app-providers';
+import type { Application, ApplicationSettings, Workflow as WorkflowType } from '../types';
 
 import { Button } from '../components/ui/button';
+import { StreamOrigins } from '../components/apps/StreamOrigins';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
@@ -39,55 +22,91 @@ import { toast } from 'sonner';
 import { Copy, Check, Zap, Mail, Route, Timer } from 'lucide-react';
 import { useApiQuery } from '../hooks/use-api-query';
 import ConfirmDeleteDialog from '../components/ConfirmDeleteDialog';
-import { VALID_TABS, type TabId } from '../config/appDetailNav';
+import { accountBillingHref, VALID_TABS, type TabId } from '../config/appDetailNav';
 import { useAppNav } from '../contexts/AppNavContext';
+import { useAuth } from '../contexts/AuthContext';
 
-const AppDetail: React.FC = () => {
+const AppUsers = lazy(() => import('../components/AppUsers'));
+const AppTemplates = lazy(() => import('../components/AppTemplates'));
+const AppNotifications = lazy(() => import('../components/AppNotifications'));
+const AppFiles = lazy(() => import('../components/AppFiles'));
+const AppTeam = lazy(() => import('../components/apps/AppTeam'));
+const AppProviders = lazy(() => import('../components/apps/AppProviders'));
+const AppEnvironments = lazy(() => import('../components/apps/AppEnvironments'));
+const AppImport = lazy(() => import('../components/apps/AppImport'));
+const AppCodeSamples = lazy(() => import('../components/apps/AppCodeSamples'));
+const DigestRulesList = lazy(() => import('./digest/DigestRulesList'));
+const TopicsList = lazy(() => import('./topics/TopicsList'));
+const SchedulesList = lazy(() => import('./schedules/SchedulesList'));
+const WorkflowsList = lazy(() => import('./workflows/WorkflowsList'));
+const TemplateLibrary = lazy(() => import('./TemplateLibrary'));
+const SMSConnection = lazy(() => import('../components/whatsapp/ChannelConnections').then(module => ({ default: module.Connection })));
+const AppBizBilling = lazy(() => import('../components/AppBizBilling'));
+
+const AppDetailContent: React.FC<{ currentUserId?: string }> = ({ currentUserId }) => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
     const { setAppId: setNavAppId, setAppName: setNavAppName, setUnreadCount: setNavUnreadCount } = useAppNav();
     const [app, setApp] = useState<Application | null>(null);
+    const isOwner = app?.role === 'owner'
+        || (!app?.role && !!currentUserId && app?.admin_user_id === currentUserId);
+    const canManageApp = isOwner || app?.role === 'admin';
+    const canWriteMessaging = canManageApp || app?.role === 'editor';
     const [loading, setLoading] = useState(true);
-    const [tenants, setTenants] = useState<Tenant[]>([]);
+    const alive = useRef(true);
+    useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+	const refreshOwnerPhoneStatus = useCallback(async () => {
+		if (!id) return;
+		const latest = await applicationsAPI.get(id);
+		if (!alive.current) return;
+		setApp(current => current?.app_id === latest.app_id ? { ...current, owner_phone_verified: latest.owner_phone_verified } : current);
+		if (latest.owner_phone_verified !== true) throw new Error('Owner verification status unavailable');
+	}, [id]);
 
     const tabParam = searchParams.get('tab') as TabId | null;
     const messagingEnvironment=searchParams.get('environment')||'default';
+	const setMessagingEnvironment = (environmentId: string) => {
+		setSearchParams(previous => {
+			const next = new URLSearchParams(previous);
+			if (environmentId === 'default') next.delete('environment');
+			else next.set('environment', environmentId);
+			return next;
+		});
+	};
 	const messagingScope=`${id}:${messagingEnvironment}`;
-	const [messagingBinding,setMessagingBinding]=useState<{scope:string;key:string}|null>(null);
-	const captureMessagingBinding=useCallback((view:ChannelConnectionView)=>setMessagingBinding({scope:messagingScope,key:[view.id,view.effective_revision??view.revision,view.provider,view.account_id,view.sender_id,view.environment_id].join(':')}),[messagingScope]);
-	const messagingBindingKey=messagingBinding?.scope===messagingScope?messagingBinding.key:null;
-	const refreshMessaging=async()=>{setMessagingBinding(null);await fetchAppDetails();if(id){const view=await channelConnectionsAPI.get(id,'whatsapp',messagingEnvironment);captureMessagingBinding(view);}};
     const messagingApiKey=messagingEnvironment==='default' ? app?.api_key||'' : `dashboard:${id}:${messagingEnvironment}`;
-    const setMessagingEnvironment=(environment:string)=>{const next=new URLSearchParams(searchParams);next.set('environment',environment);setSearchParams(next,{replace:true});};
     const activeTab: TabId = tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'overview';
-
-    const setActiveTab = useCallback((tab: TabId) => {
-        setSearchParams(previous=>{const next=new URLSearchParams(previous);next.set('tab',tab);return next;}, { replace: true });
-    }, [setSearchParams]);
 
     // Local state for editing
     const [appName, setAppName] = useState('');
     const [description, setDescription] = useState('');
+    const [overviewSaving, setOverviewSaving] = useState(false);
+    const overviewSaveInFlight = useRef(false);
     const [webhookUrl, setWebhookUrl] = useState('');
-    const [tenantId, setTenantId] = useState('');
     const [settings, setSettings] = useState<ApplicationSettings>({});
-    const [webhooks, setWebhooks] = useState<Record<string, string>>({});
+    const providerView = activeTab === 'notifications' || activeTab === 'templates' ? activeTab : null;
+    const { webhooks, loading: providersLoading, error: providersError } = useAppProviders(
+        app?.app_id === id ? id : undefined, providerView,
+    );
+    const overviewDirty = !!app && (appName !== app.app_name || description !== (app.description || ''));
+    const overviewDirtyRef = useRef(overviewDirty);
+    overviewDirtyRef.current = overviewDirty;
 
-    // Fetch webhook endpoints from registered providers
-    const fetchWebhookEndpoints = async () => {
-        if (!id) return;
-        try {
-            const providers = await providersAPI.list(id);
-            const webhookMap: Record<string, string> = {};
-            (providers || []).filter(p => p.channel === 'webhook' && p.active).forEach(p => {
-                webhookMap[p.name] = p.webhook_url;
-            });
-            setWebhooks(webhookMap);
-        } catch {
-            // Providers may not be available, keep empty
-        }
-    };
+    useEffect(() => {
+        if (!overviewDirty) return;
+        const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+        const navigate = (event: Event) => {
+            if ((event as CustomEvent<{ nextPath: string }>).detail?.nextPath !== `/apps/${id}`) event.preventDefault();
+        };
+        window.addEventListener('beforeunload', unload);
+        window.addEventListener('application:before-navigate', navigate);
+        return () => {
+            window.removeEventListener('beforeunload', unload);
+            window.removeEventListener('application:before-navigate', navigate);
+        };
+    }, [overviewDirty, id]);
+
     const [staticHeadersText, setStaticHeadersText] = useState('');
     const [eventMappingText, setEventMappingText] = useState('');
     const [showApiKey, setShowApiKey] = useState(false);
@@ -97,15 +116,27 @@ const AppDetail: React.FC = () => {
     const [confirmAction, setConfirmAction] = useState<'regenerate-key' | 'delete-app' | null>(null);
     const [confirmLoading, setConfirmLoading] = useState(false);
 
+    const revealRequest = useRef(0);
+    useEffect(() => {
+        if (activeTab !== 'integration' || !isOwner) {
+            setShowApiKey(false);
+            setRevealedApiKey('');
+            setConfirmAction(null);
+        }
+        return () => { revealRequest.current++; };
+    }, [activeTab, isOwner]);
+
     const { data: workflowsData } = useApiQuery(
-        () => workflowsAPI.list(app!.api_key, 100, 0),
-        [app?.api_key, activeTab],
+        () => loadWorkflowCatalog(app!.api_key),
+        [app?.api_key, activeTab, canManageApp],
         {
-            enabled: !!app?.api_key && activeTab === 'settings',
+            enabled: canManageApp && !!app?.api_key && activeTab === 'settings',
             cacheKey: `app-workflows-settings-${app?.app_id}`
         }
     );
-    const workflows: WorkflowType[] = workflowsData?.workflows ?? [];
+    const workflows: WorkflowType[] = localWorkflows(workflowsData?.workflows, app?.api_key, app?.app_id);
+    const savedHook = settings.on_user_created_trigger_id;
+    const canEditInbound = workflows.length > 0 || !!app?.settings?.inbound_webhook_config;
 
 
     useEffect(() => {
@@ -119,26 +150,28 @@ const AppDetail: React.FC = () => {
     }, [id, setNavAppId, setNavAppName, setNavUnreadCount]);
 
     const handleUnreadCount = useCallback((count: number) => {
+        if (!alive.current) return;
         setUnreadCountLocal(count);
         setNavUnreadCount(count);
     }, [setNavUnreadCount]);
 
+    const [entryFailed, setEntryFailed] = useState(false);
+    const [entryAttempt, setEntryAttempt] = useState(0);
     useEffect(() => {
         if (!id) return;
         let ignore = false;
         const doFetch = async () => {
             setLoading(true);
+            setEntryFailed(false);
             try {
                 const appData = await applicationsAPI.get(id);
-                if (ignore) return;
+                if (ignore || appData.app_id !== id) return;
                 setApp(appData);
                 setAppName(appData.app_name);
                 setNavAppName(appData.app_name);
                 setDescription(appData.description || '');
                 setWebhookUrl(appData.webhook_url || '');
-                setTenantId(appData.tenant_id || '');
                 setSettings(appData.settings || {});
-                fetchWebhookEndpoints();
                 localStorage.setItem('last_api_key', appData.api_key);
                 localStorage.setItem('last_app_id', appData.app_id);
                 localStorage.setItem('last_app_name', appData.app_name);
@@ -148,35 +181,34 @@ const AppDetail: React.FC = () => {
                 setStaticHeadersText(text);
                 setEventMappingText(JSON.stringify(appData.settings?.inbound_webhook_config?.event_mapping || {}, null, 2));
 
-                const tenantData = await tenantsAPI.list();
-                if (!ignore) {
-                    setTenants(Array.isArray(tenantData) ? tenantData : []);
-                }
             } catch (error) {
-                console.error('Failed to fetch app details:', error);
+                if (ignore) return;
+                // Denied and absent apps must remain indistinguishable.
+                const status = (error as { response?: { status?: number } } | null)?.response?.status;
+                setEntryFailed(status !== 401 && status !== 403 && status !== 404);
             } finally {
                 if (!ignore) setLoading(false);
             }
         };
         doFetch();
         return () => { ignore = true; };
-    }, [id]);
+    }, [id, entryAttempt]);
 
 
     const fetchAppDetails = async () => {
+        if (!alive.current || !id) return;
         setLoading(true);
         try {
-            if (!id) return;
             const appData = await applicationsAPI.get(id);
+            if (!alive.current || appData.app_id !== id) return;
             setApp(appData);
-            setAppName(appData.app_name);
+            if (!overviewDirtyRef.current) {
+                setAppName(appData.app_name);
+                setDescription(appData.description || '');
+            }
             setNavAppName(appData.app_name);
-            setDescription(appData.description || '');
             setWebhookUrl(appData.webhook_url || '');
-            setTenantId(appData.tenant_id || '');
             setSettings(appData.settings || {});
-            // Fetch webhook endpoints from providers
-            fetchWebhookEndpoints();
 
             // Persist for standalone pages
             localStorage.setItem('last_api_key', appData.api_key);
@@ -192,25 +224,26 @@ const AppDetail: React.FC = () => {
         } catch (error) {
             console.error('Failed to fetch app details:', error);
         } finally {
-            setLoading(false);
+            if (alive.current) setLoading(false);
         }
     };
 
     const handleUpdateOverview = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!id) return;
+        if (!id || !canManageApp || overviewSaveInFlight.current) return;
+        overviewSaveInFlight.current = true;
+        setOverviewSaving(true);
         try {
             const updated = await applicationsAPI.update(id, {
                 app_name: appName,
                 description: description,
                 webhook_url: webhookUrl,
-                tenant_id: tenantId,
             });
+            if (!alive.current) return;
             setApp(updated);
             setSettings(updated.settings || {});
             setStaticHeadersText(Object.entries(updated.settings?.validation_config?.static_headers || {}).map(([key,value]) => `${key}: ${value}`).join('\n'));
             setEventMappingText(JSON.stringify(updated.settings?.inbound_webhook_config?.event_mapping || {}, null, 2));
-            setTenantId(updated.tenant_id || '');
             localStorage.setItem('last_app_name', updated.app_name);
             setNavAppName(updated.app_name);
             window.dispatchEvent(new CustomEvent('app-name-updated', { detail: updated.app_name }));
@@ -218,14 +251,18 @@ const AppDetail: React.FC = () => {
         } catch (error) {
             console.error('Failed to update application:', error);
             toast.error('Failed to update application');
+        } finally {
+            overviewSaveInFlight.current = false;
+            if (alive.current) setOverviewSaving(false);
         }
     };
 
     const handleRegenerateKey = async () => {
-        if (!id) return;
+        if (!id || !isOwner) return;
         setConfirmLoading(true);
         try {
             await applicationsAPI.regenerateKey(id);
+            revealRequest.current++;
             setRevealedApiKey(""); setShowApiKey(false);
             fetchAppDetails();
             toast.success('API Key regenerated successfully!');
@@ -239,7 +276,7 @@ const AppDetail: React.FC = () => {
     };
 
     const handleDeleteApp = async () => {
-        if (!id) return;
+        if (!id || !isOwner) return;
         setConfirmLoading(true);
         try {
             await applicationsAPI.delete(id);
@@ -254,21 +291,20 @@ const AppDetail: React.FC = () => {
         }
     };
 
-    useEffect(() => {
-        if (activeTab === 'notifications') {
-            fetchWebhookEndpoints();
-        }
-    }, [activeTab, id]);
-
-    if (loading) return <div className="flex justify-center items-center min-h-screen"><Spinner /></div>;
+    if (loading || (app && app.app_id !== id)) return <div className="flex justify-center items-center min-h-screen"><Spinner /></div>;
+    if (!app && entryFailed) return (
+        <div className="mx-auto max-w-md space-y-4 px-4 py-12 text-center">
+            <p role="alert">Could not load this application. Please try again.</p>
+            <Button type="button" className="min-h-11" onClick={() => setEntryAttempt(attempt => attempt + 1)}>
+                Retry application
+            </Button>
+        </div>
+    );
     if (!app) return <div className="flex justify-center items-center min-h-screen">Application not found</div>;
-
-    const selectedTenantName = tenantId
-        ? tenants.find((tenant) => tenant.id === tenantId)?.name ?? 'Linked Organization'
-        : 'Personal Workspace (None)';
 
     return (
         <div className="mx-auto max-w-7xl">
+            <Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading section...</div>}>
             <div className="space-y-6">
                 {activeTab === 'overview' && (
                     <>
@@ -280,7 +316,7 @@ const AppDetail: React.FC = () => {
                                     <code className="rounded-md border border-border/80 bg-background/80 px-2 py-0.5 font-mono text-[11px] font-semibold sm:text-xs break-all">
                                         {app.app_id}
                                     </code>
-                                    <Button variant="outline" size="sm" onClick={() => {
+                                    <Button variant="outline" size="sm" className="min-h-11 min-w-11" aria-label="Copy application ID" title="Copy application ID" onClick={() => {
                                         navigator.clipboard.writeText(app.app_id);
                                         setCopied(true);
                                         setTimeout(() => setCopied(false), 2000);
@@ -290,13 +326,16 @@ const AppDetail: React.FC = () => {
                                 </div>
                             </CardHeader>
                             <CardContent>
-                                <form onSubmit={handleUpdateOverview} className="space-y-4">
+                                <form onSubmit={handleUpdateOverview} aria-busy={overviewSaving} className="space-y-4">
                                     <div className="space-y-2">
                                         <Label htmlFor="appName">Application Name</Label>
                                         <Input
                                             id="appName"
+                                            className="max-lg:min-h-11"
                                             type="text"
                                             value={appName}
+                                            disabled={overviewSaving}
+                                            readOnly={!canManageApp}
                                             onChange={(e) => setAppName(e.target.value)}
                                             required
                                         />
@@ -307,75 +346,59 @@ const AppDetail: React.FC = () => {
                                             id="description"
                                             className="min-h-25"
                                             value={description}
+                                            disabled={overviewSaving}
+                                            readOnly={!canManageApp}
                                             onChange={(e) => setDescription(e.target.value)}
                                         />
                                     </div>
 
-                                    <div className="space-y-2">
-                                        <Label htmlFor="organization">Organization</Label>
-                                        <Select
-                                            value={tenantId || 'none'}
-                                            onValueChange={(val) => setTenantId(val === 'none' ? '' : val)}
-                                        >
-                                            <SelectTrigger id="organization">
-                                                <SelectValue>{selectedTenantName}</SelectValue>
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="none">Personal Workspace (None)</SelectItem>
-                                                {tenants.map((t) => (
-                                                    <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                        <p className="text-xs text-muted-foreground">Moving an app to an organization shares it with all organization members.</p>
-                                    </div>
-
-                                    <div className="flex justify-end">
-                                        <Button type="submit" className='w-24'>Save</Button>
-                                    </div>
+                                    {canManageApp && <div className="flex items-center justify-end gap-3">
+                                        {overviewDirty && <p role="status" className="text-xs text-muted-foreground">Unsaved changes</p>}
+                                        <Button type="submit" disabled={overviewSaving} className="w-24 max-lg:min-h-11">{overviewSaving ? 'Saving...' : 'Save'}</Button>
+                                    </div>}
                                 </form>
                             </CardContent>
                         </Card>
-                        <AppCodeSamples appId={app.app_id} apiKey={app.api_key} />
+                        <Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading integration samples...</div>}>
+                            <AppCodeSamples appId={app.app_id} apiKey={app.api_key} />
+                        </Suspense>
                     </>
                 )}
 
                 {app && activeTab === 'users' && (
-                    <AppUsers apiKey={app.api_key} />
+                    <AppUsers key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} canWrite={canWriteMessaging} />
                 )}
                 {app && activeTab === 'templates' && (
-                    <AppTemplates appId={app.app_id} apiKey={app.api_key} webhooks={webhooks} />
+                    <AppTemplates key={messagingScope} appId={app.app_id} apiKey={messagingApiKey} environmentId={messagingEnvironment} webhooks={webhooks} canWrite={canWriteMessaging} />
                 )}
                 {app && activeTab === 'browse-library' && (
-                    <TemplateLibrary />
+                    <TemplateLibrary key={messagingScope} />
                 )}
                 {app && activeTab === 'notifications' && (
-                    <AppNotifications apiKey={app.api_key} webhooks={webhooks} onUnreadCount={handleUnreadCount} />
+                    <AppNotifications key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} providersLoading={providersLoading} providersError={providersError} webhooks={webhooks} onUnreadCount={handleUnreadCount} ownerPhoneVerified={app.owner_phone_verified} ownerUserId={app.admin_user_id} onOwnerPhoneVerified={refreshOwnerPhoneStatus} canWrite={canWriteMessaging} />
                 )}
 
                 {activeTab === 'files' && (
-                    <AppFiles apiKey={app.api_key} />
-                )}
-
-                {app && activeTab === 'billing' && (
-                    <WorkspaceBilling appId={app.app_id} />
+                    <AppFiles key={messagingScope} apiKey={messagingApiKey} canWrite={canWriteMessaging} />
                 )}
 
                 {app && activeTab === 'whatsapp' && (
-                    <div className="space-y-8">
-                        <ChannelConnections appId={app.app_id} environmentId={messagingEnvironment} onEnvironmentChange={setMessagingEnvironment} onChanged={refreshMessaging} onWhatsAppLoaded={captureMessagingBinding}/>
-                        {messagingEnvironment==='default'&&<WhatsAppConnect appId={app.app_id} onChanged={refreshMessaging}/>}
-                        {messagingBindingKey!==null&&<React.Fragment key={messagingBindingKey}>
-                        <TwilioWhatsAppTemplates apiKey={messagingApiKey} appId={app.app_id} bindingKey={messagingBindingKey}/>
-                        <WhatsAppTemplates apiKey={messagingApiKey} appId={app.app_id} bindingKey={messagingBindingKey}/>
-                        <WhatsAppRichTemplates apiKey={messagingApiKey} appId={app.app_id} bindingKey={messagingBindingKey}/>
-                        <WhatsAppConversations apiKey={messagingApiKey} appId={app.app_id} />
-                        </React.Fragment>}
-						<p className="text-sm text-muted-foreground">Automatic WhatsApp replies are currently unavailable. Configure an inbound workflow or use the inbox to reply.</p>
-                    </div>
+                    <Card><CardHeader><CardTitle role="heading" aria-level={2}>WhatsApp (Upcoming)</CardTitle></CardHeader><CardContent><p className="text-sm text-muted-foreground">The WhatsApp interface is planned for a future release. Historical messages remain available in Notifications.</p></CardContent></Card>
                 )}
 
-                {activeTab === 'settings' && (
+                {!canManageApp && (activeTab === 'settings' || activeTab === 'import') && (
+                    <Card>
+                        <CardHeader><CardTitle>{activeTab === 'settings' ? 'Configuration' : 'Import'}</CardTitle></CardHeader>
+                        <CardContent>
+                            <p className="text-sm text-muted-foreground">
+                                {activeTab === 'settings'
+                                    ? 'Ask the application owner or admin to change settings.'
+                                    : 'Ask an owner or admin of both applications to link resources.'}
+                            </p>
+                        </CardContent>
+                    </Card>
+                )}
+                {activeTab === 'settings' && canManageApp && (
                     <Card>
                         <CardHeader>
                             <CardTitle>Configuration</CardTitle>
@@ -383,17 +406,23 @@ const AppDetail: React.FC = () => {
                                 Manage configuration for this application.
                             </p>
                         </CardHeader>
-                        <CardContent>
+                        <CardContent className="space-y-4">
                             <form
                                 onSubmit={async (e) => {
                                     e.preventDefault();
                                     try {
                                         // Validate event mapping JSON before save (if Inbound Webhooks section exists)
-                                        if (workflows.length > 0 && eventMappingText.trim()) {
+                                        if (canEditInbound && eventMappingText.trim()) {
                                             try {
                                                 const parsed = JSON.parse(eventMappingText);
                                                 if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
                                                     toast.error('Event mapping must be a JSON object');
+                                                    return;
+                                                }
+                                                if (Object.entries(parsed).some(([event, trigger]) =>
+                                                    !event.trim() || typeof trigger !== 'string' || !trigger.trim()
+                                                )) {
+                                                    toast.error('Give each event a name and a workflow trigger ID. Remove the event to stop it.');
                                                     return;
                                                 }
                                             } catch {
@@ -403,15 +432,14 @@ const AppDetail: React.FC = () => {
                                         }
                                         await applicationsAPI.updateSettings(id!, { ...channelSettingsPatch(app.settings || {}, settings), settings_revision: app.updated_at });
                                         await fetchAppDetails();
-                                        setEventMappingText(JSON.stringify(settings.inbound_webhook_config?.event_mapping || {}, null, 2));
                                         toast.success('Settings saved successfully!');
                                     } catch (err: any) {
-                                        toast.error('Error saving settings: ' + (err.response?.data?.message || err.message));
+                                        toast.error('Error saving settings: ' + (err.response?.data?.error?.message || err.response?.data?.message || err.message));
                                     }
                                 }}
-                                className="space-y-4"
+                                className="space-y-4 max-lg:[&_[data-slot=input]]:min-h-11 max-lg:[&_[data-slot=select-trigger]]:min-h-11 max-lg:[&_[data-slot=button]]:min-h-11 max-lg:[&_[data-slot=checkbox]]:after:-inset-[15px]"
                             >
-                                <Accordion type="multiple" defaultValue={["core-settings", "auth-security", "email-channel", "whatsapp-channel"]} className="w-full space-y-4">
+                                <Accordion type="multiple" defaultValue={["core-settings", "auth-security", "email-channel"]} className="w-full space-y-4">
                                     <AccordionItem value="core-settings" className="border bg-card rounded-lg px-4">
                                         <AccordionTrigger className="text-base font-semibold hover:no-underline">Core Settings</AccordionTrigger>
                                         <AccordionContent className="pt-4 pb-4">
@@ -463,7 +491,7 @@ const AppDetail: React.FC = () => {
                                                             checked={!!settings.enable_webhooks}
                                                             onCheckedChange={(checked) => setSettings({ ...settings, enable_webhooks: !!checked })}
                                                         />
-                                                        <Label htmlFor="enableWebhooks" className="font-medium cursor-pointer">
+                                                        <Label htmlFor="enableWebhooks" className="font-medium cursor-pointer max-lg:min-h-11">
                                                             Enable Webhooks
                                                         </Label>
                                                     </div>
@@ -473,7 +501,7 @@ const AppDetail: React.FC = () => {
                                                             checked={!!settings.enable_analytics}
                                                             onCheckedChange={(checked) => setSettings({ ...settings, enable_analytics: !!checked })}
                                                         />
-                                                        <Label htmlFor="enableAnalytics" className="font-medium cursor-pointer">
+                                                        <Label htmlFor="enableAnalytics" className="font-medium cursor-pointer max-lg:min-h-11">
                                                             Enable Analytics
                                                         </Label>
                                                     </div>
@@ -482,7 +510,7 @@ const AppDetail: React.FC = () => {
                                         </AccordionContent>
                                     </AccordionItem>
 
-                                    {workflows.length > 0 && (
+                                    {(workflows.length > 0 || savedHook) && (
                                         <AccordionItem value="workflow-hooks" className="border bg-card rounded-lg px-4">
                                             <AccordionTrigger className="text-base font-semibold hover:no-underline">Workflow Hooks</AccordionTrigger>
                                             <AccordionContent className="pt-4 pb-4">
@@ -492,11 +520,14 @@ const AppDetail: React.FC = () => {
                                                         value={settings.on_user_created_trigger_id || 'none'}
                                                         onValueChange={(val) => setSettings({ ...settings, on_user_created_trigger_id: val === 'none' ? '' : val })}
                                                     >
-                                                        <SelectTrigger id="onUserCreated">
+                                                        <SelectTrigger id="onUserCreated" className={automationTriggerClass}>
                                                             <SelectValue placeholder="None" />
                                                         </SelectTrigger>
-                                                        <SelectContent>
+                                                        <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                                             <SelectItem value="none">None</SelectItem>
+                                                            {savedHook && savedHook !== 'none' && !workflows.some(w => w.trigger_id === savedHook) && (
+                                                                <SelectItem value={savedHook} disabled>Unavailable ({savedHook})</SelectItem>
+                                                            )}
                                                             {workflows.map((w) => (
                                                                 <SelectItem key={w.id} value={w.trigger_id}>{w.name} ({w.trigger_id})</SelectItem>
                                                             ))}
@@ -508,9 +539,9 @@ const AppDetail: React.FC = () => {
                                         </AccordionItem>
                                     )}
 
-                                    {workflows.length > 0 && (
+                                    {canEditInbound && (
                                         <AccordionItem value="inbound-webhooks" className="border bg-card rounded-lg px-4">
-                                            <AccordionTrigger className="text-base font-semibold hover:no-underline">Inbound Webhooks (Phase 7)</AccordionTrigger>
+                                            <AccordionTrigger className="text-base font-semibold hover:no-underline">Inbound Webhooks</AccordionTrigger>
                                             <AccordionContent className="pt-4 pb-4">
                                                 <p className="text-sm text-muted-foreground mb-4">
                                                     Receive webhooks from external systems (Stripe, CRM, etc.) and trigger workflows. Use X-API-Key to identify the app.
@@ -544,7 +575,7 @@ const AppDetail: React.FC = () => {
                                                                 const raw = e.target.value;
                                                                 setEventMappingText(raw);
                                                                 try {
-                                                                    const parsed = JSON.parse(raw || '{}');
+                                                                    const parsed = JSON.parse(raw.trim() || '{}');
                                                                     if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
                                                                         setSettings({
                                                                             ...settings,
@@ -558,7 +589,7 @@ const AppDetail: React.FC = () => {
                                                             }}
                                                             placeholder='{"payment.received": "payment_workflow", "order.shipped": "shipping_workflow"}'
                                                         />
-                                                        <p className="text-xs text-muted-foreground">Map event names to workflow trigger_ids. POST body: {"{ \"event\": \"...\", \"user_id\": \"external_id or email\", \"payload\": {...} }"}</p>
+                                                        <p className="text-xs text-muted-foreground">Match each event name to a workflow trigger ID. Remove an event and save to stop that trigger. POST body: {"{ \"event\": \"...\", \"user_id\": \"external_id or email\", \"payload\": {...} }"}</p>
                                                     </div>
                                                     <div className="p-3 bg-muted rounded text-xs font-mono">
                                                         POST /v1/webhooks/inbound<br />
@@ -573,6 +604,17 @@ const AppDetail: React.FC = () => {
                                         <AccordionTrigger className="text-base font-semibold hover:no-underline">Authentication & Security</AccordionTrigger>
                                         <AccordionContent className="pt-4 pb-4">
                                             <div className="space-y-4">
+                                                <StreamOrigins
+                                                    origins={settings.stream_origins}
+                                                    saved={app.settings?.stream_origins}
+                                                    onChange={origins => setSettings({ ...settings, stream_origins: origins })}
+                                                />
+                                                <StreamOrigins
+                                                    kind="api"
+                                                    origins={settings.api_origins}
+                                                    saved={app.settings?.api_origins}
+                                                    onChange={origins => setSettings({ ...settings, api_origins: origins })}
+                                                />
                                                 <div className="space-y-2">
                                                     <Label htmlFor="validationUrl">Validation URL (Zero-Trust API)</Label>
                                                     <Input
@@ -606,10 +648,10 @@ const AppDetail: React.FC = () => {
                                                                         }
                                                                     })}
                                                                 >
-                                                                    <SelectTrigger className="text-sm">
+                                                                    <SelectTrigger id="validationMethod" className={automationTriggerClass}>
                                                                         <SelectValue />
                                                                     </SelectTrigger>
-                                                                    <SelectContent>
+                                                                    <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                                                         <SelectItem value="POST">POST</SelectItem>
                                                                         <SelectItem value="GET">GET</SelectItem>
                                                                     </SelectContent>
@@ -629,10 +671,10 @@ const AppDetail: React.FC = () => {
                                                                         }
                                                                     })}
                                                                 >
-                                                                    <SelectTrigger className="text-sm">
+                                                                    <SelectTrigger id="tokenPlacement" className={automationTriggerClass}>
                                                                         <SelectValue />
                                                                     </SelectTrigger>
-                                                                    <SelectContent>
+                                                                    <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                                                         <SelectItem value="body_json">Body (JSON)</SelectItem>
                                                                         <SelectItem value="body_form">Body (Form URL Encoded)</SelectItem>
                                                                         <SelectItem value="header">Header</SelectItem>
@@ -719,10 +761,10 @@ const AppDetail: React.FC = () => {
                                                             setSettings({ ...settings, email_config: updated });
                                                         }}
                                                     >
-                                                        <SelectTrigger id="emailProvider">
+                                                        <SelectTrigger id="emailProvider" className={automationTriggerClass}>
                                                             <SelectValue />
                                                         </SelectTrigger>
-                                                        <SelectContent>
+                                                        <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                                             <SelectItem value="system">System Default (Global SMTP/SendGrid)</SelectItem>
                                                             <SelectItem value="smtp">Custom SMTP (Direct Gmail, Outlook, etc.)</SelectItem>
                                                             <SelectItem value="sendgrid">Custom SendGrid API</SelectItem>
@@ -913,144 +955,6 @@ const AppDetail: React.FC = () => {
                                         </AccordionContent>
                                     </AccordionItem>
 
-                                    <AccordionItem value="whatsapp-channel" className="border bg-card rounded-lg px-4">
-                                        <AccordionTrigger className="text-base font-semibold hover:no-underline">WhatsApp Channel Configuration</AccordionTrigger>
-                                        <AccordionContent className="pt-4 pb-4">
-                                            <div className="mb-4 p-3 rounded-lg bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800">
-                                                <p className="text-sm text-blue-800 dark:text-blue-200">
-                                                    For Meta WhatsApp Business (Embedded Signup, templates, inbox), use the <button type="button" className="underline font-medium" onClick={() => setActiveTab('whatsapp')}>WhatsApp tab</button> instead.
-                                                    The settings below are for Twilio WhatsApp only.
-                                                </p>
-                                            </div>
-                                            <div className="p-4 border border-border rounded bg-muted mb-8 space-y-6">
-                                                <p className="text-sm text-muted-foreground">
-                                                    Configure per-app Twilio WhatsApp credentials. Leave empty to use system defaults.
-                                                </p>
-                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                                    <div className="space-y-2">
-                                                        <Label htmlFor="waAccountSid">Twilio Account SID</Label>
-                                                        <Input
-                                                            id="waAccountSid"
-                                                            type="password"
-                                                            className="text-sm"
-                                                            value={settings.whatsapp_config?.account_sid || ''}
-                                                            onChange={(e) => setSettings({
-                                                                ...settings,
-                                                                whatsapp_config: {
-                                                                    ...settings.whatsapp_config,
-                                                                    account_sid: e.target.value
-                                                                } as any
-                                                            })}
-                                                            placeholder="ACxxxxxxxxxxxxx"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-2">
-                                                        <Label htmlFor="waAuthToken">Twilio Auth Token</Label>
-                                                        <Input
-                                                            id="waAuthToken"
-                                                            type="password"
-                                                            className="text-sm"
-                                                            value={settings.whatsapp_config?.auth_token || ''}
-                                                            placeholder={settings.secret_configured?.["whatsapp_config.auth_token"] ? "Configured — leave blank to keep" : "Enter auth token"}
-                                                            onChange={(e) => setSettings({
-                                                                ...settings,
-                                                                whatsapp_config: {
-                                                                    ...settings.whatsapp_config,
-                                                                    auth_token: e.target.value
-                                                                } as any
-                                                            })}
-                                                        />
-                                                    </div>
-                                                </div>
-                                                <div className="space-y-2">
-                                                    <Label htmlFor="waFromNumber">WhatsApp From Number</Label>
-                                                    <Input
-                                                        id="waFromNumber"
-                                                        className="text-sm"
-                                                        value={settings.whatsapp_config?.from_number || ''}
-                                                        onChange={(e) => setSettings({
-                                                            ...settings,
-                                                            whatsapp_config: {
-                                                                ...settings.whatsapp_config,
-                                                                from_number: e.target.value
-                                                            } as any
-                                                        })}
-                                                        placeholder="+14155238886"
-                                                    />
-                                                    <p className="text-xs text-muted-foreground">
-                                                        Your Twilio WhatsApp-enabled number. The &quot;whatsapp:&quot; prefix is added automatically.
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        </AccordionContent>
-                                    </AccordionItem>
-
-                                    <AccordionItem value="sms-channel" className="border bg-card rounded-lg px-4">
-                                        <AccordionTrigger className="text-base font-semibold hover:no-underline">SMS Channel Configuration</AccordionTrigger>
-                                        <AccordionContent className="pt-4 pb-4">
-                                            <div className="p-4 border border-border rounded bg-muted mb-8 space-y-6">
-                                                <p className="text-sm text-muted-foreground">
-                                                    Configure per-app Twilio SMS credentials. Leave empty to use system defaults.
-                                                </p>
-                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                                    <div className="space-y-2">
-                                                        <Label htmlFor="smsAccountSid">Twilio Account SID</Label>
-                                                        <Input
-                                                            id="smsAccountSid"
-                                                            type="password"
-                                                            className="text-sm"
-                                                            value={settings.sms_config?.account_sid || ''}
-                                                            onChange={(e) => setSettings({
-                                                                ...settings,
-                                                                sms_config: {
-                                                                    ...settings.sms_config,
-                                                                    account_sid: e.target.value
-                                                                } as any
-                                                            })}
-                                                            placeholder="ACxxxxxxxxxxxxx"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-2">
-                                                        <Label htmlFor="smsAuthToken">Twilio Auth Token</Label>
-                                                        <Input
-                                                            id="smsAuthToken"
-                                                            type="password"
-                                                            className="text-sm"
-                                                            value={settings.sms_config?.auth_token || ''}
-                                                            placeholder={settings.secret_configured?.["sms_config.auth_token"] ? "Configured — leave blank to keep" : "Enter auth token"}
-                                                            onChange={(e) => setSettings({
-                                                                ...settings,
-                                                                sms_config: {
-                                                                    ...settings.sms_config,
-                                                                    auth_token: e.target.value
-                                                                } as any
-                                                            })}
-                                                        />
-                                                    </div>
-                                                </div>
-                                                <div className="space-y-2">
-                                                    <Label htmlFor="smsFromNumber">SMS From Number</Label>
-                                                    <Input
-                                                        id="smsFromNumber"
-                                                        className="text-sm"
-                                                        value={settings.sms_config?.from_number || ''}
-                                                        onChange={(e) => setSettings({
-                                                            ...settings,
-                                                            sms_config: {
-                                                                ...settings.sms_config,
-                                                                from_number: e.target.value
-                                                            } as any
-                                                        })}
-                                                        placeholder="+1234567890"
-                                                    />
-                                                    <p className="text-xs text-muted-foreground">
-                                                        Your Twilio SMS-enabled phone number.
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        </AccordionContent>
-                                    </AccordionItem>
-
                                     <div className='px-2'>
                                         <div className="text-base font-semibold hover:no-underline">Default Notification Preferences</div>
                                         <div className="pt-4 pb-4">
@@ -1067,7 +971,7 @@ const AppDetail: React.FC = () => {
                                                             }
                                                         })}
                                                     />
-                                                    <Label htmlFor="emailEnabled" className="cursor-pointer">Email Enabled</Label>
+                                                    <Label htmlFor="emailEnabled" className="cursor-pointer max-lg:min-h-11">Email Enabled</Label>
                                                 </div>
 
                                                 <div className="flex items-center space-x-3">
@@ -1082,7 +986,7 @@ const AppDetail: React.FC = () => {
                                                             }
                                                         })}
                                                     />
-                                                    <Label htmlFor="pushEnabled" className="cursor-pointer">Push Enabled</Label>
+                                                    <Label htmlFor="pushEnabled" className="cursor-pointer max-lg:min-h-11">Push Enabled</Label>
                                                 </div>
 
                                                 <div className="flex items-center space-x-3">
@@ -1097,7 +1001,7 @@ const AppDetail: React.FC = () => {
                                                             }
                                                         })}
                                                     />
-                                                    <Label htmlFor="smsEnabled" className="cursor-pointer">SMS Enabled</Label>
+                                                    <Label htmlFor="smsEnabled" className="cursor-pointer max-lg:min-h-11">SMS Enabled</Label>
                                                 </div>
 
                                                 <div className="flex items-center space-x-3">
@@ -1112,16 +1016,24 @@ const AppDetail: React.FC = () => {
                                                             }
                                                         })}
                                                     />
-                                                    <Label htmlFor="whatsappEnabled" className="cursor-pointer">WhatsApp Enabled</Label>
+                                                    <Label htmlFor="whatsappEnabled" className="cursor-pointer max-lg:min-h-11">WhatsApp Enabled</Label>
                                                 </div>
                                             </div>
                                         </div>
                                     </div>
                                 </Accordion>
                                 <div className="flex justify-end pt-4">
-                                    <Button type="submit">Save Configuration</Button>
+                                    <Button type="submit" className="min-h-11">Save Configuration</Button>
                                 </div>
                             </form>
+                            <Accordion type="multiple" defaultValue={["sms-channel"]} className="w-full">
+                                <AccordionItem value="sms-channel" className="border bg-card rounded-lg px-4">
+                                    <AccordionTrigger className="text-base font-semibold hover:no-underline">SMS and OTP</AccordionTrigger>
+                                    <AccordionContent className="min-w-0 pt-4 pb-4">
+                                        {app && <SMSConnection key={messagingScope} appId={app.app_id} channel="sms" environmentId={messagingEnvironment} onChanged={async () => {}} />}
+                                    </AccordionContent>
+                                </AccordionItem>
+                            </Accordion>
                         </CardContent>
                     </Card>
                 )}
@@ -1162,45 +1074,48 @@ const AppDetail: React.FC = () => {
                                 </div>
                             </CardContent>
                         </Card>
-                        <DigestRulesList apiKey={app.api_key} embedded />
+                        <DigestRulesList key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} canWrite={canWriteMessaging} embedded />
                     </div>
                 )}
 
                 {/* Schedules Tab */}
                 {activeTab === 'schedules' && app && (
-                    <SchedulesList apiKey={app.api_key} embedded />
+                    <SchedulesList canWrite={canWriteMessaging} key={messagingScope} apiKey={messagingApiKey} embedded />
                 )}
 
                 {/* Topics Tab */}
                 {activeTab === 'topics' && app && (
-                    <TopicsList apiKey={app.api_key} embedded />
+                    <TopicsList canWrite={canWriteMessaging} key={messagingScope} apiKey={messagingApiKey} embedded />
                 )}
 
                 {/* Workflows Tab */}
                 {activeTab === 'workflows' && app && (
-                    <WorkflowsList apiKey={app.api_key} embedded />
+                    <WorkflowsList canWrite={canWriteMessaging} key={messagingScope} apiKey={messagingApiKey} appId={app.app_id} embedded />
                 )}
 
                 {/* Team Tab */}
                 {activeTab === 'team' && app && (
-                    <AppTeam appId={app.app_id} />
+                    <AppTeam appId={app.app_id} canManage={canManageApp} />
                 )}
 
                 {/* Providers Tab */}
                 {activeTab === 'providers' && app && (
-                    <AppProviders appId={app.app_id} />
+                    <AppProviders appId={app.app_id} canManage={canManageApp} />
                 )}
 
                 {/* Import Tab */}
-                {activeTab === 'import' && app && (
-                    <AppImport appId={app.app_id} appName={app.app_name} />
+                {activeTab === 'import' && app && canManageApp && (
+                    <AppImport key={app.app_id} appId={app.app_id} appName={app.app_name} />
                 )}
 
                 {/* Environments Tab */}
                 {activeTab === 'environments' && app && (
                     <AppEnvironments
+                        key={`${app.app_id}:${isOwner}`}
+                        isOwner={isOwner}
                         appId={app.app_id}
                         currentApiKey={messagingApiKey}
+                        currentEnvironmentId={messagingEnvironment}
                         onApiKeyChange={(_apiKey, envName,envId) => {
                             setMessagingEnvironment(envId);
                             toast.success(`Switched to ${envName} environment`);
@@ -1212,7 +1127,7 @@ const AppDetail: React.FC = () => {
 
                 {/* Business Billing Tab */}
                 {activeTab === 'biz-billing' && app && (
-                    <AppBizBilling apiKey={app.api_key} appId={app.app_id} />
+                    <AppBizBilling apiKey={app.api_key} appId={app.app_id} role={app.role} ownerId={app.admin_user_id} />
                 )}
 
                 {/* Integration Tab */}
@@ -1221,113 +1136,141 @@ const AppDetail: React.FC = () => {
                         <Card>
                             <CardHeader>
                                 <CardTitle>API Credentials</CardTitle>
-                                <p className="text-sm text-muted-foreground">Keep API keys on your backend. The app ID identifies your app; it does not authenticate requests. <a href="/docs/getting-started" className="underline">Integration guide</a></p>
+                                <p className="text-sm text-muted-foreground">Keep API keys on your backend. The app ID identifies your app; it does not authenticate requests. <a href="/docs/getting-started" className="flex min-h-11 w-fit max-w-full items-center underline">Integration guide</a></p>
                             </CardHeader>
                             <CardContent>
-                                <div className="space-y-2 mb-6">
-                                    <Label htmlFor="apiKey">API Key</Label>
-                                    <div className="flex flex-col sm:flex-row gap-2">
-                                        <div className="relative flex-1">
-                                            <Input
-                                                id="apiKey"
-                                                type={showApiKey ? "text" : "password"}
-                                                value={revealedApiKey || "Stored securely — owner access required"}
-                                                readOnly
-                                                className="bg-muted border-border text-muted-foreground pr-24"
-                                            />
-                                            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex gap-1">
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    onClick={async () => {
-                                                        try {
-                                                            const key = revealedApiKey || await applicationsAPI.revealKey(app.app_id);
-                                                            setRevealedApiKey(key);
-                                                            await navigator.clipboard.writeText(key);
-                                                            setCopied(true);
-                                                            toast.success('API key copied to clipboard!');
-                                                            setTimeout(() => setCopied(false), 2000);
-                                                        } catch (err) {
-                                                            toast.error('Failed to copy API key');
-                                                        }
-                                                    }}
-                                                    className="h-8 w-8 p-0"
-                                                >
-                                                    {copied ? (
-                                                        <Check className="h-4 w-4 text-green-600" />
-                                                    ) : (
-                                                        <Copy className="h-4 w-4" />
-                                                    )}
-                                                </Button>
-                                                <button
-                                                    type="button"
-                                                    onClick={async () => { if (showApiKey) { setShowApiKey(false); setRevealedApiKey(""); return; } try { setRevealedApiKey(await applicationsAPI.revealKey(app.app_id)); setShowApiKey(true); } catch { toast.error("Only the application owner can reveal the API key"); } }}
-                                                    className="text-foreground text-xs font-semibold hover:underline px-2"
-                                                >
-                                                    {showApiKey ? 'Hide' : 'Show'}
-                                                </button>
+                                {!isOwner ? (
+                                    <p className="text-sm text-muted-foreground">Only the application owner can manage API keys.</p>
+                                ) : (
+                                    <div className="space-y-2">
+                                        <Label htmlFor="apiKey">API Key</Label>
+                                        <div className="flex flex-col sm:flex-row gap-2">
+                                            <div className="relative flex-1">
+                                                <Input
+                                                    id="apiKey"
+                                                    type={showApiKey ? "text" : "password"}
+                                                    value={revealedApiKey || "Stored securely (owner access required)"}
+                                                    readOnly
+                                                    className="bg-muted border-border text-muted-foreground min-h-11 pr-28"
+                                                />
+                                                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex gap-1">
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        aria-label="Copy API key"
+                                                        onClick={async () => {
+                                                            try {
+                                                                const key = revealedApiKey || await applicationsAPI.revealKey(app.app_id);
+                                                                await navigator.clipboard.writeText(key);
+                                                                setCopied(true);
+                                                                toast.success('API key copied to clipboard!');
+                                                                setTimeout(() => setCopied(false), 2000);
+                                                            } catch (err) {
+                                                                toast.error('Failed to copy API key');
+                                                            }
+                                                        }}
+                                                        className="h-11 w-11 p-0"
+                                                    >
+                                                        {copied ? (
+                                                            <Check className="h-4 w-4 text-green-600" />
+                                                        ) : (
+                                                            <Copy className="h-4 w-4" />
+                                                        )}
+                                                    </Button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={async () => {
+                                                            const request = ++revealRequest.current;
+                                                            if (showApiKey) {
+                                                                setShowApiKey(false);
+                                                                setRevealedApiKey('');
+                                                                return;
+                                                            }
+                                                            try {
+                                                                const key = await applicationsAPI.revealKey(app.app_id);
+                                                                if (request !== revealRequest.current) return;
+                                                                setRevealedApiKey(key);
+                                                                setShowApiKey(true);
+                                                            } catch {
+                                                                toast.error('Unable to reveal the API key.');
+                                                            }
+                                                        }}
+                                                        className="min-h-11 min-w-11 text-foreground text-xs font-semibold hover:underline px-2"
+                                                    >
+                                                        {showApiKey ? 'Hide' : 'Show'}
+                                                    </button>
+                                                </div>
                                             </div>
+                                            <Button
+                                                type="button"
+                                                variant="secondary" className="min-h-11"
+                                                onClick={() => setConfirmAction('regenerate-key')}
+                                            >
+                                                Regenerate
+                                            </Button>
                                         </div>
-                                        <Button
-                                            type="button"
-                                            variant="secondary"
-                                            onClick={() => setConfirmAction('regenerate-key')}
-                                        >
-                                            Regenerate
-                                        </Button>
+                                        <p className="text-xs text-muted-foreground">
+                                            Only the application owner can reveal or copy this key. Dashboard access does not require it.
+                                        </p>
                                     </div>
-                                    <p className="text-xs text-muted-foreground">
-                                        Only the application owner can reveal or copy this key. Dashboard access does not require it.
+                                )}
+                            </CardContent>
+                        </Card>
+
+                        {isOwner && <>
+                            <Card className="border-red-300">
+                                <CardHeader>
+                                    <CardTitle className="text-red-800 dark:text-red-200">Danger Zone</CardTitle>
+                                </CardHeader>
+                                <CardContent>
+                                    <p className="mb-4 text-muted-foreground text-sm">
+                                        Deleting this application will remove all associated data. This action is irreversible.
                                     </p>
-                                </div>
-                            </CardContent>
-                        </Card>
+                                    <Button className="min-h-11 text-red-800 dark:text-red-200" onClick={() => setConfirmAction('delete-app')} variant="destructive">
+                                        Delete Application
+                                    </Button>
+                                </CardContent>
+                            </Card>
 
-                        <Card className="border-red-300">
-                            <CardHeader>
-                                <CardTitle className="text-red-600">Danger Zone</CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <p className="mb-4 text-muted-foreground text-sm">
-                                    Deleting this application will remove all associated data. This action is irreversible.
-                                </p>
-                                <Button onClick={() => setConfirmAction('delete-app')} variant="destructive">
-                                    Delete Application
-                                </Button>
-                            </CardContent>
-                        </Card>
+                            <ConfirmDeleteDialog
+                                open={confirmAction === 'regenerate-key'}
+                                onOpenChange={(open) => {
+                                    if (!open) setConfirmAction(null);
+                                }}
+                                title="Regenerate API Key"
+                                description="Are you sure? The old key will immediately stop working."
+                                confirmLabel="Regenerate"
+                                confirmVariant="default"
+                                loading={confirmLoading}
+                                onConfirm={handleRegenerateKey}
+                            />
 
-                        <ConfirmDeleteDialog
-                            open={confirmAction === 'regenerate-key'}
-                            onOpenChange={(open) => {
-                                if (!open) setConfirmAction(null);
-                            }}
-                            title="Regenerate API Key"
-                            description="Are you sure? The old key will immediately stop working."
-                            confirmLabel="Regenerate"
-                            confirmVariant="default"
-                            loading={confirmLoading}
-                            onConfirm={handleRegenerateKey}
-                        />
-
-                        <ConfirmDeleteDialog
-                            open={confirmAction === 'delete-app'}
-                            onOpenChange={(open) => {
-                                if (!open) setConfirmAction(null);
-                            }}
-                            title="Delete Application"
-                            description="Are you sure? This cannot be undone."
-                            confirmLabel="Delete Application"
-                            confirmVariant="destructive"
-                            loading={confirmLoading}
-                            onConfirm={handleDeleteApp}
-                        />
+                            <ConfirmDeleteDialog
+                                open={confirmAction === 'delete-app'}
+                                onOpenChange={(open) => {
+                                    if (!open) setConfirmAction(null);
+                                }}
+                                title="Delete Application"
+                                description="Are you sure? This cannot be undone."
+                                confirmLabel="Delete Application"
+                                confirmVariant="destructive"
+                                loading={confirmLoading}
+                                onConfirm={handleDeleteApp}
+                            />
+                        </>}
                     </div>
                 )}
             </div>
+            </Suspense>
         </div>
     );
 };
 
-export default AppDetail;
+export default function AppDetail() {
+    const { id } = useParams<{ id: string }>();
+    const { user } = useAuth();
+    const [params] = useSearchParams();
+    if (params.get('tab') === 'billing') return <Navigate to={accountBillingHref(id)} replace />;
+    return <AppDetailContent key={`${user?.user_id}:${id}`} currentUserId={user?.user_id} />;
+}

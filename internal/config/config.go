@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/spf13/viper"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/filestore"
 	"github.com/the-monkeys/freerangenotify/internal/version"
 )
@@ -38,8 +39,6 @@ type MessagingConfig struct {
 	MetaSignupConfigID string `mapstructure:"meta_signup_config_id"`
 	MetaGraphVersion   string `mapstructure:"meta_graph_version"`
 	MetaAppSecret      string `mapstructure:"meta_app_secret"`
-	TwilioAccountSID   string `mapstructure:"twilio_account_sid"`
-	TwilioAuthToken    string `mapstructure:"twilio_auth_token"`
 }
 
 type PhoneVerificationConfig struct {
@@ -127,10 +126,11 @@ type RazorpayConfig struct {
 // BizBillingConfig configures the business billing module.
 // The module is feature-gated via features.biz_billing_enabled.
 type BizBillingConfig struct {
-	DefaultCurrency string `mapstructure:"default_currency" yaml:"default_currency"` // Default: "INR"
-	InvoicePrefix   string `mapstructure:"invoice_prefix" yaml:"invoice_prefix"`     // Default: "INV"
-	EstimatePrefix  string `mapstructure:"estimate_prefix" yaml:"estimate_prefix"`   // Default: "EST"
-	PortalBaseURL   string `mapstructure:"portal_base_url" yaml:"portal_base_url"`   // Public URL for customer portal
+	NewCollectionEnabled bool   `mapstructure:"new_collection_enabled" yaml:"new_collection_enabled"`
+	DefaultCurrency      string `mapstructure:"default_currency" yaml:"default_currency"` // Default: "INR"
+	InvoicePrefix        string `mapstructure:"invoice_prefix" yaml:"invoice_prefix"`     // Default: "INV"
+	EstimatePrefix       string `mapstructure:"estimate_prefix" yaml:"estimate_prefix"`   // Default: "EST"
+	PortalBaseURL        string `mapstructure:"portal_base_url" yaml:"portal_base_url"`   // Public URL for customer portal
 }
 
 // FeaturesConfig contains feature flags for Phase 1 features.
@@ -218,19 +218,18 @@ type QueueConfig struct {
 
 // ProvidersConfig contains external provider configurations
 type ProvidersConfig struct {
+	MSG91  MSG91ProviderConfig `mapstructure:"msg91"`
 	Exotel struct {
 		Enabled bool `mapstructure:"enabled"`
 	} `mapstructure:"exotel"`
 	FCM      FCMConfig      `mapstructure:"fcm"`
 	APNS     APNSConfig     `mapstructure:"apns"`
 	SendGrid SendGridConfig `mapstructure:"sendgrid"`
-	Twilio   TwilioConfig   `mapstructure:"twilio"`
 	SMTP     SMTPConfig     `mapstructure:"smtp"`
 	Webhook  WebhookConfig  `mapstructure:"webhook"`
 	// Phase 3
 	Slack        SlackProviderConfig        `mapstructure:"slack"`
 	Discord      DiscordProviderConfig      `mapstructure:"discord"`
-	WhatsApp     WhatsAppProviderConfig     `mapstructure:"whatsapp"`
 	MetaWhatsApp MetaWhatsAppProviderConfig `mapstructure:"meta_whatsapp"`
 	Resend       ResendProviderConfig       `mapstructure:"resend"`
 	Postmark     PostmarkProviderConfig     `mapstructure:"postmark"`
@@ -238,6 +237,16 @@ type ProvidersConfig struct {
 	SES          SESProviderConfig          `mapstructure:"ses"`
 	Vonage       VonageProviderConfig       `mapstructure:"vonage"`
 	Teams        TeamsProviderConfig        `mapstructure:"teams"`
+}
+
+// Disabled until the operator supplies registered templates and a spend policy.
+type MSG91ProviderConfig struct {
+	Enabled  bool   `mapstructure:"enabled"`
+	AuthKey  string `mapstructure:"authkey"`
+	SenderID string `mapstructure:"sender_id"`
+	// Raw JSON preserves case-sensitive provider variable names through Viper.
+	TemplatesJSON string                           `mapstructure:"templates_json"`
+	Limits        channelconnection.DeliveryLimits `mapstructure:"limits"`
 }
 
 // SESProviderConfig contains AWS Simple Email Service provider configuration.
@@ -265,16 +274,6 @@ type DiscordProviderConfig struct {
 	DefaultWebhookURL string `mapstructure:"default_webhook_url"`
 	Timeout           int    `mapstructure:"timeout"`
 	MaxRetries        int    `mapstructure:"max_retries"`
-}
-
-// WhatsAppProviderConfig contains WhatsApp provider configuration (Phase 3, Twilio-backed)
-type WhatsAppProviderConfig struct {
-	Enabled    bool   `mapstructure:"enabled"`
-	AccountSID string `mapstructure:"account_sid"`
-	AuthToken  string `mapstructure:"auth_token"`
-	FromNumber string `mapstructure:"from_number"`
-	Timeout    int    `mapstructure:"timeout"`
-	MaxRetries int    `mapstructure:"max_retries"`
 }
 
 // MetaWhatsAppProviderConfig contains Meta Cloud API WhatsApp provider configuration.
@@ -356,15 +355,6 @@ type SendGridConfig struct {
 	APIKey     string `mapstructure:"api_key"`
 	FromEmail  string `mapstructure:"from_email"`
 	FromName   string `mapstructure:"from_name"`
-	Timeout    int    `mapstructure:"timeout"`
-	MaxRetries int    `mapstructure:"max_retries"`
-}
-
-// TwilioConfig contains Twilio configuration
-type TwilioConfig struct {
-	AccountSID string `mapstructure:"account_sid"`
-	AuthToken  string `mapstructure:"auth_token"`
-	FromNumber string `mapstructure:"from_number"`
 	Timeout    int    `mapstructure:"timeout"`
 	MaxRetries int    `mapstructure:"max_retries"`
 }
@@ -523,6 +513,8 @@ func Load() (*Config, error) {
 	viper.SetDefault("billing.reservation_journal_enabled", false)
 	viper.SetDefault("billing.enforce_free_tier_daily_cap", true)
 
+	viper.SetDefault("biz_billing.new_collection_enabled", false)
+	_ = viper.BindEnv("biz_billing.new_collection_enabled", "FREERANGE_BIZ_BILLING_NEW_COLLECTION_ENABLED")
 	viper.SetDefault("biz_billing.default_currency", "INR")
 	viper.SetDefault("biz_billing.invoice_prefix", "INV")
 	viper.SetDefault("biz_billing.estimate_prefix", "EST")

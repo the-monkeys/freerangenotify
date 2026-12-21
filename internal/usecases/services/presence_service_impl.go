@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/usecases"
@@ -48,9 +49,11 @@ func (s *presenceService) CheckIn(ctx context.Context, userID, appID, dynamicURL
 	// 2. Trigger instant flush of queued notifications
 	// We do this in a goroutine to not block the check-in response (or just call it if quick)
 	// Given it's a "Jump the line" feature, we want it reactive.
+	scope := channelconnection.WithSubscriberScope(context.Background(), appID, channelconnection.EnvironmentID(ctx))
 	go func() {
-		// Use a fresh background context as the request context might be cancelled
-		if err := s.notifService.FlushQueued(context.Background(), userID); err != nil {
+		ctx, cancel := context.WithTimeout(scope, 10*time.Second)
+		defer cancel()
+		if err := s.notifService.FlushQueued(ctx, userID); err != nil {
 			s.logger.Error("Failed to flush queued notifications on check-in",
 				zap.String("user_id", userID), zap.Error(err))
 		}

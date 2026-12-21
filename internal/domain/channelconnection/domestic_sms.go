@@ -9,30 +9,38 @@ import (
 )
 
 type DLTTemplate struct {
-	ID                string `json:"id"`
-	Body              string `json:"body"`
-	VariableMaxLength int    `json:"variable_max_length"`
+	ID                string `json:"id" mapstructure:"id"`
+	Body              string `json:"body" mapstructure:"body"`
+	VariableMaxLength int    `json:"variable_max_length" mapstructure:"variable_max_length"`
 }
 type DeliveryLimits struct {
-	MessagesPerMinute int64  `json:"messages_per_minute"`
-	UnitsPerMinute    int64  `json:"units_per_minute"`
-	DailyUnits        int64  `json:"daily_units"`
-	DailySpendMinor   int64  `json:"daily_spend_minor"`
-	CostMinorPerUnit  int64  `json:"cost_minor_per_unit"`
-	Currency          string `json:"currency"`
-	MaxSegments       int64  `json:"max_segments"`
-	RateReference     string `json:"rate_reference"`
-	RateVerifiedAt    string `json:"rate_verified_at"`
+	MessagesPerMinute int64  `json:"messages_per_minute" mapstructure:"messages_per_minute"`
+	UnitsPerMinute    int64  `json:"units_per_minute" mapstructure:"units_per_minute"`
+	DailyUnits        int64  `json:"daily_units" mapstructure:"daily_units"`
+	DailySpendMinor   int64  `json:"daily_spend_minor" mapstructure:"daily_spend_minor"`
+	CostMinorPerUnit  int64  `json:"cost_minor_per_unit" mapstructure:"cost_minor_per_unit"`
+	Currency          string `json:"currency" mapstructure:"currency"`
+	MaxSegments       int64  `json:"max_segments" mapstructure:"max_segments"`
+	RateReference     string `json:"rate_reference" mapstructure:"rate_reference"`
+	RateVerifiedAt    string `json:"rate_verified_at" mapstructure:"rate_verified_at"`
 }
+
+func (p DeliveryLimits) Validate() error {
+	if p.MessagesPerMinute < 1 || p.MessagesPerMinute > 200 || p.UnitsPerMinute < 1 || p.UnitsPerMinute > 1000000000 || p.DailyUnits < 1 || p.DailyUnits > 1000000000 || p.DailySpendMinor < 1 || p.DailySpendMinor > 9000000000000 || p.CostMinorPerUnit < 1 || p.CostMinorPerUnit > 1000000000 || p.MaxSegments < 1 || p.MaxSegments > 10 || !regexp.MustCompile(`^[A-Z]{3}$`).MatchString(p.Currency) || !VerifiedReference(p.RateReference, p.RateVerifiedAt) {
+		return fmt.Errorf("verified cost, segment cap and positive sender budgets required")
+	}
+	return nil
+}
+
 type DomesticSMSConfig struct {
-	Region                string         `json:"region"`
-	EntityID              string         `json:"entity_id"`
-	SMSType               string         `json:"sms_type"`
-	VerificationMessageID string         `json:"verification_message_id"`
-	ApprovalReference     string         `json:"approval_reference"`
-	ApprovedAt            string         `json:"approved_at"`
-	Templates             []DLTTemplate  `json:"templates"`
-	Limits                DeliveryLimits `json:"limits"`
+	Region                string         `json:"region" mapstructure:"region"`
+	EntityID              string         `json:"entity_id" mapstructure:"entity_id"`
+	SMSType               string         `json:"sms_type" mapstructure:"sms_type"`
+	VerificationMessageID string         `json:"verification_message_id" mapstructure:"verification_message_id"`
+	ApprovalReference     string         `json:"approval_reference" mapstructure:"approval_reference"`
+	ApprovedAt            string         `json:"approved_at" mapstructure:"approved_at"`
+	Templates             []DLTTemplate  `json:"templates" mapstructure:"templates"`
+	Limits                DeliveryLimits `json:"limits" mapstructure:"limits"`
 }
 
 func VerifiedReference(reference, stamp string) bool {

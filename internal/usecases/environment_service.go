@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,11 +16,52 @@ import (
 	"go.uber.org/zap"
 )
 
+// PromotionLease keeps concurrent API processes from planning against the
+// same unfinished destination. A stale holder must never release a newer claim.
+type PromotionLease interface {
+	Acquire(context.Context, string, string, time.Duration) (bool, error)
+	Renew(context.Context, string, string, time.Duration) (bool, error)
+	Release(context.Context, string, string) error
+}
+
+const promotionTTL = 2 * time.Minute
+
+// Renew before each repository write. A long preflight or lost lease stops
+// before the next write. Bound the individual request well inside the lease.
+func (s *environmentService) promotionWrite(ctx context.Context, appID, token string, write func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.lease == nil {
+		return write(ctx)
+	}
+	attempt, cancel := context.WithTimeout(ctx, promotionTTL/2)
+	defer cancel()
+	held, err := s.lease.Renew(attempt, appID, token, promotionTTL)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return fmt.Errorf("promotion lease lost")
+	}
+	return write(attempt)
+}
+
+func (s *environmentService) releasePromotion(appID, token string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := s.lease.Release(ctx, appID, token); err != nil {
+		s.logger.Warn("Could not release promotion lease, awaiting expiry", zap.String("app_id", appID), zap.Error(err))
+	}
+}
+
 type environmentService struct {
-	envRepo  environment.Repository
-	tmplRepo template.Repository
-	wfRepo   workflow.Repository
-	logger   *zap.Logger
+	lease     PromotionLease
+	envRepo   environment.Repository
+	tmplRepo  template.Repository
+	wfRepo    workflow.Repository
+	logger    *zap.Logger
+	promoting sync.Map // application IDs with a promotion running in this service
 }
 
 // NewEnvironmentService creates a new environment service.
@@ -29,7 +71,13 @@ func NewEnvironmentService(
 	wfRepo workflow.Repository,
 	logger *zap.Logger,
 ) environment.Service {
+	return NewCoordinatedEnvironmentService(envRepo, tmplRepo, wfRepo, logger, nil)
+}
+
+// NewCoordinatedEnvironmentService adds cross-process exclusion to the local guard.
+func NewCoordinatedEnvironmentService(envRepo environment.Repository, tmplRepo template.Repository, wfRepo workflow.Repository, logger *zap.Logger, lease PromotionLease) environment.Service {
 	return &environmentService{
+		lease:    lease,
 		envRepo:  envRepo,
 		tmplRepo: tmplRepo,
 		wfRepo:   wfRepo,
@@ -124,27 +172,76 @@ func (s *environmentService) Promote(ctx context.Context, appID string, req envi
 		return nil, errors.BadRequest("source and target environments must belong to the same app")
 	}
 
-	result := &environment.PromoteResult{}
-
+	if source.ID == target.ID || len(req.Resources) == 0 {
+		return nil, errors.BadRequest("choose distinct environments and at least one resource")
+	}
+	var copyTemplates, copyWorkflows bool
 	for _, resource := range req.Resources {
 		switch resource {
 		case "templates":
-			count, err := s.promoteTemplates(ctx, appID, source.ID, target.ID)
-			if err != nil {
-				return nil, err
-			}
-			result.TemplatesPromoted = count
-
+			copyTemplates = true
 		case "workflows":
-			count, err := s.promoteWorkflows(ctx, appID, source.ID, target.ID)
-			if err != nil {
-				return nil, err
-			}
-			result.WorkflowsPromoted = count
-
+			copyWorkflows = true
 		default:
-			return nil, errors.BadRequest(fmt.Sprintf("unknown resource type: %s", resource))
+			return nil, errors.BadRequest("unknown resource type: " + resource)
 		}
+	}
+
+	// A second request must not plan against an unfinished copy. Serialize
+	// per app (including reverse promotions) without blocking other apps.
+	if _, busy := s.promoting.LoadOrStore(appID, struct{}{}); busy {
+		return nil, errors.Conflict("A promotion is already running for this application. Check the destination when it finishes.")
+	}
+	defer s.promoting.Delete(appID)
+
+	var token string
+	if s.lease != nil {
+		token = uuid.NewString()
+		acquired, err := s.lease.Acquire(ctx, appID, token, promotionTTL)
+		if err != nil {
+			return nil, errors.Internal("Could not check for an existing promotion. No resources were copied.", err)
+		}
+		if !acquired {
+			return nil, errors.Conflict("A promotion is already running for this application. Check the destination when it finishes.")
+		}
+		defer s.releasePromotion(appID, token)
+	}
+
+	// Resolve the entire graph before writing. Request order must not change the
+	// target IDs, and a missing dependency must not leave a partially copied graph.
+	plan := &promotionPlan{}
+	if copyWorkflows {
+		if err := plan.loadWorkflows(ctx, s.wfRepo, appID, source.ID, target.ID); err != nil {
+			return nil, err
+		}
+	}
+	if copyTemplates || plan.needsTemplates() {
+		if err := plan.bindTemplates(ctx, s.tmplRepo, appID, source.ID, target.ID, copyTemplates); err != nil {
+			return nil, err
+		}
+	}
+
+	result := &environment.PromoteResult{}
+	for _, op := range plan.templates {
+		writeErr := s.promotionWrite(ctx, appID, token, func(attempt context.Context) error {
+			if op.update {
+				return s.tmplRepo.Update(attempt, op.item)
+			}
+			return s.tmplRepo.Create(attempt, op.item)
+		})
+		if writeErr != nil {
+			return nil, promotionWriteError(result, writeErr)
+		}
+		result.TemplatesPromoted++
+	}
+	for _, wf := range plan.workflows {
+		err := s.promotionWrite(ctx, appID, token, func(attempt context.Context) error {
+			return s.wfRepo.CreateWorkflow(attempt, wf)
+		})
+		if err != nil {
+			return nil, promotionWriteError(result, err)
+		}
+		result.WorkflowsPromoted++
 	}
 
 	s.logger.Info("Environment promotion completed",
@@ -158,90 +255,155 @@ func (s *environmentService) Promote(ctx context.Context, appID string, req envi
 	return result, nil
 }
 
-func (s *environmentService) promoteTemplates(ctx context.Context, appID, sourceEnvID, targetEnvID string) (int, error) {
-	// List all templates in source environment
-	filter := template.Filter{
-		AppID:         appID,
-		EnvironmentID: sourceEnvID,
-		Limit:         1000,
+// A failed write can have committed before its acknowledgement was lost.
+// Report only confirmed writes and never automatically replay or delete them.
+func promotionWriteError(done *environment.PromoteResult, cause error) error {
+	failure := errors.Internal(fmt.Sprintf("Promotion stopped. Confirmed templates: %d. Confirmed workflows: %d. Check the destination before trying again.", done.TemplatesPromoted, done.WorkflowsPromoted), cause)
+	failure.Retryable = false
+	failure.Metadata = map[string]interface{}{
+		"templates_promoted": done.TemplatesPromoted,
+		"workflows_promoted": done.WorkflowsPromoted,
 	}
-	templates, _, err := s.tmplRepo.List(ctx, filter)
-	if err != nil {
-		return 0, errors.Internal("failed to list source templates", err)
-	}
-
-	count := 0
-	for _, tmpl := range templates {
-		// Check if same-named template exists in target environment
-		existingList, _, _ := s.tmplRepo.List(ctx, template.Filter{
-			AppID:         appID,
-			EnvironmentID: targetEnvID,
-			Name:          tmpl.Name,
-			Locale:        tmpl.Locale,
-			Limit:         1,
-		})
-		var existing *template.Template
-		if len(existingList) > 0 {
-			existing = existingList[0]
-		}
-
-		if existing != nil {
-			// Update existing template in target
-			existing.Subject = tmpl.Subject
-			existing.Body = tmpl.Body
-			existing.Variables = tmpl.Variables
-			existing.Metadata = tmpl.Metadata
-			existing.Controls = tmpl.Controls
-			existing.ControlValues = tmpl.ControlValues
-			existing.UpdatedAt = time.Now().UTC()
-			if err := s.tmplRepo.Update(ctx, existing); err != nil {
-				return count, errors.Internal("failed to update promoted template", err)
-			}
-		} else {
-			// Clone to target environment
-			clone := *tmpl
-			clone.ID = uuid.New().String()
-			clone.EnvironmentID = targetEnvID
-			clone.Version = 1
-			clone.CreatedAt = time.Now().UTC()
-			clone.UpdatedAt = time.Now().UTC()
-			if err := s.tmplRepo.Create(ctx, &clone); err != nil {
-				return count, errors.Internal("failed to create promoted template", err)
-			}
-		}
-		count++
-	}
-	return count, nil
+	return failure
 }
 
-func (s *environmentService) promoteWorkflows(ctx context.Context, appID, sourceEnvID, targetEnvID string) (int, error) {
-	if s.wfRepo == nil {
-		return 0, nil
-	}
+type promotionPlan struct {
+	workflows []*workflow.Workflow
+	templates []promotionTemplate
+}
+type promotionTemplate struct {
+	item   *template.Template
+	update bool
+}
 
-	wfs, _, err := s.wfRepo.ListWorkflows(ctx, appID, sourceEnvID, nil, 1000, 0)
+// A partial page cannot establish uniqueness. Fail before writing if the
+// repository omits records from the existing promotion window.
+const promotionLimit = 1000
+
+func (p *promotionPlan) loadWorkflows(ctx context.Context, repo workflow.Repository, appID, source, target string) error {
+	if repo == nil {
+		return errors.BadRequest("workflow promotion is unavailable")
+	}
+	triggers := make(map[string]bool)
+	for _, env := range []string{target, source} {
+		rows, total, err := repo.ListWorkflows(ctx, appID, env, nil, promotionLimit, 0)
+		if err != nil {
+			return errors.Internal("failed to list workflows for promotion", err)
+		}
+		if int64(len(rows)) != total {
+			return errors.BadRequest("incomplete workflow list for promotion")
+		}
+		for _, wf := range rows {
+			if wf == nil || wf.AppID != appID || wf.EnvironmentID != env {
+				return errors.BadRequest("workflow outside promotion scope")
+			}
+			if env == source {
+				if triggers[wf.TriggerID] {
+					return errors.BadRequest("a workflow already uses this trigger in the destination: " + wf.TriggerID)
+				}
+				clone := *wf
+				clone.Steps = append([]workflow.Step(nil), wf.Steps...)
+				clone.ID, clone.EnvironmentID, clone.Version = uuid.NewString(), target, 1
+				clone.CreatedAt = time.Now().UTC()
+				clone.UpdatedAt = clone.CreatedAt
+				p.workflows = append(p.workflows, &clone)
+			}
+			triggers[wf.TriggerID] = true
+		}
+	}
+	return nil
+}
+
+func (p *promotionPlan) needsTemplates() bool {
+	for _, wf := range p.workflows {
+		for _, step := range wf.Steps {
+			if step.Config.TemplateID != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type promotionKey struct{ name, locale string }
+
+func promotionInventory(ctx context.Context, repo template.Repository, appID, env string) (map[promotionKey]*template.Template, error) {
+	rows, total, err := repo.List(ctx, template.Filter{AppID: appID, EnvironmentID: env, Limit: promotionLimit})
 	if err != nil {
-		return 0, errors.Internal("failed to list source workflows", err)
+		return nil, errors.Internal("failed to list templates for promotion", err)
+	}
+	if int64(len(rows)) != total {
+		return nil, errors.BadRequest("incomplete template list for promotion")
+	}
+	result := make(map[promotionKey]*template.Template, len(rows))
+	for _, t := range rows {
+		if t == nil || t.ID == "" || t.AppID != appID || t.EnvironmentID != env {
+			return nil, errors.BadRequest("template outside promotion scope")
+		}
+		key := promotionKey{t.Name, t.Locale}
+		if result[key] != nil {
+			return nil, errors.BadRequest("multiple active templates share a name and locale: " + t.Name)
+		}
+		result[key] = t
+	}
+	return result, nil
+}
+
+func (p *promotionPlan) bindTemplates(ctx context.Context, repo template.Repository, appID, source, target string, copyTemplates bool) error {
+	if repo == nil {
+		return errors.BadRequest("template promotion is unavailable")
+	}
+	sources, err := promotionInventory(ctx, repo, appID, source)
+	if err != nil {
+		return err
+	}
+	targets, err := promotionInventory(ctx, repo, appID, target)
+	if err != nil {
+		return err
 	}
 
-	count := 0
-	for _, wf := range wfs {
-		// Only promote workflows from the source environment
-		if wf.EnvironmentID != sourceEnvID {
+	bindings := make(map[string]*template.Template, len(sources))
+	for key, src := range sources {
+		dst := targets[key]
+		if !copyTemplates {
+			if dst != nil && dst.Channel == src.Channel {
+				bindings[src.ID] = dst
+			}
 			continue
 		}
-		clone := *wf
-		clone.ID = uuid.New().String()
-		clone.EnvironmentID = targetEnvID
-		clone.Version = 1
-		clone.CreatedAt = time.Now().UTC()
-		clone.UpdatedAt = time.Now().UTC()
-		if err := s.wfRepo.CreateWorkflow(ctx, &clone); err != nil {
-			return count, errors.Internal("failed to create promoted workflow", err)
+		var next template.Template
+		now := time.Now().UTC()
+		if dst == nil {
+			next = *src
+			next.ID, next.EnvironmentID, next.Version = uuid.NewString(), target, 1
+			next.CreatedAt = now
+		} else {
+			if src.Channel != dst.Channel {
+				return errors.BadRequest("destination template uses a different channel: " + src.Name)
+			}
+			// Preserve target identity, history and target-specific delivery settings.
+			next = *dst
+			next.Subject, next.Body, next.Variables = src.Subject, src.Body, src.Variables
+			next.Metadata, next.Controls, next.ControlValues = src.Metadata, src.Controls, src.ControlValues
 		}
-		count++
+		next.UpdatedAt = now
+		bindings[src.ID] = &next
+		p.templates = append(p.templates, promotionTemplate{item: &next, update: dst != nil})
 	}
-	return count, nil
+	for _, wf := range p.workflows {
+		for i := range wf.Steps {
+			config := &wf.Steps[i].Config
+			if config.TemplateID == "" {
+				continue
+			}
+			dst := bindings[config.TemplateID]
+			if dst == nil || config.Channel != "" && config.Channel != dst.Channel {
+				return errors.BadRequest(fmt.Sprintf("workflow %q needs a matching active template in the destination. Include templates or check the step reference", wf.Name))
+			}
+			config.TemplateID = dst.ID
+		}
+	}
+	return nil
 }
 
 // slugFromName converts an environment name to a short slug.

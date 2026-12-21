@@ -32,9 +32,40 @@ The raw OpenAPI specification is available in multiple formats:
 http://localhost:8080
 ```
 
-### Authentication
+### Authentication: account sessions and application keys
 
-Protected endpoints require Bearer token authentication using your application's API key:
+Choose the credential for the operation. An application API key is not an account sign-in token.
+
+- **Manage applications and your account:** use the account access token returned by `POST /v1/auth/login` in `Authorization: Bearer <access_token>`. This includes `/v1/apps`, `/v1/admin/me`, `/v1/admin/logout` and account `/v1/billing` endpoints. Application ownership and team permissions still apply.
+- **Integrate notification delivery:** use the application/environment API key for endpoints such as `/v1/users` and `/v1/notifications`. Keep it on your server. Use the matching environment key for environment-specific operations.
+- **Dashboard references** beginning with `dashboard:` are not SDK keys. They require the signed-in dashboard user's access token and retain that user's permissions. Application owners can obtain their integration key in the application's Integration section; do not regenerate an existing key merely to start using the API.
+
+Account session example (Bash with `curl` and `jq`; `FRN_EMAIL` and `FRN_PASSWORD` must already be set securely):
+
+```bash
+# BASE_URL includes /v1. Replace the host with your own deployment.
+BASE_URL="http://localhost:8080/v1"
+SESSION=$(jq -n '{email: env.FRN_EMAIL, password: env.FRN_PASSWORD}' |
+  curl --fail-with-body --silent --show-error "$BASE_URL/auth/login" \
+    -H 'Content-Type: application/json' --data-binary @-)
+ACCESS_TOKEN=$(printf '%s' "$SESSION" | jq -er '.access_token')
+REFRESH_TOKEN=$(printf '%s' "$SESSION" | jq -er '.refresh_token')
+
+curl --fail-with-body --silent --show-error "$BASE_URL/apps?page=1&page_size=10" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+
+curl --fail-with-body --silent --show-error --request POST "$BASE_URL/admin/logout" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+unset SESSION ACCESS_TOKEN REFRESH_TOKEN
+```
+
+First-time accounts use `/v1/auth/register` followed by `/v1/auth/verify-otp`; registration alone does not issue a signed-in session. Login returns `user`, `access_token` and `refresh_token` at the top level. To refresh, send `{"refresh_token":"<refresh_token>"}` to `POST /v1/auth/refresh`, then replace both stored tokens with the returned pair.
+
+`POST /v1/admin/logout` requires the access token and returns `200` with `{"message":"Logged out successfully"}`. It revokes the account's stored refresh tokens, including other sessions. Reusing a revoked refresh token returns `401`. Already-issued access tokens are validated separately and can remain usable until expiry; logout does not promise immediate access-token invalidation. Clients should always clear their own tokens, even when the logout request fails, and must not treat a failed request as confirmed server-side revocation.
+
+Locally verified on 2026-11-30: unauthenticated logout `401`, signed-in logout `200`, and refresh after logout `401`. No production verification is implied. This section corrects the credential and logout guidance; the remaining endpoint examples are being reviewed with their respective end-to-end flows.
+
+For application integration endpoints, the following header supplies the SDK key:
 
 ```http
 Authorization: Bearer ${FRN_API_KEY}
@@ -46,7 +77,7 @@ curl -X POST http://localhost:8080/v1/users \
   -H "Authorization: Bearer ${FRN_API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{
-    "external_user_id": "user-123",
+    "external_id": "user-123",
     "email": "user@example.com"
   }'
 ```
@@ -58,7 +89,7 @@ $headers = @{
     "Content-Type" = "application/json"
 }
 $body = @{
-    external_user_id = "user-123"
+    external_id = "user-123"
     email = "user@example.com"
 } | ConvertTo-Json
 
@@ -87,13 +118,17 @@ Returns service health status and database connectivity.
 
 ---
 
-### Application Management (Public)
+### Application Management (Account access token required)
 
 #### Create Application
 ```http
 POST /v1/apps
 ```
 Create a new application and receive an API key.
+
+Include `Authorization: Bearer <access_token>` from account login for every application-management request in this section. An application's SDK key does not authorize creating or managing account applications.
+
+Optional header: `Idempotency-Key` (1–256 letters, digits, `.`, `_`, `:` or `-`). Reuse the same key and request details to recover the same application after a timeout; a changed request with that key returns HTTP 409. Keys are scoped to the authenticated creator. Requests without the header retain their existing behavior. Use a new key for every intended new application, including after deleting an earlier application. The dashboard sends this header automatically.
 
 **Request Body:**
 ```json
@@ -137,6 +172,19 @@ GET /v1/apps?page=1&page_size=10
 PUT /v1/apps/{app_id}
 ```
 
+Requires an account access token and application owner/admin permissions. Read the existing app first, then send only the intended changes:
+
+```json
+{
+  "app_name": "Customer Notifications",
+  "description": "Notifications for our customers"
+}
+```
+
+An explicitly empty `description` clears it. Omitting `description`, or sending `null`, preserves the saved description for existing clients. Description is limited to 500 characters; a supplied nonempty application name must contain 3–100 characters. Name/description edits do not require organization reassignment or API-key regeneration. Omitted organization, webhook and settings fields retain their existing update semantics.
+
+Success returns `{"success":true,"data":{...}}`. Check the returned `data.description` and reload `GET /v1/apps/{app_id}` to verify persistence. Missing/invalid account credentials are denied; editor/viewer roles and nonmembers cannot update the application. Validation failures must not partly change the saved record.
+
 #### Delete Application
 ```http
 DELETE /v1/apps/{app_id}
@@ -159,6 +207,8 @@ PUT /v1/apps/{app_id}/settings
 
 All user endpoints require Bearer authentication.
 
+These are application subscribers (your customers), not account administrators. Use the selected application's SDK key, or the signed-in dashboard's scoped reference plus its account token. Store the returned `user_id` for notification delivery. `external_id` is your system's identifier; it is not the account owner's ID.
+
 #### Create User
 ```http
 POST /v1/users
@@ -168,13 +218,18 @@ Authorization: Bearer ${FRN_API_KEY}
 **Request Body:**
 ```json
 {
-  "external_user_id": "user-123",
+  "external_id": "user-123",
+  "full_name": "Example Customer",
   "email": "user@example.com",
-  "phone_number": "+1234567890",
+  "phone": "+15550100123",
+  "timezone": "America/New_York",
+  "language": "en",
   "preferences": {
-    "channels": ["email", "push"],
-    "timezone": "America/New_York",
-    "language": "en",
+    "email_enabled": true,
+    "push_enabled": false,
+    "sms_enabled": false,
+    "dnd": false,
+    "daily_limit": 0,
     "quiet_hours": {
       "enabled": true,
       "start": "22:00",
@@ -183,6 +238,12 @@ Authorization: Bearer ${FRN_API_KEY}
   }
 }
 ```
+
+Prefer the server-generated `user_id` and use `external_id` for your application's customer identifier. Internal user IDs are shared across applications; never reuse another application's ID. Phone is optional: omit it when no number is available. A country dial code alone is not a deliverable phone number. Send timezone and language at the top level, not inside preferences. Unknown legacy example names such as `external_user_id` or `phone_number` are not the request fields implemented by this API.
+
+Creation returns HTTP 201 with `{"success":true,"data":{...}}`; read the created ID from `data.user_id`. Do not assume an arbitrary retry header makes subscriber creation idempotent. After an uncertain outcome, look up the known ID or external ID before creating another intended subscriber.
+
+Creating an existing internal ID returns a conflict instead of replacing the saved subscriber, including when the attempted creation belongs to another application. Bulk creation reports duplicate-ID items as failures while retaining the original records. Use `PUT` to edit an existing subscriber.
 
 #### Get User
 ```http
@@ -196,11 +257,24 @@ GET /v1/users?page=1&page_size=10
 Authorization: Bearer ${FRN_API_KEY}
 ```
 
+Use `search` for the dashboard's text filter and retain the application's credential on every page. The list envelope includes `data.users` and `data.total_count`; keep pagination tied to the current filter. Existing default/page-size bounds are enforced by the server.
+
+External-ID lookup and update are application-scoped:
+
+```http
+GET /v1/users/by-external-id/{external_id}
+PUT /v1/users/by-external-id/{external_id}
+```
+
 #### Update User
 ```http
 PUT /v1/users/{user_id}
 Authorization: Bearer ${FRN_API_KEY}
 ```
+
+For a basic name edit, send only the intended fields, for example `{"full_name":"Updated Customer Name"}`. If sending `preferences`, first read and preserve settings outside your editor, including category subscriptions, optional channel preferences and throttles. Do not replace the preference object with a small subset reconstructed from visible switches. Read back the user after saving to confirm the persisted result.
+
+Subscriber IDs, application ownership, external lookup keys, billing metadata and existing notification references are preserved by the dashboard fixes in this testing campaign. API permission and validation checks still apply; a hidden or disabled button is not an authorization boundary.
 
 #### Delete User
 ```http
@@ -259,9 +333,11 @@ Authorization: Bearer ${FRN_API_KEY}
 **Request Body:**
 ```json
 {
-  "channels": ["email", "push", "sms"],
-  "timezone": "America/Los_Angeles",
-  "language": "es",
+  "email_enabled": true,
+  "push_enabled": false,
+  "sms_enabled": false,
+  "dnd": false,
+  "daily_limit": 12,
   "quiet_hours": {
     "enabled": true,
     "start": "23:00",
@@ -269,6 +345,128 @@ Authorization: Bearer ${FRN_API_KEY}
   }
 }
 ```
+
+This endpoint accepts preference fields, not a `channels` array. Update timezone and language through `PUT /v1/users/{user_id}`. Read the current preferences before changing them and preserve fields your editor does not expose.
+
+### Workflow Digest aggregation
+
+Local release candidate: the source-pinned API/worker and local Mailpit walkthrough verified grouping, capped remainders, subscriber/group isolation, cancellation before collection, saved reload and credential denials. These are local checks, not a production deployment claim. Worker-process recovery and full Workflow-tab acceptance remain separately recorded in the local campaign.
+
+A Workflow Digest step collects trigger payloads, then continues the following channel step once for each batch. It is separate from standalone Digest Rules. Both workflow and Digest features must be enabled and the worker must run with Redis. Use your application's API credential from your backend throughout, retaining the owning environment and subscriber ID.
+
+```http
+POST /v1/workflows/
+Authorization: Bearer ${FRN_API_KEY}
+Content-Type: application/json
+
+{
+  "name": "Project updates",
+  "trigger_id": "project_update",
+  "status": "active",
+  "steps": [
+    {"id":"collect","name":"Collect updates","type":"digest","order":1,
+     "config":{"digest_key":"project_id","window":"30s","max_batch":20},
+     "on_success":"summary"},
+    {"id":"summary","name":"Send summary","type":"channel","order":2,
+     "config":{"channel":"email","template_id":"YOUR_OWNED_TEMPLATE_ID"}}
+  ]
+}
+```
+
+Create returns201 with the workflow in `data`. Keep its ID and step IDs when editing. A positive Go duration is required, such as `30s`, `1.5m` or `1h30m`; `1d`, zero and negative windows are rejected. `max_batch` must be a nonnegative integer. Zero means unlimited. A cap20 with21 collected events creates20-event and1-event continuations; overflow is retained.
+
+Trigger it once per event:
+
+```http
+POST /v1/workflows/trigger
+Authorization: Bearer ${FRN_API_KEY}
+Content-Type: application/json
+
+{
+  "trigger_id":"project_update",
+  "user_id":"YOUR_SUBSCRIBER_ID",
+  "transaction_id":"YOUR_EVENT_ID",
+  "payload":{"project_id":"project-42","customer_name":"Local Customer","title":"Update one"}
+}
+```
+
+Accepted execution returns202 in `data`. Acceptance does not mean email delivery. The existing transaction-ID retry check covers active executions; it is not a permanent deduplication guarantee after completion. Reconcile a timeout by reading recorded execution/notification IDs instead of blindly triggering again.
+
+Events group by application, environment, workflow definition/version, Digest step, subscriber and configured key. If a top-level payload field matches `digest_key`, each distinct JSON value forms a separate group. If the field is absent, events share the missing-value group for that configured key. The first registration starts the window. Duplicate processing of one execution does not reset its deadline or add an event; two separately admitted executions with identical payloads count as two events.
+
+The batch preserves its first collected event's top-level variables, including if its delivery execution changes, and receives `events` (complete original payloads), `event_count` and `digest_group`. Go templates may use `{{.event_count}}` and `{{range .events}}{{.title}}{{end}}`. `Events`, `Count`, `FirstEvent` and `LastEvent` are compatibility aliases. Declare the variables your template needs. The channel step uses normal notification validation, routing and delivery; historical channel enums remain supported.
+
+Cancel an execution with `POST /v1/workflows/executions/{id}/cancel`. Contributions cancelled before collection are excluded. Once a batch is collected, its payload/count are immutable; later cancellation does not retract that contribution. Cancelling a leader before handoff can select another active contributor. Cancellation after admission still follows the existing execution/delivery boundary; there is no cross-store/provider rollback. All-cancelled groups do not send. A changed workflow graph/version while waiting fails the pending Digest safely instead of sending through the changed graph.
+
+`GET /v1/workflows/executions?limit=20&offset=0` returns the application's scoped page with `data` and `total`; add `workflow_id` to filter. Default limit20, maximum100; send a nonnegative offset. `GET /v1/workflows/executions/{id}` returns one owned execution in `data`. Digest results include `digest_count`, optional `digest_batch_id` and `digest_execution_id`. Contributing executions complete their aggregation when the shared continuation is admitted; delivery/failure appears on the continuing execution's channel result and notification ID. A terminal Digest completes collection without sending. Old execution documents omit the new optional fields and remain readable.
+
+Malformed or invalid newly submitted Digest settings return400 before saving, missing/invalid credentials return401 and another application's known IDs return404. Status-only updates preserve stored legacy definitions; they do not silently rewrite old configuration. A runtime storage failure remains waiting/recoverable or records a failure, never a fabricated successful count0.
+
+Redis retains pending groups, plans and receipts across a worker restart using its configured persistence. Finished evidence expires after7days. Queue admission uses an immutable receipt to reconcile retries, but generic workflow recovery and provider dispatch remain at least once. Redis data loss, arbitrary channel-worker crashes and production-scale throughput are not certified exactly once by this change. Full environment isolation remains subject to the known deferred issues below.
+
+### Subscriber to email workflow
+
+Use the same application's credential throughout. First create or look up the subscriber using the user endpoints above and retain `data.user_id`. Use `external_id` to associate that subscriber with your customer record.
+
+Create an email template with its declared variables:
+
+```http
+POST /v1/templates
+Authorization: Bearer ${FRN_API_KEY}
+Content-Type: application/json
+
+{
+  "app_id": "YOUR_APP_ID",
+  "name": "customer_update",
+  "channel": "email",
+  "subject": "Update for {{.customer_name}}",
+  "body": "<html><body><p>Hello {{.customer_name}}</p></body></html>",
+  "variables": ["customer_name"]
+}
+```
+
+Template creation returns HTTP 201 with the template object directly; retain its `id` (not `data.id`). Existing templates can be reused; do not recreate one for every recipient.
+
+#### Template editing and preview: local verification, 2026-12-01
+
+The local owner walkthrough verified source editing with both `{{.customer_name}}` and legacy `{{invoice_number}}` placeholders. `PUT /v1/templates/{id}` edits the current template in place. Retain its ID and existing declared variables/metadata when editing; use the explicit version endpoint when you need a new snapshot. The dashboard's Save Version and History controls use `POST` and `GET /v1/templates/{app_id}/{name}/versions`; the new version has its own ID. Version restore and later edits to historical versions were not exercised in this batch.
+
+For a rendered preview, use the same application credential as creation:
+
+```http
+POST /v1/templates/YOUR_TEMPLATE_ID/render
+Authorization: Bearer ${FRN_API_KEY}
+Content-Type: application/json
+
+{
+  "data": {"customer_name": "Local Customer", "invoice_number": "LOCAL-001"},
+  "editable": false
+}
+```
+
+The response includes `rendered_body`. This is template markup, not permission for an API consumer to execute its scripts. The dashboard sanitizes its display copy; email preview remains in a sandbox. Preview sizing changes only the display viewport. Save Defaults updates `metadata.sample_data`; it does not change the literal HTML placeholders. Preserve other metadata keys when making this update.
+
+`GET /v1/templates?limit=20&offset=0&search=invoice&channel=email` returns a direct object with `templates`, `total`, `limit` and `offset`. The existing list limit is at most 100. Library browsing uses `GET /v1/templates/library`; importing uses `POST /v1/templates/library/{name}/clone` with an empty JSON object. Default-scope Library import and save/reload were verified locally. Template creation/import retries, concurrency and unknown outcomes are not certified idempotent by this walkthrough; after a timeout, read back before submitting again.
+
+Dashboard requests retain the account JWT in `Authorization` and send a non-secret `dashboard:{app_id}:{environment_id}` reference in `X-API-Key` for a selected environment. That reference alone returned 401. SDKs continue using their application/environment API credential, not a dashboard reference. The local campaign found unresolved environment failures: a development credential could read a known default template ID; Library import collided with a name in another environment; and a legacy workflow index omitted a stored UUID-scoped draft from its list. These flows are not accepted as isolated; see the campaign results for exact evidence. The source/sizing fixes do not resolve those backend failures.
+
+Send using the saved subscriber and template IDs:
+
+```http
+POST /v1/notifications
+Authorization: Bearer ${FRN_API_KEY}
+Content-Type: application/json
+
+{
+  "user_id": "YOUR_USER_ID",
+  "channel": "email",
+  "template_id": "YOUR_TEMPLATE_ID",
+  "priority": "normal",
+  "data": {"customer_name": "Example Customer"}
+}
+```
+
+HTTP 202 means the request was accepted, not that delivery finished. Retain the returned `notification_id` and read `GET /v1/notifications/{notification_id}` with the same application credential, or check its delivery status in Notifications. Delivery also depends on the configured email provider, the subscriber's preferences, quiet hours and rate limits. Use a local mail capture service for smoke tests; an accepted request alone does not verify an email arrived.
 
 ---
 
@@ -321,9 +519,9 @@ rules, and SDK examples.
 {
   "user_id": "uuid",
   "app_id": "uuid",
-  "external_user_id": "string",
+  "external_id": "string",
   "email": "string (email format)",
-  "phone_number": "string (E.164 format)",
+  "phone": "string (E.164 format; optional)",
   "preferences": {
     "email_enabled": "boolean",
     "push_enabled": "boolean",
@@ -394,10 +592,10 @@ X-RateLimit-Reset: 1638360000
 
 ## Pagination
 
-List endpoints support pagination with query parameters:
+The user list supports pagination with query parameters:
 
 - `page` - Page number (starts at 1, default: 1)
-- `page_size` - Items per page (default: 10, max: 100)
+- `page_size` - Items per page (default: 20, max: 100)
 
 **Example:**
 ```http
@@ -409,8 +607,8 @@ GET /v1/users?page=2&page_size=20
 {
   "success": true,
   "data": {
-    "users": [...],
-    "total_count": 150,
+    "users": [{"user_id":"2c614d4b-8752-41a2-87c8-f987873ca005","email":"customer@example.test"}],
+    "total_count": 21,
     "page": 2,
     "page_size": 20
   }
@@ -427,12 +625,14 @@ Some endpoints support filtering:
 - `app_name` - Filter by application name
 
 **Users:**
-- `external_user_id` - Filter by external user ID
-- `email` - Filter by email address
+- `external_id` and `email` - Filter by an exact external ID or email address.
+- `timezone` and `language` - Filter by saved delivery preferences.
+- `search` - Search by name, email, internal ID, external ID or phone.
+- `page` and `page_size` - Select a page of matching subscribers.
 
 **Example:**
 ```http
-GET /v1/users?email=john@example.com
+GET /v1/users?search=john%40example.com&page=1&page_size=20
 ```
 
 ---
@@ -511,7 +711,7 @@ const api = axios.create({
 
 // Create user
 const response = await api.post('/v1/users', {
-  external_user_id: 'user-123',
+  external_id: 'user-123',
   email: 'user@example.com'
 });
 ```
@@ -529,7 +729,7 @@ response = requests.post(
     'http://localhost:8080/v1/users',
     headers=headers,
     json={
-        'external_user_id': 'user-123',
+        'external_id': 'user-123',
         'email': 'user@example.com'
     }
 )
@@ -538,7 +738,7 @@ response = requests.post(
 ### Go
 ```go
 client := &http.Client{}
-body := strings.NewReader(`{"external_user_id":"user-123","email":"user@example.com"}`)
+body := strings.NewReader(`{"external_id":"user-123","email":"user@example.com"}`)
 
 req, _ := http.NewRequest("POST", "http://localhost:8080/v1/users", body)
 req.Header.Set("Authorization", "Bearer frn_YOUR_API_KEY")

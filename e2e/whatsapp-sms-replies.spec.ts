@@ -1,3 +1,4 @@
+import { openWhatsAppComponents } from './fixtures/whatsapp-compat-page';
 import {test,expect} from '@playwright/test';
 
 test.describe('WhatsApp SMS connections replies',()=>{
@@ -15,7 +16,7 @@ test.describe('WhatsApp SMS connections replies',()=>{
    else if(path.includes('/whatsapp/conversations'))data={data:[{contact_wa_id:'919876543210',contact_name:'Fixture contact',last_message_text:'hello',last_message_at:'2026-10-14T01:00:00Z',unread_count:1,csw_open:true}],total:1};
    await route.fulfill({json:data});
   });
-  await page.goto('/apps/channel?tab=whatsapp');await page.getByText('Fixture contact',{exact:true}).click();
+  await openWhatsAppComponents(page);await page.getByText('Fixture contact',{exact:true}).click();
   const input=page.getByPlaceholder('Type a reply...');await input.fill('hello');await input.press('Enter');
   await expect(page.getByText('Reply queued',{exact:true})).toBeVisible();expect(reply.idempotency_key).toBeTruthy();
   await expect(page.getByText('Reply sent',{exact:true})).toHaveCount(0);

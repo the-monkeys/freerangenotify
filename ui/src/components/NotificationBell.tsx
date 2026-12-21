@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { startScopedSSE } from '../lib/scoped-sse-connection';
 import { Bell } from 'lucide-react';
 import {
     DropdownMenu,
@@ -18,9 +19,6 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ isAuthentica
     const [unreadCount, setUnreadCount] = useState(0);
     const [notifications, setNotifications] = useState<DashboardNotification[]>([]);
     const [open, setOpen] = useState(false);
-    const eventSourceRef = useRef<EventSource | null>(null);
-    const tokenRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
     const fetchUnreadCount = useCallback(async () => {
         if (!isAuthenticated) return;
         try {
@@ -41,67 +39,35 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ isAuthentica
         }
     }, [isAuthenticated]);
 
-    // Poll unread count when tab becomes visible
     useEffect(() => {
         if (!isAuthenticated) return;
-        fetchUnreadCount();
+
+        // Count after subscription so a delivery during setup cannot be missed.
+        // Slow or offline streams must not leave the badge empty indefinitely.
+        const fallback = setTimeout(fetchUnreadCount, 1000);
+        const refresh = () => {
+            clearTimeout(fallback);
+            void fetchUnreadCount();
+        };
         const onVisibilityChange = () => {
-            if (document.visibilityState === 'visible') fetchUnreadCount();
+            if (document.visibilityState === 'visible') refresh();
         };
         document.addEventListener('visibilitychange', onVisibilityChange);
-        return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-    }, [isAuthenticated, fetchUnreadCount]);
-
-    // SSE connection for real-time notifications
-    useEffect(() => {
-        if (!isAuthenticated) return;
-
-        let mounted = true;
-        const connectSSE = async () => {
-            try {
-                const { sse_token } = await adminAPI.createDashboardSSEToken();
-                const url = buildApiUrl(`/sse?sse_token=${encodeURIComponent(sse_token)}`);
-                const es = new EventSource(url);
-                eventSourceRef.current = es;
-
-                es.addEventListener('connected', () => {
-                    if (mounted) fetchUnreadCount();
-                });
-
-                es.addEventListener('notification', () => {
-                    if (mounted) {
-                        fetchUnreadCount();
-                        fetchNotifications();
-                    }
-                });
-
-                es.onerror = () => {
-                    es.close();
-                    eventSourceRef.current = null;
-                    // Reconnect after a delay
-                    if (mounted) {
-                        setTimeout(connectSSE, 5000);
-                    }
-                };
-            } catch {
-                // Token creation failed (e.g. not logged in) - retry later
-                if (mounted) {
-                    tokenRefreshRef.current = setTimeout(connectSSE, 10000);
-                }
-            }
-        };
-
-        connectSSE();
-
+        const disconnect = startScopedSSE({
+            getToken: () => adminAPI.createDashboardSSEToken(),
+            urlForToken: token => buildApiUrl(`/sse?sse_token=${encodeURIComponent(token)}`),
+            onConnected: refresh,
+            onNotification: () => {
+                refresh();
+                void fetchNotifications();
+            },
+            streamRetryMs: 5000,
+            tokenRetryMs: 10000,
+        });
         return () => {
-            mounted = false;
-            if (tokenRefreshRef.current) {
-                clearTimeout(tokenRefreshRef.current);
-            }
-            if (eventSourceRef.current) {
-                eventSourceRef.current.close();
-                eventSourceRef.current = null;
-            }
+            disconnect();
+            clearTimeout(fallback);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
         };
     }, [isAuthenticated, fetchUnreadCount, fetchNotifications]);
 
@@ -136,7 +102,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ isAuthentica
         <DropdownMenu open={open} onOpenChange={setOpen}>
             <DropdownMenuTrigger asChild>
                 <button
-                    className="relative p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                    className="relative inline-flex items-center justify-center size-11 lg:size-8 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                     aria-label="Notifications"
                 >
                     <Bell className="h-5 w-5" />
@@ -147,7 +113,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ isAuthentica
                     )}
                 </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-80 max-h-[min(24rem,80vh)] overflow-y-auto">
+            <DropdownMenuContent align="end" collisionPadding={8} className="w-80 max-w-[calc(100vw-2rem)] max-h-[min(24rem,80vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto">
                 <div className="px-2 py-2 border-b border-border">
                     <h3 className="text-sm font-medium">Notifications</h3>
                 </div>

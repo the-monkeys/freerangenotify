@@ -1,9 +1,10 @@
+import { loadWorkflowCatalog } from '../lib/workflowCatalog';
+import { localWorkflows } from '../lib/dashboardScope';
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
+import { expireApiQueryCache, getApiQueryCacheRevision, mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
+import { mergeFetchedHistory, startHistoryRevalidation, upsertCreatedHistory } from '../lib/history-revalidation';
 import { useBillingState } from '../hooks/use-billing-state';
-import { billingAPI, notificationsAPI, usersAPI, templatesAPI, quickSendAPI, workflowsAPI, topicsAPI, digestRulesAPI, mediaAPI, twilioTemplatesAPI, whatsappTemplatesAPI } from '../services/api';
-import type { TwilioContentTemplate } from '../types';
-import { applyUserAutoFillVars } from '../lib/templateAutofill';
+import { billingAPI, notificationsAPI, usersAPI, templatesAPI, quickSendAPI, topicsAPI, digestRulesAPI, mediaAPI } from '../services/api';
 import type { Notification, NotificationRequest, Template, BroadcastNotificationRequest } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import VerifyPhoneDialog from './VerifyPhoneDialog';
@@ -14,6 +15,7 @@ import {
     Dialog,
     DialogContent,
     DialogDescription,
+    DialogFooter,
     DialogHeader,
     DialogTitle,
 } from './ui/dialog';
@@ -26,7 +28,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Checkbox } from './ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 import { SlidePanel } from './ui/slide-panel';
-import { CheckSquare, Archive, BellOff, Bell, Eye, X, Send, Clock, Layers, XCircle, Download, UploadCloud, FileText, AlertCircle } from 'lucide-react';
+import { CheckSquare, Archive, Eye, X, Send, Clock, Layers, XCircle, Download, UploadCloud, FileText, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { extractErrorMessage } from '../lib/utils';
 import { TimezonePicker } from './TimezonePicker';
@@ -40,11 +42,22 @@ import UserSearchSelect from './UserSearchSelect';
 import UserMultiSelect from './UserMultiSelect';
 import CostEstimate from './notifications/CostEstimate';
 import FailureContext from './notifications/FailureContext';
+import { DeliveryChannelOptions } from './notifications/DeliveryChannelOptions';
+import { WebhookProviderGuidance } from './notifications/WebhookProviderGuidance';
+import { NotificationHistoryTitle, notificationLabel, wrapIdentifier } from './notifications/NotificationHistoryTitle';
+import { NotificationSnoozeActions } from './notifications/NotificationSnoozeActions';
 
 interface AppNotificationsProps {
     apiKey: string;
+    canWrite?: boolean;
     webhooks?: Record<string, string>;
+    appId?: string;
+    providersLoading?: boolean;
+    providersError?: string | null;
     onUnreadCount?: (count: number) => void;
+	ownerPhoneVerified?: boolean;
+	ownerUserId?: string;
+	onOwnerPhoneVerified?: () => Promise<void> | void;
 }
 
 const createEmptyForm = (): NotificationRequest => ({
@@ -65,34 +78,6 @@ const parseCustomData = (raw: string) => {
         return null;
     }
 };
-
-/** Custom JSON must not override Twilio Content API fields; those always come from the variable inputs. */
-function mergeTwilioData(
-    customData: Record<string, unknown>,
-    twilioPayload: { content_sid: string; content_variables: string } | null
-): Record<string, unknown> {
-    if (!twilioPayload) {
-        return { ...customData };
-    }
-    const { content_sid: _cs, content_variables: _cv, ...rest } = customData;
-    return { ...rest, ...twilioPayload };
-}
-
-function twilioVariablesIncompleteMessage(
-    template: TwilioContentTemplate,
-    vars: Record<string, string>
-): string | null {
-    const keys =
-        template.variables && Object.keys(template.variables).length > 0
-            ? Object.keys(template.variables)
-            : [];
-    for (const k of keys) {
-        if (String(vars[k] ?? '').trim() === '') {
-            return `Fill every Twilio template variable. Missing value for {{${k}}}.`;
-        }
-    }
-    return null;
-}
 
 // Format YYYY-MM-DD → "10 Feb 2026" for template display
 function formatDateForTemplate(isoDate: string): string {
@@ -122,12 +107,26 @@ function sortVariablesByAppearance(variables: string[], body: string): string[] 
     });
 }
 
+// Constrain long names in both selected values and portalled menus.
+const NOTIFICATION_SELECT_CLASS = 'w-full min-w-0 min-h-11 data-[size=default]:h-auto whitespace-normal text-left [overflow-wrap:anywhere] *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:line-clamp-none';
+
+function NotificationOptions({ children }: React.PropsWithChildren) {
+    return (
+        <SelectContent
+            position="popper" align="start" collisionPadding={12}
+            className="min-w-0 w-(--radix-select-trigger-width) max-w-[calc(100vw-1.5rem)] [&_[role=option]]:min-h-11 [&_[role=option]]:whitespace-normal [&_[role=option]]:[overflow-wrap:anywhere] [&_[role=option]>span]:min-w-0"
+        >
+            {children}
+        </SelectContent>
+    );
+}
+
 const SEND_FORM_SHELL_CLASS = 'rounded-xl border border-border/80 bg-muted/35 p-5 space-y-4';
 const SEND_FORM_INFO_CLASS = 'text-sm text-muted-foreground';
 const SEND_FORM_SECTION_CLASS = 'rounded-lg border border-border bg-background';
 type PreviewSource = 'quick' | 'advanced' | 'broadcast';
 
-const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, onUnreadCount }) => {
+const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, canWrite = true, appId, webhooks, providersLoading, providersError, onUnreadCount, ownerPhoneVerified, ownerUserId, onOwnerPhoneVerified }) => {
     const [page, setPage] = useState(1);
     const [pageSize] = useState(20);
     const [filters, setFilters] = useState<{ status?: string; channel?: string; from?: string; to?: string }>({});
@@ -137,6 +136,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     const {
         data: notifsData,
         loading: notifsLoading,
+        error: historyError,
         refetch: refreshNotifications
     } = useApiQuery(
         () => notificationsAPI.list(apiKey, page, pageSize, filters),
@@ -147,8 +147,25 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         }
     );
 
-    const notifications = useMemo(() => notifsData?.notifications || [], [notifsData]);
-    const totalNotifications = useMemo(() => notifsData?.total || 0, [notifsData]);
+    // The query hook retains previous data while it starts a new request.
+    // Keep controls mounted, but never offer a previous filter's receipts.
+    const [activeHistoryKey, setActiveHistoryKey] = useState(notificationsCacheKey);
+    const [retryingKey, setRetryingKey] = useState<string | null>(null);
+    useEffect(() => setActiveHistoryKey(notificationsCacheKey), [notificationsCacheKey]);
+    const historyLoading = notifsLoading || activeHistoryKey !== notificationsCacheKey || retryingKey === notificationsCacheKey;
+    const visibleHistory = historyLoading || historyError ? null : notifsData;
+    const notifications = useMemo(() => visibleHistory?.notifications || [], [visibleHistory]);
+    const totalNotifications = visibleHistory?.total || 0;
+    const activeHistoryTab = useRef<HTMLButtonElement>(null);
+    const retryHistory = async () => {
+        activeHistoryTab.current?.focus();
+        setRetryingKey(notificationsCacheKey);
+        try {
+            await refreshNotifications();
+        } finally {
+            setRetryingKey(current => current === notificationsCacheKey ? null : current);
+        }
+    };
 
     // 2. Users (limited to 100 for notification list email lookup)
     const { data: usersData } = useApiQuery(
@@ -165,43 +182,20 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         { cacheKey: `templates-list-${apiKey}`, staleTime: 60000 }
     );
     const templates = useMemo(() => templatesData?.templates || [], [templatesData]);
-
-    // 3b. Twilio Content Templates (for WhatsApp)
-    const { data: twilioData } = useApiQuery(
-        () => twilioTemplatesAPI.list(apiKey),
-        [apiKey],
-        { cacheKey: `twilio-templates-${apiKey}`, staleTime: 60000 }
-    );
-    const twilioApproved = useMemo<TwilioContentTemplate[]>(() => {
-        const all: TwilioContentTemplate[] = twilioData?.contents || [];
-        return all.filter(t => {
-            const status = (t.whatsapp?.status || t.approval_requests?.status || '').toLowerCase();
-            return status === 'approved';
-        });
-    }, [twilioData]);
-
-    // 3c. Meta WhatsApp Templates
-    const { data: metaTemplatesData } = useApiQuery(
-        () => whatsappTemplatesAPI.list(apiKey),
-        [apiKey],
-        { cacheKey: `meta-whatsapp-templates-${apiKey}`, staleTime: 60000 }
-    );
-    const metaApproved = useMemo<any[]>(() => {
-        const all = metaTemplatesData?.data || [];
-        return all.filter((t: any) => t.status === 'APPROVED');
-    }, [metaTemplatesData]);
+    // WhatsApp is Upcoming; never discover remote templates for composition.
+    const metaApproved: any[] = [];
 
     // 4. Workflows
     const { data: workflowsData } = useApiQuery(
-        () => workflowsAPI.list(apiKey, 100, 0),
+        () => loadWorkflowCatalog(apiKey),
         [apiKey],
         { cacheKey: `workflows-list-${apiKey}`, staleTime: 60000 }
     );
-    const workflows = useMemo(() => workflowsData?.workflows || [], [workflowsData]);
+    const workflows = useMemo(() => localWorkflows(workflowsData?.workflows, apiKey, appId), [workflowsData, apiKey, appId]);
 
     // 5. Topics
     const { data: topicsData } = useApiQuery(
-        () => topicsAPI.list(apiKey, 100, 0),
+        () => topicsAPI.list(apiKey, 100, 0, { ownedOnly: true }),
         [apiKey],
         { cacheKey: `topics-list-${apiKey}`, staleTime: 60000 }
     );
@@ -215,8 +209,100 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     );
     const digestRules = useMemo(() => digestData?.rules || [], [digestData]);
 
-    const loading = notifsLoading;
     const refresh = refreshNotifications;
+    const quickHistoryScope = useMemo(() => ({ active: true, stop: null as (() => void) | null }), [notificationsCacheKey]);
+    const setupQuickHistoryScope = () => {
+        quickHistoryScope.active = true;
+        return () => {
+            quickHistoryScope.active = false;
+            quickHistoryScope.stop?.();
+            quickHistoryScope.stop = null;
+        };
+    };
+    useEffect(setupQuickHistoryScope, [quickHistoryScope]);
+    const advancedHistoryScope = useMemo(() => ({ active: true, stop: null as (() => void) | null }), [notificationsCacheKey]);
+    const setupAdvancedHistoryScope = () => {
+        advancedHistoryScope.active = true;
+        return () => {
+            advancedHistoryScope.active = false;
+            advancedHistoryScope.stop?.();
+            advancedHistoryScope.stop = null;
+        };
+    };
+    useEffect(setupAdvancedHistoryScope, [advancedHistoryScope]);
+
+    const reconcileHistoryList = (revisionBeforeSend: number, sendType: 'Broadcast' | 'Batch CSV') => {
+        const current = advancedHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === revisionBeforeSend;
+        expireApiQueryCache(`notifs-${apiKey}-`);
+        if (!current) return;
+        const beforeSend = new Map(notifications.map(record => [record.notification_id, record]));
+        let expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
+        advancedHistoryScope.stop = startHistoryRevalidation({
+            delays: sendType === 'Batch CSV' ? [500, 1000, 2000, 4000] : undefined,
+            read: () => notificationsAPI.list(apiKey, page, pageSize, filters),
+            isCurrent: () => advancedHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === expectedRevision,
+            apply: result => {
+                mutateApiQueryCache<typeof result>(notificationsCacheKey,
+                    existing => mergeFetchedHistory(existing, result, beforeSend, filters));
+                expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
+            },
+            onError: () => toast.warning(`${sendType} accepted, but history could not refresh yet. Use Refresh to check status.`),
+        });
+    };
+
+    const reconcileAdvancedHistory = (receipts: Partial<Notification>[], revisionBeforeSend: number) => {
+        const current = advancedHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === revisionBeforeSend;
+        expireApiQueryCache(`notifs-${apiKey}-`);
+        const seen = new Set<string>();
+        const accepted = receipts.filter(receipt => {
+            if (!receipt || typeof receipt.notification_id !== 'string' || !receipt.notification_id || seen.has(receipt.notification_id)) return false;
+            seen.add(receipt.notification_id);
+            return true;
+        });
+        if (!current || !accepted.length || page !== 1) return;
+        let expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
+        let reportedReadError = false;
+        let stopped = false;
+        let pendingReceipts = accepted;
+        const smallImmediateBatch = accepted.length <= pageSize && !accepted.some(receipt => receipt.scheduled_at);
+        const acceptedMatches = new Map<string, boolean>();
+        const stop = startHistoryRevalidation({
+            delays: smallImmediateBatch ? [500, 1000, 2000, 4000, 8000] : undefined,
+            continueWhile: () => pendingReceipts.length > 0,
+            read: async () => {
+                // Keep reads serial within each pass, including large recipient selections.
+                const records: (Notification | null)[] = [];
+                const unfinished: Partial<Notification>[] = [];
+                for (const receipt of pendingReceipts) {
+                    if (stopped || !advancedHistoryScope.active || getApiQueryCacheRevision(notificationsCacheKey) !== expectedRevision) break;
+                    try {
+                        const stored = await notificationsAPI.get(apiKey, receipt.notification_id!);
+                        if (stored.notification_id !== receipt.notification_id
+                            || (receipt.user_id !== undefined && (stored.user_id || '') !== receipt.user_id)
+                            || (receipt.channel !== undefined && stored.channel !== receipt.channel)) throw new Error('Receipt mismatch');
+                        records.push(stored);
+                        if (['pending', 'queued', 'processing'].includes(stored.status)) unfinished.push(receipt);
+                    } catch {
+                        records.push(null);
+                        unfinished.push(receipt);
+                    }
+                }
+                pendingReceipts = unfinished;
+                return records;
+            },
+            isCurrent: () => !stopped && advancedHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === expectedRevision,
+            apply: records => {
+                if (!reportedReadError && records.some(record => record === null)) {
+                    reportedReadError = true;
+                    toast.warning('Notifications accepted, but some history could not refresh yet. Use Refresh to check status.');
+                }
+                mutateApiQueryCache<{ notifications: Notification[]; total: number }>(notificationsCacheKey,
+                    existing => records.reduce((rows, record) => record ? upsertCreatedHistory(rows, record, page, pageSize, filters, acceptedMatches) : rows, existing));
+                expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
+            },
+        });
+        advancedHistoryScope.stop = () => { stopped = true; stop(); };
+    };
 
     if (!apiKey) {
         return (
@@ -243,6 +329,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     const [dataInput, setDataInput] = useState('');
     const [confirmingBroadcast, setConfirmingBroadcast] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [advSending, setAdvSending] = useState(false);
+    const advSendInFlight = useRef(false);
     const [broadcastWorkflowTriggerId, setBroadcastWorkflowTriggerId] = useState('');
     const [broadcastTopicKey, setBroadcastTopicKey] = useState('');
 	const broadcastAttempt = useRef<{ body: string; key: string } | null>(null);
@@ -251,66 +339,22 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     const [mediaFiles, setMediaFiles] = useState<{ url: string; previewUrl: string; type: string; name: string }[]>([]);
 
     // Inbox selection & actions state
-    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+    const [checkedIds, setSelectedIds] = useState<Set<string>>(new Set());
+    // Only the current page can authorize a bulk action. A background refresh
+    // can drop a checked row without changing the page or even the row count.
+    const selectedIds = useMemo(() => {
+        const visible = new Set(notifications.map(item => item.notification_id));
+        return new Set([...checkedIds].filter(id => visible.has(id)));
+    }, [checkedIds, notifications]);
+    useEffect(() => {
+        setSelectedIds(new Set());
+    }, [notificationsCacheKey]);
+    useEffect(() => {
+        if (selectedIds.size !== checkedIds.size) setSelectedIds(selectedIds);
+    }, [checkedIds, selectedIds]);
     const [detailNotif, setDetailNotif] = useState<Notification | null>(null);
     const [bulkActing, setBulkActing] = useState(false);
-
-    const prependOptimisticNotifications = useCallback((entries: Notification[]) => {
-        if (entries.length === 0) return;
-
-        mutateApiQueryCache<{ notifications: Notification[]; total: number }>(
-            notificationsCacheKey,
-            (current) => {
-                if (!current) return current;
-
-                const existing = current.notifications || [];
-                const dedup = new Set(existing.map((item) => item.notification_id));
-                const fresh = entries.filter((item) => !dedup.has(item.notification_id));
-                if (fresh.length === 0) return current;
-
-                return {
-                    ...current,
-                    total: Math.max(0, (current.total || 0) + fresh.length),
-                    notifications: [...fresh, ...existing].slice(0, pageSize),
-                };
-            }
-        );
-    }, [notificationsCacheKey, pageSize]);
-
-    const buildOptimisticNotification = useCallback((input: {
-        userId: string;
-        channel: Notification['channel'];
-        priority: Notification['priority'];
-        templateId?: string;
-        data?: Record<string, any>;
-        scheduledAt?: string;
-        metadata?: Record<string, any>;
-    }): Notification => {
-        const now = new Date().toISOString();
-        const optimisticId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-            ? crypto.randomUUID()
-            : `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-
-        return {
-            notification_id: optimisticId,
-            app_id: '',
-            user_id: input.userId,
-            channel: input.channel,
-            priority: input.priority,
-            status: input.scheduledAt ? 'pending' : 'queued',
-            content: {
-                title: '',
-                body: '',
-                data: input.data,
-                media_url: (input.data?.media_url as string | undefined) || undefined,
-            },
-            template_id: input.templateId,
-            metadata: input.metadata,
-            scheduled_at: input.scheduledAt,
-            created_at: now,
-            updated_at: now,
-        };
-    }, []);
+    const pageReadInFlight = useRef(false);
 
     const toggleSelect = (id: string) => {
         setSelectedIds(prev => {
@@ -330,26 +374,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     };
 
     const handleBulkMarkRead = async () => {
-        if (selectedIds.size === 0) return;
-        setBulkActing(true);
-        try {
-            // Group selected notification IDs by user_id (backend requires user_id per call)
-            const groups = new Map<string, string[]>();
-            for (const id of selectedIds) {
-                const notif = notifications.find(n => n.notification_id === id);
-                const uid = notif?.user_id || '';
-                if (!groups.has(uid)) groups.set(uid, []);
-                groups.get(uid)!.push(id);
-            }
-            await Promise.all(
-                Array.from(groups.entries()).map(([userId, ids]) =>
-                    notificationsAPI.markRead(apiKey, { notification_ids: ids, user_id: userId })
-                )
-            );
-            toast.success(`${selectedIds.size} notification(s) marked as read`);
-            setSelectedIds(new Set());
-            refresh();
-        } catch (err) { toast.error(extractErrorMessage(err, 'Failed to mark as read')); } finally { setBulkActing(false); }
+        await handleMarkRowsRead(notifications.filter(item => selectedIds.has(item.notification_id)));
+    };
+
+    const handleDetailMarkRead = async () => {
+        if (detailNotif) await handleMarkRowsRead([detailNotif]);
     };
 
     const handleBulkArchive = async () => {
@@ -415,28 +444,103 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         finally { setBulkActing(false); }
     };
 
-    const handleMarkAllRead = async () => {
-        const firstUserId = notifications[0]?.user_id;
-        if (!firstUserId) {
-            toast.error('No notifications with a user to mark as read');
-            return;
+    const handleMarkPageRead = async () => {
+        await handleMarkRowsRead(notifications);
+    };
+
+    const handleMarkRowsRead = async (items: Notification[]) => {
+        if (pageReadInFlight.current || bulkActing) return;
+        const groups = new Map<string, string[]>();
+        for (const item of items) {
+            if (!item.user_id || (item.status !== 'sent' && item.status !== 'delivered')) continue;
+            if (!groups.has(item.user_id)) groups.set(item.user_id, []);
+            groups.get(item.user_id)!.push(item.notification_id);
         }
+        if (groups.size === 0) return;
+        pageReadInFlight.current = true;
         setBulkActing(true);
         try {
-            await notificationsAPI.markAllRead(apiKey, { user_id: firstUserId });
-            toast.success('All notifications marked as read');
-            setSelectedIds(new Set());
-            refresh();
-        } catch (err) { toast.error(extractErrorMessage(err, 'Failed to mark all as read')); }
-        finally { setBulkActing(false); }
+            const entries = Array.from(groups.entries());
+            const outcomes = await Promise.allSettled(entries.map(async ([userId, ids]) => {
+                await notificationsAPI.markRead(apiKey, { user_id: userId, notification_ids: ids });
+                // HTTP success may include IDs skipped because their state changed.
+                // Confirm each record before changing local history or reporting it.
+                return Promise.allSettled(ids.map(async id => {
+                    const current = await notificationsAPI.get(apiKey, id);
+                    if (current.notification_id !== id || current.user_id !== userId || current.status !== 'read') {
+                        throw new Error('Read status could not be confirmed');
+                    }
+                    return id;
+                }));
+            }));
+            const confirmed = new Set(outcomes.flatMap(result =>
+                result.status === 'fulfilled' ? result.value.flatMap(read => read.status === 'fulfilled' ? [read.value] : []) : []
+            ));
+            if (confirmed.size > 0) {
+                // Keep acknowledged writes visible while search catches up.
+                let remainingTotal: number | undefined;
+                mutateApiQueryCache<{ notifications: Notification[]; total: number }>(notificationsCacheKey, current => {
+                    if (!current) return current;
+                    const rows = current.notifications.map(item => confirmed.has(item.notification_id) ? { ...item, status: 'read' } : item);
+                    const visible = rows.filter(item => !filters.status || filters.status === 'all' || item.status === filters.status);
+                    remainingTotal = Math.max(0, current.total - (rows.length - visible.length));
+                    return { ...current, notifications: visible, total: remainingTotal };
+                });
+                expireApiQueryCache(`notifs-${apiKey}-`);
+                if (remainingTotal !== undefined) {
+                    const lastPage = Math.max(1, Math.ceil(remainingTotal / pageSize));
+                    setPage(current => current === page ? Math.min(current, lastPage) : current);
+                }
+                setSelectedIds(current => new Set([...current].filter(id => !confirmed.has(id))));
+                setDetailNotif(current => current && confirmed.has(current.notification_id) ? { ...current, status: 'read' } : current);
+            }
+            if (confirmed.size !== entries.reduce((total, [, ids]) => total + ids.length, 0)) {
+                toast.error('Some read statuses could not be confirmed. Refresh to check the latest history.');
+            } else {
+                toast.success(`${confirmed.size} notification(s) marked as read`);
+            }
+        } catch (err) { toast.error(extractErrorMessage(err, 'Failed to mark notifications as read')); }
+        finally { pageReadInFlight.current = false; setBulkActing(false); }
     };
 
     // Batch send state
     const [showBatchSend, setShowBatchSend] = useState(false);
-    const [batchCsvFile, setBatchCsvFile] = useState<File | null>(null);
+    const batchDialogOpener = useRef<HTMLElement | null>(null);
+    const handleBatchOpenAutoFocus = () => {
+        const active = document.activeElement;
+        batchDialogOpener.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    };
+    const handleBatchCloseAutoFocus = (event: Event) => {
+        const opener = batchDialogOpener.current;
+        batchDialogOpener.current = null;
+        if (opener?.isConnected) {
+            event.preventDefault();
+            opener.focus();
+        }
+    };
+    const [batchCsv, setBatchCsv] = useState<{ file: File; rows: any[] } | null>(null);
+    const batchCsvFile = batchCsv?.file;
+    const restoreBatchInput = useRef(false);
+    const batchInputRef = useRef<HTMLInputElement>(null);
+    useEffect(() => {
+        if (!batchCsvFile && restoreBatchInput.current) {
+            restoreBatchInput.current = false;
+            batchInputRef.current?.focus();
+        }
+    }, [batchCsvFile]);
+    const batchRows = batchCsv?.rows ?? [];
     const [batchSending, setBatchSending] = useState(false);
-    const [batchRows, setBatchRows] = useState<any[]>([]);
+    const [batchOutcome, setBatchOutcome] = useState<{ sent: number; total: number; rejectedRows: number[] } | null>(null);
+    const batchSendInFlight = useRef(false);
     const [dragActive, setDragActive] = useState(false);
+
+    const handleBatchOpenChange = (open: boolean) => {
+        setShowBatchSend(open);
+        if (!open) {
+            setBatchCsv(null);
+            setDragActive(false);
+        }
+    };
 
     const downloadSampleCSV = () => {
         const headers = ['user_id', 'channel', 'template_id', 'title', 'body', 'priority', 'name'];
@@ -459,12 +563,13 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             toast.error('Please upload a valid CSV file');
             return;
         }
-        setBatchCsvFile(file);
+        const selection = { file, rows: [] };
+        setBatchCsv(selection);
         Papa.parse(file, {
             header: true,
             skipEmptyLines: true,
             complete: (results) => {
-                setBatchRows(results.data);
+                setBatchCsv(current => current === selection ? { file, rows: results.data } : current);
             }
         });
     };
@@ -478,51 +583,63 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     };
 
     const handleBatchSend = async () => {
+        if (batchSendInFlight.current || batchSending) return;
         const rowsToProcess = batchRows.length > 0 ? batchRows : [];
         if (rowsToProcess.length === 0) {
             toast.error('No data to send');
             return;
         }
 
+        advancedHistoryScope.stop?.();
+        advancedHistoryScope.stop = null;
+        const historyRevisionBeforeSend = getApiQueryCacheRevision(notificationsCacheKey);
+        batchSendInFlight.current = true;
         setBatchSending(true);
         try {
             const notifications = rowsToProcess.map((row) => {
                 const { user_id, channel, template_id, title, body, priority, scheduled_at, ...customData } = row;
+                // CSVs with mixed line endings can retain whitespace in fields that the API matches exactly.
                 return {
-                    user_id: user_id || '',
-                    channel: channel || 'email',
-                    priority: priority || 'normal',
-                    template_id: template_id || '',
+                    user_id: user_id?.trim() || '',
+                    channel: channel?.trim() || 'email',
+                    priority: priority?.trim() || 'normal',
+                    template_id: template_id?.trim() || '',
                     title: title || undefined,
                     body: body || undefined,
-                    scheduled_at: scheduled_at || undefined,
+                    scheduled_at: scheduled_at?.trim() || undefined,
                     data: Object.keys(customData).length > 0 ? customData : undefined,
                 };
             });
 
             const result = await notificationsAPI.sendBatch(apiKey, { notifications });
             if (result.sent === result.total) {
-                toast.success(`Batch of ${result.sent} notification(s) sent successfully!`);
+                setBatchOutcome(null);
+                toast.success(`Batch of ${result.sent} notification(s) accepted. Check delivery status in history.`);
             } else {
-                toast.warning(`Sent ${result.sent} of ${result.total}. Check details in history.`);
+                // The server returns one item per submitted row in submission order. An
+                // incomplete receipt cannot reliably identify individual rejected rows.
+                const rejectedRows: number[] = [];
+                const items: (Pick<Notification, 'status'> | null)[] = Array.isArray(result.items) ? result.items : [];
+                if (items.length === notifications.length && result.total === notifications.length) {
+                    items.forEach((item, index) => {
+                        if (item?.status === 'failed') rejectedRows.push(index + 1);
+                    });
+                }
+                setBatchOutcome({
+                    sent: result.sent,
+                    total: result.total,
+                    rejectedRows: rejectedRows.length === result.total - result.sent ? rejectedRows : [],
+                });
+                toast.warning(`${result.sent} of ${result.total} accepted. Some rows were not accepted.`);
             }
-            setShowBatchSend(false);
-            setBatchCsvFile(null);
-            setBatchRows([]);
-            const optimistic = notifications
-                .slice(0, pageSize)
-                .map((item) => buildOptimisticNotification({
-                    userId: item.user_id || '',
-                    channel: (item.channel || 'email') as Notification['channel'],
-                    priority: (item.priority || 'normal') as Notification['priority'],
-                    templateId: item.template_id,
-                    data: item.data,
-                    scheduledAt: item.scheduled_at,
-                }));
-            prependOptimisticNotifications(optimistic);
+            handleBatchOpenChange(false);
+            // Read the history page as a whole. Large CSVs can contain more
+            // receipts than the page displays, and rejected rows may be absent.
+            if (result.sent > 0) reconcileHistoryList(historyRevisionBeforeSend, 'Batch CSV');
         } catch (err: any) {
             toast.error(extractErrorMessage(err, 'Batch send failed'));
         } finally {
+            batchSendInFlight.current = false;
             setBatchSending(false);
         }
     };
@@ -534,7 +651,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         { label: 'Every 12 hours', value: 'every_12h', cron: '0 */12 * * *' },
         { label: 'Daily', value: 'daily', cron: '0 9 * * *' },
         { label: 'Weekly', value: 'weekly', cron: '0 9 * * 1' },
-        { label: 'Bi-weekly', value: 'biweekly', cron: '0 9 1,15 * *' },
+        { label: 'Twice monthly (1st and 15th)', value: 'biweekly', cron: '0 9 1,15 * *' },
         { label: 'Monthly', value: 'monthly', cron: '0 9 1 * *' },
     ];
 
@@ -543,6 +660,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     const [advScheduleEnabled, setAdvScheduleEnabled] = useState(false);
     const [broadcastScheduleEnabled, setBroadcastScheduleEnabled] = useState(false);
     const [scheduleTimezone, setScheduleTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    // Each send mode owns its timing even when the template and content are shared.
+    const [bulkTimezone, setBulkTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const [broadcastTimezone, setBroadcastTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const [broadcastScheduledAt, setBroadcastScheduledAt] = useState<string>();
     const [advRecurrenceEnabled, setAdvRecurrenceEnabled] = useState(false);
     const [advRecurrencePreset, setAdvRecurrencePreset] = useState('');
 
@@ -550,8 +671,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     const [quickTo, setQuickTo] = useState('');
     const [quickToManual, setQuickToManual] = useState(false);
     const [quickTemplateId, setQuickTemplateId] = useState('');
+    const quickVariableId = React.useId();
+    const [quickBlankReview, setQuickBlankReview] = useState<string[]>([]);
     const [quickData, setQuickData] = useState<Record<string, string>>({});
     const [quickSending, setQuickSending] = useState(false);
+    const quickSendInFlight = useRef(false);
     const [quickPriority, setQuickPriority] = useState<string>('normal');
     const [quickScheduledAt, setQuickScheduledAt] = useState<string>('');
     const [quickDigestRuleId, setQuickDigestRuleId] = useState<string>('');
@@ -560,14 +684,35 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     // provider and dispatches via that provider's channel-specific renderer.
     // Sending a raw URL would route through the generic webhook provider and
     // post FRN's envelope shape — which Slack/Discord/Teams reject.
-    const [quickWebhookTarget, setQuickWebhookTarget] = useState<string>('');
+    const [quickWebhookOverride, setQuickWebhookTarget] = useState<string>('');
     const [quickRichContent, setQuickRichContent] = useState<RichContentData>(emptyRichContent());
+    const quickRichContentEpoch = useRef(0);
+    const quickRichContentDraft = quickRichContentEpoch.current;
+    const handleQuickRichContentChange = (next: RichContentData) => {
+        // An upload may finish after this draft was sent, before its editor
+        // unmounts. Only callbacks captured by the current draft may update it.
+        if (quickRichContentDraft === quickRichContentEpoch.current) {
+            setQuickRichContent(next);
+        }
+    };
     const [quickMedia, setQuickMedia] = useState<{ url: string; previewUrl: string; type: string; name: string } | null>(null);
     const [slidePreview, setSlidePreview] = useState<{ templateId: string; templateName: string; channel: string } | null>(null);
     const [previewSource, setPreviewSource] = useState<PreviewSource | null>(null);
     const [activePreviews, setActivePreviews] = useState<Record<string, { data: string; rendered: string; loading: boolean }>>({});
     const [advDigestRuleId, setAdvDigestRuleId] = useState<string>('');
-    const [advRichContent, setAdvRichContent] = useState<RichContentData>(emptyRichContent()); const [broadcastDigestRuleId, setBroadcastDigestRuleId] = useState<string>('');
+    const [advRichContent, setAdvRichContent] = useState<RichContentData>(emptyRichContent());
+    const advRichContentEpoch = useRef(0);
+    const advRichContentDraft = advRichContentEpoch.current;
+    const handleAdvRichContentChange = (next: RichContentData) => {
+        if (advRichContentDraft === advRichContentEpoch.current) {
+            setAdvRichContent(next);
+        }
+    };
+    const resetAdvRichContent = () => {
+        advRichContentEpoch.current += 1;
+        setAdvRichContent(emptyRichContent());
+    };
+    const [broadcastDigestRuleId, setBroadcastDigestRuleId] = useState<string>('');
 
     // ── Free-form WhatsApp state ──
     const [quickFreeformBody, setQuickFreeformBody] = useState('');
@@ -576,11 +721,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
     // Filtered templates by channel
     const filteredTemplates = useMemo(() => (templates || []).filter(t => t.channel === formData.channel), [templates, formData.channel]);
-
-    // Helper: check if a template selection is a Twilio Content Template
-    const isTwilioSelection = (id: string) => id.startsWith('twilio:');
-    const extractTwilioSid = (id: string) => id.slice('twilio:'.length);
-    const findTwilioTemplate = (id: string) => twilioApproved.find(t => t.sid === extractTwilioSid(id));
 
     // Helper: check if a template selection is a Meta WhatsApp Template
     const isMetaSelection = (id: string) => id.startsWith('meta:');
@@ -652,26 +792,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         return null;
     }
 
-    // Selected Twilio template (memoised) — used to drive variable inputs and preview
-    const quickSelectedTwilioTemplate = useMemo<TwilioContentTemplate | undefined>(() => {
-        if (!isTwilioSelection(quickTemplateId)) return undefined;
-        return findTwilioTemplate(quickTemplateId);
-    }, [quickTemplateId, twilioApproved]);
-
-    // Ordered list of Twilio variable keys for the selected template
-    const quickTwilioVariableKeys = useMemo<string[]>(() => {
-        if (!quickSelectedTwilioTemplate?.variables) return [];
-        // Sort numeric keys ascending, keep non-numeric in insertion order after
-        const keys = Object.keys(quickSelectedTwilioTemplate.variables);
-        const numeric = keys.filter(k => /^\d+$/.test(k)).sort((a, b) => Number(a) - Number(b));
-        const named = keys.filter(k => !/^\d+$/.test(k));
-        return [...numeric, ...named];
-    }, [quickSelectedTwilioTemplate]);
-
-    // Inline Twilio preview toggle (does not reuse EditablePreviewPanel since Twilio
-    // content lives locally and doesn't need a server render call)
-    const [twilioPreviewOpen, setTwilioPreviewOpen] = useState(false);
-
     // Selected Meta template (memoised) — used to drive variable inputs and preview
     const quickSelectedMetaTemplate = useMemo(() => {
         if (!isMetaSelection(quickTemplateId)) return undefined;
@@ -685,26 +805,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
     const [quickMetaPreviewOpen, setQuickMetaPreviewOpen] = useState(false);
 
-    // Form tabs (Bulk Send + Broadcast) share formData.template_id. Twilio/Meta vars live
-    // in separate records so they can drive both variable inputs and the inline preview
-    const [formTwilioVars, setFormTwilioVars] = useState<Record<string, string>>({});
-    const [formTwilioPreviewOpen, setFormTwilioPreviewOpen] = useState(false);
-
     const [formMetaVars, setFormMetaVars] = useState<Record<string, string>>({});
     const [formMetaPreviewOpen, setFormMetaPreviewOpen] = useState(false);
-
-    const formSelectedTwilioTemplate = useMemo<TwilioContentTemplate | undefined>(() => {
-        if (!isTwilioSelection(formData.template_id || '')) return undefined;
-        return findTwilioTemplate(formData.template_id!);
-    }, [formData.template_id, twilioApproved]);
-
-    const formTwilioVariableKeys = useMemo<string[]>(() => {
-        if (!formSelectedTwilioTemplate?.variables) return [];
-        const keys = Object.keys(formSelectedTwilioTemplate.variables);
-        const numeric = keys.filter(k => /^\d+$/.test(k)).sort((a, b) => Number(a) - Number(b));
-        const named = keys.filter(k => !/^\d+$/.test(k));
-        return [...numeric, ...named];
-    }, [formSelectedTwilioTemplate]);
 
     const formSelectedMetaTemplate = useMemo(() => {
         if (!isMetaSelection(formData.template_id || '')) return undefined;
@@ -715,32 +817,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         return extractVariablesFromMetaTemplate(formSelectedMetaTemplate);
     }, [formSelectedMetaTemplate]);
 
-    // Auto-select first user when users load and quickTo is empty
-    useEffect(() => {
-        if (!quickTo && !quickToManual && users.length > 0) {
-            setQuickTo(users[0].user_id);
-        }
-    }, [users, quickTo, quickToManual]);
-
-    // Auto-fill name-style Twilio variables ({{first_name}}, {{last_name}},
-    // {{full_name}}, {{user_name}}, {{name}}) from the selected user. Twilio
-    // Content templates are rendered by Twilio's servers, so the backend
-    // ApplyUserAutoFill helper never sees them — this is the matching client-
-    // side pass. Numeric placeholders ({{1}}, {{2}}) are intentionally left
-    // alone; their semantics are template-specific.
-    useEffect(() => {
-        if (quickTwilioVariableKeys.length === 0) return;
-        const selectedUser = users.find(u => u.user_id === quickTo);
-        setQuickData(prev => applyUserAutoFillVars(quickTwilioVariableKeys, prev, selectedUser));
-    }, [quickTwilioVariableKeys, quickTo, users]);
-
-    useEffect(() => {
-        if (formTwilioVariableKeys.length === 0) return;
-        const selectedUser = users.find(u => u.user_id === formData.user_id);
-        setFormTwilioVars(prev => applyUserAutoFillVars(formTwilioVariableKeys, prev, selectedUser));
-    }, [formTwilioVariableKeys, formData.user_id, users]);
-
-    // Twilio variables now drive content_variables through quickData / formTwilioVars
     // directly at send time — no helper needed.
 
     // Channels that deliver to an endpoint, not a user — recipient is irrelevant.
@@ -752,8 +828,31 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     // capability matrix in documents/FILE_ATTACHMENTS_GUIDE.md.
     const ATTACHMENT_CAPABLE_CHANNELS = ['email', 'push', 'whatsapp', 'webhook', 'discord', 'slack', 'teams'];
 
+    const workflowSendWarning = !formData.workflow_trigger_id ? ''
+        : WEBHOOK_LIKE_CHANNELS.includes(formData.channel)
+            ? 'Webhook sends cannot start a workflow. Choose None under Trigger workflow after send.'
+            : advScheduleEnabled || advRecurrenceEnabled || formData.scheduled_at || formData.recurrence
+                ? 'This workflow starts immediately. Remove it or turn off scheduling and repeat.'
+                : (selectedUsers.length || (formData.user_id ? 1 : 0)) !== 1
+                    ? 'To start a workflow, select exactly one subscriber. For multiple subscribers, choose None or use Broadcast.'
+                    : '';
+
+    const broadcastBlocked = formData.channel === 'webhook'
+        || (!broadcastWorkflowTriggerId && !formData.template_id)
+        || (broadcastScheduleEnabled && !!broadcastWorkflowTriggerId);
+    const broadcastAudience = broadcastTopicKey
+        ? `subscribers of topic “${broadcastTopicKey}”`
+        : 'all users in this application';
+
     // Quick-Send: detect variables from selected template
     const quickSelectedTemplate = useMemo(() => templates.find(t => t.id === quickTemplateId), [templates, quickTemplateId]);
+    // A legacy template may name an application webhook outside the provider list.
+    // An explicit choice, however, must still be listed when we send.
+    const quickWebhookTarget = quickWebhookOverride || quickSelectedTemplate?.webhook_target || '';
+    const listedQuickTarget = quickWebhookTarget && webhooks && Object.prototype.hasOwnProperty.call(webhooks, quickWebhookTarget)
+        ? quickWebhookTarget : '';
+    const unavailableOverride = !!quickWebhookOverride && !listedQuickTarget;
+    const quickSelectedTemplateIsLinked = !!(appId && quickSelectedTemplate && quickSelectedTemplate.app_id !== appId);
     const isQuickWebhookLike = quickSelectedTemplate ? WEBHOOK_LIKE_CHANNELS.includes(quickSelectedTemplate.channel) : false;
     const quickVariables = useMemo(() => {
         const vars = quickSelectedTemplate?.variables || [];
@@ -914,6 +1013,27 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
         });
     }, [previewSource]);
 
+    // Keep delivery context outside rendered template data, including on re-render.
+    const describePreviewAudience = () => {
+        if (!previewSource) return undefined;
+        if (previewSource === 'broadcast') return `Audience: ${broadcastAudience}`;
+        const quick = previewSource === 'quick';
+        if (quick ? isQuickWebhookLike : WEBHOOK_LIKE_CHANNELS.includes(formData.channel)) {
+            const count = quick
+                ? (quickWebhookTarget && !unavailableOverride ? 1 : 0)
+                : selectedTargets.length || (formSelectedTemplate?.webhook_target ? 1 : 0);
+            return count ? `${count} webhook endpoint${count === 1 ? '' : 's'} selected` : 'No webhook endpoint selected';
+        }
+        if (!quick && selectedUsers.length > 1) return `${selectedUsers.length} subscribers selected`;
+        const target = quick ? quickTo.trim() : selectedUsers[0] || formData.user_id;
+        if (!target) return 'No recipient selected';
+        const user = quick && quickToManual ? undefined : users.find(u => u.user_id === target);
+        const recipient = user?.full_name
+            ? `${user.full_name}\n${user.email || target}`
+            : user?.email || target;
+        return `To: ${recipient}`;
+    };
+
     const renderTemplatePreview = useCallback(async (template: Template, data: Record<string, any>, source: PreviewSource) => {
         const templateId = template.id;
         const serialized = JSON.stringify(data || {}, null, 2);
@@ -1004,20 +1124,30 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
     const { user } = useAuth();
     const [isVerifyDialogOpen, setIsVerifyDialogOpen] = useState(false);
 
-    // Checks if the user needs phone verification for the current send request
+    // Customer SMS follows the application's owner policy for every credential source.
     const checkVerificationAndBlock = useCallback((channel: string) => {
-        if ((channel === 'whatsapp' || channel === 'sms') && !user?.phone_verified) {
-            setIsVerifyDialogOpen(true);
+        if (channel === 'whatsapp') {
+            toast.error('WhatsApp is upcoming and unavailable for this release.');
+            return true;
+        }
+        if (channel === 'sms' && ownerPhoneVerified !== true) {
+            if (ownerPhoneVerified === undefined || !ownerUserId) {
+                toast.error('Application owner verification status is unavailable. Reload the application before sending SMS.');
+            } else if (user?.user_id === ownerUserId) {
+                setIsVerifyDialogOpen(true);
+            } else {
+                toast.error('Ask the application owner to verify their phone before sending SMS.');
+            }
             return true;
         }
         return false;
-    }, [user]);
+    }, [user, ownerPhoneVerified, ownerUserId]);
 
-    const handleQuickSend = async () => {
+    const handleQuickSend = async (allowBlanks = false) => {
+        if (quickSendInFlight.current) return;
         const isFreeform = isFreeformWhatsApp;
-        const isTwilioCheck = !isFreeform && isTwilioSelection(quickTemplateId);
         const isMetaCheck = !isFreeform && isMetaSelection(quickTemplateId);
-        const selTpl = (isTwilioCheck || isMetaCheck || isFreeform) ? undefined : templates.find(t => t.id === quickTemplateId);
+        const selTpl = (isMetaCheck || isFreeform) ? undefined : templates.find(t => t.id === quickTemplateId);
         const isWebhookLike = selTpl ? WEBHOOK_LIKE_CHANNELS.includes(selTpl.channel) : false;
         if (!quickTemplateId || (!isWebhookLike && !isFreeform && !quickTo)) return;
         if (isFreeform && !quickTo) return;
@@ -1025,11 +1155,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             toast.error('Message body is required for free-form WhatsApp messages.');
             return;
         }
-
-        const isTwilio = isTwilioCheck;
         const isMeta = isMetaCheck;
-        const selectedTemplate = (isTwilio || isMeta || isFreeform) ? undefined : templates.find(t => t.id === quickTemplateId);
-        const channel = (isTwilio || isMeta || isFreeform) ? 'whatsapp' : (selectedTemplate?.channel || 'email');
+        const selectedTemplate = (isMeta || isFreeform) ? undefined : templates.find(t => t.id === quickTemplateId);
+        const channel = (isMeta || isFreeform) ? 'whatsapp' : (selectedTemplate?.channel || 'email');
         if (checkVerificationAndBlock(channel)) return;
 
         // Webhook routing: MUST resolve a destination endpoint. If the template
@@ -1039,31 +1167,40 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             channel === 'webhook'
                 ? (quickWebhookTarget || selectedTemplate?.webhook_target || '')
                 : '';
-        if (channel === 'webhook' && !resolvedQuickWebhookTarget) {
+        if (channel === 'webhook' && (!resolvedQuickWebhookTarget || unavailableOverride)) {
             toast.error('Select a webhook endpoint before sending.');
             return;
         }
 
-        if (quickScheduledAt && quickScheduledAt < nowInTimezone(scheduleTimezone)) {
+        if (quickScheduleEnabled && !quickScheduledAt) {
+            toast.error('Choose a send time before scheduling.');
+            return;
+        }
+        const scheduledAt = quickScheduledAt ? scheduleToISO(quickScheduledAt, scheduleTimezone) : undefined;
+        if (quickScheduledAt && (!scheduledAt || !Number.isFinite(new Date(scheduledAt).getTime()))) {
+            toast.error('Scheduled time must be a valid date and time.');
+            return;
+        }
+        if (scheduledAt && new Date(scheduledAt) <= new Date()) {
             toast.error('Scheduled time must be in the future.');
             return;
         }
 
+        // Legacy templates may intentionally leave fields for defaults or conditional sections.
+        const blanks = selectedTemplate?.variables?.filter(key =>
+            !Object.prototype.hasOwnProperty.call(quickData, key) || !String(quickData[key] ?? '').trim());
+        if (blanks?.length && !allowBlanks) {
+            setQuickBlankReview(blanks);
+            return;
+        }
+
+        quickHistoryScope.stop?.();
+        quickHistoryScope.stop = null;
+        const historyRevisionBeforeSend = getApiQueryCacheRevision(notificationsCacheKey);
+        quickSendInFlight.current = true;
         setQuickSending(true);
         try {
-            const selectedDigestRule = quickDigestRuleId ? digestRules.find(r => r.id === quickDigestRuleId) : null;
-            const scheduledAt = quickScheduledAt ? scheduleToISO(quickScheduledAt, scheduleTimezone) : undefined;
-
-            // Build send payload — Twilio Content Template sends content_sid via data
-            const twilioTpl = isTwilio ? findTwilioTemplate(quickTemplateId) : undefined;
-            if (isTwilio && twilioTpl) {
-                const vErr = twilioVariablesIncompleteMessage(twilioTpl, quickData);
-                if (vErr) {
-                    toast.error(vErr);
-                    setQuickSending(false);
-                    return;
-                }
-            }
+            const selectedDigestRule = quickDigestRuleId && !quickSelectedTemplateIsLinked ? digestRules.find(r => r.id === quickDigestRuleId) : null;
 
             const metaTpl = isMeta ? findMetaTemplate(quickTemplateId) : undefined;
             if (isMeta && metaTpl) {
@@ -1075,16 +1212,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 }
             }
 
-            // For Twilio: quickData contains user-typed variable values keyed by variable name
-            // (e.g. "1", "2"). Bundle them into content_variables JSON string and attach
-            // content_sid. Do NOT pass the raw variable keys at the top level — the provider
-            // only reads content_sid + content_variables.
-            const sendData = isTwilio && twilioTpl
-                ? {
-                    content_sid: twilioTpl.sid,
-                    content_variables: JSON.stringify(quickData || {}),
-                }
-                : isMeta && metaTpl
+            const sendData = isMeta && metaTpl
                     ? buildMetaWhatsappTemplateData(
                         metaTpl.name,
                         metaTpl.language || 'en_US',
@@ -1108,10 +1236,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                             return Object.keys(cleaned).length > 0 ? cleaned : undefined;
                         })();
 
-            await quickSendAPI.send(apiKey, {
+            const templateReference = quickSelectedTemplateIsLinked ? quickTemplateId : (selectedTemplate?.name || quickTemplateId);
+            const accepted = await quickSendAPI.send(apiKey, {
                 to: isWebhookLike ? '' : quickTo,
-                template: (isTwilio || isMeta || isFreeform) ? undefined : (quickSelectedTemplate?.name || quickTemplateId),
-                channel: (isTwilio || isMeta || isFreeform) ? 'whatsapp' : undefined,
+                template: (isMeta || isFreeform) ? undefined : templateReference,
+                channel: (isMeta || isFreeform) ? 'whatsapp' : undefined,
                 subject: isFreeform && quickFreeformTitle ? quickFreeformTitle : undefined,
                 body: isFreeform ? quickFreeformBody : undefined,
                 data: sendData,
@@ -1122,21 +1251,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 // Rich webhook content as top-level fields (backend DTO contract).
                 ...(!isRichContentEmpty(quickRichContent) ? richContentToPayload(quickRichContent) : {}),
             });
-            prependOptimisticNotifications([
-                buildOptimisticNotification({
-                    userId: quickTo,
-                    channel: (isMeta || isTwilio || isFreeform) ? 'whatsapp' : ((quickSelectedTemplate?.channel || 'email') as Notification['channel']),
-                    priority: (quickPriority || 'normal') as Notification['priority'],
-                    templateId: (isMeta || isTwilio || isFreeform) ? quickTemplateId : quickSelectedTemplate?.id,
-                    data: Object.keys(quickData).length > 0 ? quickData : undefined,
-                    scheduledAt,
-                    metadata: selectedDigestRule ? { digest_key: selectedDigestRule.digest_key } : undefined,
-                }),
-            ]);
-            toast.success('Notification sent!');
+            toast.success('Notification accepted. Check delivery status in history.');
             setQuickTo('');
             setQuickTemplateId('');
             setQuickData({});
+            quickRichContentEpoch.current += 1;
+            setQuickRichContent(emptyRichContent());
             setQuickPriority('normal');
             setQuickScheduledAt('');
             setQuickScheduleEnabled(false);
@@ -1149,27 +1269,74 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 URL.revokeObjectURL(quickMedia.previewUrl);
             }
             setQuickMedia(null);
+            const canRevalidate = quickHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === historyRevisionBeforeSend;
+            expireApiQueryCache(`notifs-${apiKey}-`);
+            if (canRevalidate && accepted?.notification_id) {
+                let expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
+                quickHistoryScope.stop = startHistoryRevalidation({
+                    delays: scheduledAt || selectedDigestRule ? undefined : [500, 1000, 2000, 4000, 8000],
+                    continueWhile: stored => ['pending', 'queued', 'processing'].includes(stored.status),
+                    read: async () => {
+                        const stored = await notificationsAPI.get(apiKey, accepted.notification_id);
+                        if (stored.notification_id !== accepted.notification_id
+                            || (accepted.user_id !== undefined && (stored.user_id || '') !== accepted.user_id)
+                            || (accepted.channel !== undefined && stored.channel !== accepted.channel)) {
+                            throw new Error('Created notification readback did not match its receipt');
+                        }
+                        return stored;
+                    },
+                    isCurrent: () => quickHistoryScope.active && getApiQueryCacheRevision(notificationsCacheKey) === expectedRevision,
+                    apply: result => {
+                        mutateApiQueryCache<{ notifications: Notification[]; total: number }>(notificationsCacheKey,
+                            current => upsertCreatedHistory(current, result, page, pageSize, filters));
+                        expectedRevision = getApiQueryCacheRevision(notificationsCacheKey);
+                    },
+                    onError: () => toast.warning('Notification accepted, but history could not refresh yet. Use Refresh to check status.'),
+                });
+            }
         } catch (error) {
             const msg = extractErrorMessage(error, 'Quick-send failed');
             if (msg.includes('phone_verification_required')) {
-                toast.error(`${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} failed: Please verify your phone number in the Profile menu (top left) to use system credentials.`);
+                toast.error(`${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} failed: The application owner must verify their phone before sending SMS.`);
             } else {
                 toast.error(msg);
             }
         } finally {
+            quickSendInFlight.current = false;
             setQuickSending(false);
         }
     };
 
-
-
     const handleBroadcastSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (broadcastBlocked) return;
         setConfirmingBroadcast(true);
     };
 
     const executeBroadcast = async () => {
-        if (formData.scheduled_at && new Date(formData.scheduled_at) <= new Date()) {
+        // Bulk Send may leave a webhook draft. Broadcast never targets endpoints.
+        if (formData.channel === 'webhook') {
+            toast.error('Use Bulk Send for webhook endpoints or choose a broadcast channel.');
+            setConfirmingBroadcast(false);
+            return;
+        }
+        if (broadcastWorkflowTriggerId && broadcastScheduleEnabled) {
+            toast.error('Workflow broadcasts run immediately. Turn off scheduling or remove the workflow.');
+            setConfirmingBroadcast(false);
+            return;
+        }
+        const scheduledAt = broadcastScheduleEnabled ? broadcastScheduledAt : undefined;
+        if (broadcastScheduleEnabled && !scheduledAt) {
+            toast.error('Choose a send time before scheduling.');
+            setConfirmingBroadcast(false);
+            return;
+        }
+        if (scheduledAt && !Number.isFinite(new Date(scheduledAt).getTime())) {
+            toast.error('Scheduled time must be a valid date and time.');
+            setConfirmingBroadcast(false);
+            return;
+        }
+        if (scheduledAt && new Date(scheduledAt) <= new Date()) {
             toast.error('Scheduled time must be in the future.');
             setConfirmingBroadcast(false);
             return;
@@ -1179,6 +1346,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
         setConfirmingBroadcast(false);
         setIsSubmitting(true);
+        advancedHistoryScope.stop?.();
+        advancedHistoryScope.stop = null;
+        const historyRevisionBeforeSend = getApiQueryCacheRevision(notificationsCacheKey);
 
         try {
             const customData = parseCustomData(dataInput);
@@ -1189,30 +1359,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             }
 
             const useWorkflow = !!broadcastWorkflowTriggerId;
-            const isTwilio = isTwilioSelection(formData.template_id || '');
             const isMeta = isMetaSelection(formData.template_id || '');
             if (!useWorkflow && !formData.template_id) {
                 toast.error('Select a template or a workflow to trigger');
                 setIsSubmitting(false);
                 return;
             }
-
-            const twilioTpl = isTwilio ? findTwilioTemplate(formData.template_id!) : undefined;
             const metaTpl = isMeta ? findMetaTemplate(formData.template_id!) : undefined;
             const broadcastDigestRule = broadcastDigestRuleId ? digestRules.find(r => r.id === broadcastDigestRuleId) : null;
-            
-            const twilioPayload = isTwilio && twilioTpl ? {
-                content_sid: twilioTpl.sid,
-                content_variables: JSON.stringify(formTwilioVars || {}),
-            } : null;
-            if (isTwilio && twilioTpl) {
-                const vErr = twilioVariablesIncompleteMessage(twilioTpl, formTwilioVars);
-                if (vErr) {
-                    toast.error(vErr);
-                    setIsSubmitting(false);
-                    return;
-                }
-            }
 
             const metaPayload = isMeta && metaTpl ? buildMetaWhatsappTemplateData(
                 metaTpl.name,
@@ -1230,9 +1384,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             }
 
             let mergedData = customData as Record<string, unknown>;
-            if (isTwilio && twilioPayload) {
-                mergedData = mergeTwilioData(mergedData, twilioPayload);
-            } else if (isMeta && metaPayload) {
+            if (isMeta && metaPayload) {
                 mergedData = mergeMetaData(mergedData, metaPayload);
             }
 
@@ -1240,77 +1392,71 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             const payload: BroadcastNotificationRequest = {
                 channel: formData.channel,
                 priority: formData.priority,
-                template_id: (useWorkflow || isTwilio || isMeta) ? undefined : formData.template_id,
+                template_id: (useWorkflow || isMeta) ? undefined : formData.template_id,
                 data: mergedData,
-                scheduled_at: formData.scheduled_at,
+                scheduled_at: scheduledAt,
                 workflow_trigger_id: broadcastWorkflowTriggerId || undefined,
                 topic_key: broadcastTopicKey || undefined,
                 metadata: broadcastDigestRule ? { digest_key: broadcastDigestRule.digest_key } : undefined,
                 ...richPayload,
             };
 
-            // Webhook broadcasts are not a "fan-out to users" operation; they are
-            // a single delivery to one (or more) webhook endpoints.
-            if (payload.channel === 'webhook') {
-                const pinned = formSelectedTemplate?.webhook_target || '';
-                const targets = selectedTargets.length > 0 ? selectedTargets : (pinned ? [pinned] : []);
-                if (targets.length === 0) {
-                    toast.error('Select at least one webhook endpoint.');
-                    setIsSubmitting(false);
-                    return;
-                }
-                const sendPromises = targets.map((t) =>
-                    notificationsAPI.send(apiKey, {
-                        user_id: '',
-                        channel: 'webhook',
-                        priority: payload.priority as any,
-                        template_id: payload.template_id,
-                        data: payload.data,
-                        scheduled_at: payload.scheduled_at,
-                        metadata: payload.metadata,
-                        webhook_target: t,
-                        ...richPayload,
-                    })
-                );
-                await Promise.all(sendPromises);
-            } else {
-                const body = JSON.stringify(payload);
-                if (!broadcastAttempt.current || broadcastAttempt.current.body !== body) {
-                    const key = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-                        ? crypto.randomUUID() : `broadcast-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-                    broadcastAttempt.current = { body, key };
-                }
-                const result = await notificationsAPI.broadcast(apiKey, payload, broadcastAttempt.current.key);
-                if (result?.partial === true || (typeof result?.unknown === 'number' && result.unknown > 0)) {
-                    const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString() : 'unknown';
-                    const message = `Broadcast partially accepted: ${count(result.sent)} accepted, ${count(result.rejected ?? 0)} rejected, ${count(result.unknown ?? 0)} unknown, ${count(result.not_attempted ?? 0)} not attempted. Review operation ${result.operation_id ?? 'in notification history'} before another broadcast.`;
-                    setBroadcastOutcome(message);
-                    toast.warning(message);
-                    refresh();
-                    return;
-                }
-                broadcastAttempt.current = null;
-                setBroadcastOutcome('');
+            let refreshFromList = true;
+            const body = JSON.stringify(payload);
+            if (!broadcastAttempt.current || broadcastAttempt.current.body !== body) {
+                const key = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                    ? crypto.randomUUID() : `broadcast-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+                broadcastAttempt.current = { body, key };
             }
+            const result = await notificationsAPI.broadcast(apiKey, payload, broadcastAttempt.current.key);
+            if (!useWorkflow) {
+                // Full success normally has no recipient outcomes; partial
+                // outcomes may be capped. Reconcile the actual scoped page.
+                reconcileHistoryList(historyRevisionBeforeSend, 'Broadcast');
+                refreshFromList = false;
+            }
+            if (result?.partial === true || (typeof result?.unknown === 'number' && result.unknown > 0)) {
+                const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString() : 'unknown';
+                const message = useWorkflow
+                    ? `Workflows started for ${count(result.sent)} of ${count(result.total)} recipients. ${count(result.rejected ?? 0)} rejected, ${count(result.unknown ?? 0)} unknown. Check workflow history before retrying.${result.operation_id ? ' Operation ' + result.operation_id : ''}`
+                    : `Broadcast partially accepted: ${count(result.sent)} accepted, ${count(result.rejected ?? 0)} rejected, ${count(result.unknown ?? 0)} unknown, ${count(result.not_attempted ?? 0)} not attempted. Review operation ${result.operation_id ?? 'in notification history'} before another broadcast.`;
+                setBroadcastOutcome(message);
+                toast.warning(message);
+                if (refreshFromList) refresh();
+                return;
+            }
+            broadcastAttempt.current = null;
+            if (result?.total === 0 && result.sent === 0) {
+                const message = useWorkflow ? 'No recipients. No workflows started.' : 'No recipients. No notifications sent.';
+                setBroadcastOutcome(message);
+                toast.warning(message);
+                return;
+            }
+            setBroadcastOutcome('');
 
-            setFormData(createEmptyForm());
+            resetAdvRichContent();
+            setBroadcastScheduledAt(undefined);
+            setBroadcastScheduleEnabled(false);
+            setFormData(previous => ({
+                ...createEmptyForm(),
+                scheduled_at: previous.scheduled_at,
+                recurrence: previous.recurrence,
+            }));
             setDataInput('');
             setBroadcastWorkflowTriggerId('');
             setBroadcastTopicKey('');
             setBroadcastDigestRuleId('');
-            setFormTwilioVars({});
-            setFormTwilioPreviewOpen(false);
             setFormMetaVars({});
             setFormMetaPreviewOpen(false);
             clearFormMedia();
-            refresh();
+            if (refreshFromList) refresh();
             toast.success(useWorkflow ? 'Workflows triggered successfully.' : 'Broadcast initiated successfully.');
         } catch (error) {
             console.error('Failed to broadcast notification:', error);
 			if (broadcastAttempt.current) setBroadcastOutcome('Broadcast response unavailable. Retry this same attempt to check its receipt; review the outcome before starting another broadcast.');
             const msg = extractErrorMessage(error, 'Failed to broadcast notification');
             if (msg.includes('phone_verification_required')) {
-                toast.error(`${formData.channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} failed: Please verify your phone number in the Profile menu (top left) to use system credentials.`);
+                toast.error(`${formData.channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} failed: The application owner must verify their phone before sending SMS.`);
             } else {
                 toast.error(msg);
             }
@@ -1321,14 +1467,46 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 
     const handleSendNotification = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (advSendInFlight.current) return;
+        if (formData.workflow_trigger_id && workflowSendWarning) {
+            toast.error(workflowSendWarning);
+            return;
+        }
 
+        if (advScheduleEnabled && !formData.scheduled_at) {
+            toast.error('Choose a send time before scheduling.');
+            return;
+        }
+        if (formData.scheduled_at && !Number.isFinite(new Date(formData.scheduled_at).getTime())) {
+            toast.error('Scheduled time must be a valid date and time.');
+            return;
+        }
         if (formData.scheduled_at && new Date(formData.scheduled_at) <= new Date()) {
             toast.error('Scheduled time must be in the future.');
             return;
         }
 
+        const limit = formData.recurrence?.count;
+        if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
+            toast.error('Max occurrences must be a whole number of at least 1.');
+            return;
+        }
+        if (formData.recurrence?.end_date === '') {
+            toast.error('Choose a valid end time or remove the end date.');
+            return;
+        }
+        if (advRecurrenceEnabled && !formData.recurrence?.cron_expression) {
+            toast.error('Choose a repeat frequency before scheduling.');
+            return;
+        }
+
         if (checkVerificationAndBlock(formData.channel)) return;
 
+        advSendInFlight.current = true;
+        setAdvSending(true);
+        advancedHistoryScope.stop?.();
+        advancedHistoryScope.stop = null;
+        const historyRevisionBeforeSend = getApiQueryCacheRevision(notificationsCacheKey);
         try {
             const customData = parseCustomData(dataInput);
             if (customData === null) {
@@ -1348,22 +1526,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             }
 
             const advDigestRule = advDigestRuleId ? digestRules.find(r => r.id === advDigestRuleId) : null;
-            const isTwilio = isTwilioSelection(formData.template_id || '');
             const isMeta = isMetaSelection(formData.template_id || '');
-            const twilioTpl = isTwilio ? findTwilioTemplate(formData.template_id!) : undefined;
             const metaTpl = isMeta ? findMetaTemplate(formData.template_id!) : undefined;
-            
-            const twilioPayload = isTwilio && twilioTpl ? {
-                content_sid: twilioTpl.sid,
-                content_variables: JSON.stringify(formTwilioVars || {}),
-            } : null;
-            if (isTwilio && twilioTpl) {
-                const vErr = twilioVariablesIncompleteMessage(twilioTpl, formTwilioVars);
-                if (vErr) {
-                    toast.error(vErr);
-                    return;
-                }
-            }
 
             const metaPayload = isMeta && metaTpl ? buildMetaWhatsappTemplateData(
                 metaTpl.name,
@@ -1380,9 +1544,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
             }
 
             let finalData = customData as Record<string, unknown>;
-            if (isTwilio && twilioPayload) {
-                finalData = mergeTwilioData(finalData, twilioPayload);
-            } else if (isMeta && metaPayload) {
+            if (isMeta && metaPayload) {
                 finalData = mergeMetaData(finalData, metaPayload);
             }
 
@@ -1391,7 +1553,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 user_id: '',
                 channel: formData.channel,
                 priority: formData.priority,
-                template_id: (isTwilio || isMeta) ? undefined : (formData.template_id || undefined),
+                template_id: (isMeta) ? undefined : (formData.template_id || undefined),
                 data: finalData,
                 scheduled_at: formData.scheduled_at,
                 recurrence: formData.recurrence,
@@ -1408,132 +1570,107 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 const sendPromises = targets.map((target) =>
                     notificationsAPI.send(apiKey, { ...payload, webhook_target: target })
                 );
-                await Promise.all(sendPromises);
-                prependOptimisticNotifications(
-                    targets.map((target) =>
-                        buildOptimisticNotification({
-                            userId: `webhook:${target}`,
-                            channel: payload.channel,
-                            priority: payload.priority,
-                            templateId: payload.template_id,
-                            data: customData,
-                            scheduledAt: payload.scheduled_at,
-                            metadata: {
-                                ...(payload.metadata || {}),
-                                webhook_target: target,
-                            },
-                        })
-                    )
-                );
+                // Keep the submit guard until every launched endpoint finishes,
+                // even when an earlier endpoint has already failed.
+                const outcomes = await Promise.allSettled(sendPromises);
+                reconcileAdvancedHistory(outcomes.flatMap(outcome => outcome.status === 'fulfilled' && outcome.value ? [outcome.value] : []), historyRevisionBeforeSend);
+                const failed = outcomes.find(outcome => outcome.status === 'rejected');
+                if (failed?.status === 'rejected') throw failed.reason;
             } else if (userIds.length > 1) {
-                await notificationsAPI.sendBulk(apiKey, {
+                const result = await notificationsAPI.sendBulk(apiKey, {
                     user_ids: userIds,
                     channel: payload.channel,
                     priority: payload.priority,
                     template_id: payload.template_id,
+                    scheduled_at: payload.scheduled_at,
+                    recurrence: payload.recurrence,
                     data: payload.data,
                     metadata: payload.metadata,
                     media_url: payload.media_url,
                     // Rich webhook content propagates to bulk recipients identically.
                     ...richPayload,
                 });
-                prependOptimisticNotifications(
-                    userIds.map((uid) =>
-                        buildOptimisticNotification({
-                            userId: uid,
-                            channel: payload.channel,
-                            priority: payload.priority,
-                            templateId: payload.template_id,
-                            data: customData,
-                            scheduledAt: payload.scheduled_at,
-                            metadata: payload.metadata,
-                        })
-                    )
-                );
+                reconcileAdvancedHistory(Array.isArray(result?.items) ? result.items : [], historyRevisionBeforeSend);
+                if (Number.isSafeInteger(result?.sent) && Number.isSafeInteger(result?.total)
+                    && result.sent >= 0 && result.total > result.sent) {
+                    toast.warning(`${result.sent} of ${result.total} accepted. Review recipients and delivery history before sending again.`);
+                    return;
+                }
             } else {
                 const singleUserId = userIds[0] || formData.user_id;
-                await notificationsAPI.send(apiKey, { ...payload, user_id: singleUserId });
-                prependOptimisticNotifications([
-                    buildOptimisticNotification({
-                        userId: singleUserId,
-                        channel: payload.channel,
-                        priority: payload.priority,
-                        templateId: payload.template_id,
-                        data: customData,
-                        scheduledAt: payload.scheduled_at,
-                        metadata: payload.metadata,
-                    }),
-                ]);
+                const accepted = await notificationsAPI.send(apiKey, { ...payload, user_id: singleUserId });
+                reconcileAdvancedHistory(accepted ? [accepted] : [], historyRevisionBeforeSend);
             }
 
+            resetAdvRichContent();
             setShowSendForm(false);
             setFormData(createEmptyForm());
             setSelectedUsers([]);
             setSelectedTargets([]);
             setDataInput('');
             setAdvDigestRuleId('');
-            setFormTwilioVars({});
-            setFormTwilioPreviewOpen(false);
             clearFormMedia();
-            toast.success('Notification(s) sent successfully!');
+            toast.success('Notifications accepted. Check delivery status in history.');
         } catch (error) {
             console.error('Failed to send notification:', error);
             const msg = extractErrorMessage(error, 'Failed to send notification');
             if (msg.includes('phone_verification_required')) {
-                toast.error(`${formData.channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} failed: Please verify your phone number in the Profile menu (top left) to use system credentials.`);
+                toast.error(`${formData.channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} failed: The application owner must verify their phone before sending SMS.`);
             } else {
                 toast.error(msg);
             }
+        } finally {
+            advSendInFlight.current = false;
+            setAdvSending(false);
         }
     };
 
     const getStatusBadgeClass = (status: string) => {
         switch (status?.toLowerCase()) {
-            case 'sent': return 'bg-green-100 text-green-700 border-green-300';
-            case 'failed': return 'bg-red-100 text-red-700 border-red-300';
-            case 'pending': return 'bg-yellow-100 text-yellow-700 border-yellow-300';
-            case 'queued': return 'bg-blue-100 text-blue-700 border-blue-300';
-            case 'digested': return 'bg-cyan-100 text-cyan-700 border-cyan-300';
-            case 'delivered': return 'bg-teal-100 text-teal-700 border-teal-300';
-            case 'snoozed': return 'bg-purple-100 text-purple-700 border-purple-300';
-            case 'archived': return 'bg-gray-100 text-gray-500 border-gray-300';
-            case 'read': return 'bg-sky-100 text-sky-700 border-sky-300';
+            case 'sent': return 'bg-green-100 text-green-800 border-green-300';
+            case 'failed': return 'bg-red-100 text-red-800 border-red-300';
+            case 'pending': return 'bg-yellow-100 text-yellow-800 border-yellow-300';
+            case 'queued': return 'bg-blue-100 text-blue-800 border-blue-300';
+            case 'digested': return 'bg-cyan-100 text-cyan-800 border-cyan-300';
+            case 'delivered': return 'bg-teal-100 text-teal-800 border-teal-300';
+            case 'snoozed': return 'bg-purple-100 text-purple-800 border-purple-300';
+            case 'archived': return 'bg-gray-100 text-gray-800 border-gray-300';
+            case 'read': return 'bg-sky-100 text-sky-800 border-sky-300';
             case 'dead_letter': return 'bg-red-200 text-red-800 border-red-400';
             default: return 'bg-gray-100 text-gray-700 border-gray-300';
         }
     };
-
-    if (loading) return <div className="flex justify-center py-4">Loading notifications...</div>;
 
     return (
         <Card>
             <CardHeader>
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
                     <CardTitle>Notifications</CardTitle>
-                    <div className="flex items-center gap-2 flex-wrap">
-                        <Button variant="outline" size="sm" onClick={handleMarkAllRead} disabled={bulkActing || notifications.length === 0} title="Mark all notifications as read">
-                            <CheckSquare className="h-3.5 w-3.5 mr-1.5" />Mark All Read
+                    {canWrite && <div className="grid grid-cols-1 min-[390px]:grid-cols-2 gap-2 max-sm:[&>button:last-child]:col-span-full sm:flex sm:flex-wrap sm:items-center sm:justify-end">
+                        <Button variant="outline" size="sm" className="min-h-11" onClick={handleMarkPageRead} disabled={bulkActing || !notifications.some(item => item.user_id && (item.status === 'sent' || item.status === 'delivered'))} title="Mark unread sent or delivered notifications on this page as read">
+                            <CheckSquare className="h-3.5 w-3.5 sm:mr-1.5" />Mark page read
                         </Button>
-                        <Button variant="outline" size="sm" onClick={() => setShowBatchSend(true)} title="Upload CSV to send batch notifications">
-                            <Send className="h-3.5 w-3.5 mr-1.5" />Batch CSV Upload
+                        <Button variant="outline" size="sm" className="min-h-11" onClick={() => setShowBatchSend(true)} title="Upload CSV to send batch notifications">
+                            <Send className="h-3.5 w-3.5 sm:mr-1.5" />Batch CSV Upload
                         </Button>
                         <Button
                             size="sm"
+                            className="min-h-11"
                             variant={showSendForm ? "outline" : "default"}
                             onClick={() => setShowSendForm(!showSendForm)}
                         >
                             {showSendForm ? 'Hide Send Form' : 'Create Notification'}
                         </Button>
-                    </div>
+                    </div>}
                 </div>
             </CardHeader>
             <CardContent>
-                {showSendForm && (
-                    <Tabs defaultValue="quick" className="mb-8">
-                        <TabsList >
-                            <TabsTrigger value="quick">Quick Send</TabsTrigger>
-                            <TabsTrigger value="advanced">Bulk Send</TabsTrigger>
-                            <TabsTrigger value="broadcast">Broadcast</TabsTrigger>
+                {canWrite && showSendForm && (
+                    <Tabs defaultValue="quick" onValueChange={() => setConfirmingBroadcast(false)} className="mb-8 min-w-0 [&_[data-slot=tabs-content]]:min-w-0">
+                        <TabsList className="grid min-h-[50px] w-full grid-cols-3 sm:w-fit">
+                            <TabsTrigger className="min-h-11 min-w-0 max-sm:whitespace-normal max-sm:px-1 max-sm:text-xs" value="quick">Quick Send</TabsTrigger>
+                            <TabsTrigger className="min-h-11 min-w-0 max-sm:whitespace-normal max-sm:px-1 max-sm:text-xs" value="advanced">Bulk Send</TabsTrigger>
+                            <TabsTrigger className="min-h-11 min-w-0 max-sm:whitespace-normal max-sm:px-1 max-sm:text-xs" value="broadcast">Broadcast</TabsTrigger>
                         </TabsList>
 
                         {/* ── Quick Send Tab ── */}
@@ -1557,7 +1694,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 />
                                                 <button
                                                     type="button"
-                                                    className="text-xs text-primary hover:underline"
+                                                    className="min-h-11 text-left text-xs text-primary hover:underline"
                                                     onClick={() => setQuickToManual(false)}
                                                 >
                                                     ← Back to user list
@@ -1566,6 +1703,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         ) : (
                                             <>
                                                 <UserSearchSelect
+                                                    id="quickTo"
                                                     apiKey={apiKey}
                                                     value={isQuickWebhookLike ? '' : quickTo}
                                                     onChange={setQuickTo}
@@ -1574,7 +1712,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 />
                                                 <button
                                                     type="button"
-                                                    className="text-xs text-muted-foreground hover:text-primary hover:underline"
+                                                    className="min-h-11 text-left text-xs text-muted-foreground hover:text-primary hover:underline"
                                                     onClick={() => { setQuickToManual(true); setQuickTo(''); }}
                                                 >
                                                     Enter email or ID manually
@@ -1583,24 +1721,13 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         )}
                                     </div>
                                     <div className="space-y-2">
-                                                                             <Select value={quickTemplateId} onValueChange={(value) => {
+                                        <Label htmlFor="quickTemplate">Template</Label>
+                                        <Select value={quickTemplateId} onValueChange={(value) => {
 
+                                            if (value !== quickTemplateId) setQuickWebhookTarget('');
                                             setQuickTemplateId(value);
-                                            setTwilioPreviewOpen(false);
                                             setQuickMetaPreviewOpen(false);
-                                            if (isTwilioSelection(value)) {
-                                                const tpl = findTwilioTemplate(value);
-                                                // Seed quickData with one empty entry per Twilio variable key
-                                                // so the variable-input grid picks them up. content_sid is
-                                                // injected at send time in handleQuickSend.
-                                                if (tpl?.variables) {
-                                                    const seed: Record<string, string> = {};
-                                                    for (const k of Object.keys(tpl.variables)) seed[k] = '';
-                                                    setQuickData(seed);
-                                                } else {
-                                                    setQuickData({});
-                                                }
-                                            } else if (isMetaSelection(value)) {
+                                            if (isMetaSelection(value)) {
                                                 const tpl = findMetaTemplate(value);
                                                 const keys = extractVariablesFromMetaTemplate(tpl);
                                                 const seed: Record<string, string> = {};
@@ -1629,23 +1756,16 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 }
                                             }
                                         }}>
-                                            <SelectTrigger>
+                                            <SelectTrigger id="quickTemplate" className={NOTIFICATION_SELECT_CLASS}>
                                                 <SelectValue placeholder="Select a template" />
                                             </SelectTrigger>
-                                            <SelectContent>
+                                            <NotificationOptions>
                                                 {(templates || []).map(t => (
-                                                    <SelectItem key={t.id} value={t.id}>{t.name} ({t.channel})</SelectItem>
+                                                    <SelectItem key={t.id} value={t.id} disabled={t.channel === 'whatsapp'}>
+                                                        {t.name} ({t.channel}{t.channel === 'whatsapp' ? ' (Upcoming)' : ''}){appId && t.app_id !== appId ? ' · Linked' : ''}
+                                                    </SelectItem>
                                                 ))}
-                                                {twilioApproved.length > 0 && (
-                                                    <>
-                                                        <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Twilio WhatsApp Templates</div>
-                                                        {twilioApproved.map(t => (
-                                                            <SelectItem key={t.sid} value={`twilio:${t.sid}`}>
-                                                                 {t.friendly_name} (whatsapp)
-                                                            </SelectItem>
-                                                        ))}
-                                                    </>
-                                                )}
+
                                                 {metaApproved.length > 0 && (
                                                     <>
                                                         <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Meta WhatsApp Templates</div>
@@ -1657,17 +1777,17 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     </>
                                                 )}
                                                 <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">WhatsApp Direct</div>
-                                                <SelectItem value="freeform:whatsapp">
-                                                    Free-form message (24h window)
+                                                <SelectItem value="freeform:whatsapp" disabled>
+                                                    WhatsApp (Upcoming)
                                                 </SelectItem>
-                                            </SelectContent>
+                                            </NotificationOptions>
                                         </Select>
                                     </div>
                                 </div>
                                 {quickVariables.length > 0 && (
                                     <div className={`${SEND_FORM_SECTION_CLASS} p-4 space-y-3`}>
                                         <div className="flex items-center justify-between">
-                                            <span className="text-sm font-medium flex items-center gap-2">
+                                            <span className="text-sm font-medium flex flex-wrap items-center gap-2">
                                                 Template Variables
                                                 <Badge variant="secondary" className="text-xs">{quickVariables.length}</Badge>
                                                 {quickSelectedTemplate?.metadata?.sample_data && (
@@ -1675,92 +1795,37 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 )}
                                             </span>
                                         </div>
-                                        {quickVariables.length <= 2 ? (
-                                            <>
-                                                <p className="text-xs text-muted-foreground">
-                                                    Fill variables directly here, or use <strong>Preview</strong> to edit in the preview panel.
-                                                </p>
-                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                                    {quickVariables.map((v) => {
-                                                        const sampleVal = quickSelectedTemplate?.metadata?.sample_data?.[v];
-                                                        const isDateVar = v.toLowerCase() === 'date';
-                                                        const currentVal = quickData[v] || '';
-                                                        return (
-                                                            <div key={v} className="space-y-1">
-                                                                <Label className="text-xs text-muted-foreground">{v}</Label>
-                                                                {isDateVar ? (
-                                                                    <Input
-                                                                        type="date"
-                                                                        value={toISODateOnly(currentVal)}
-                                                                        onChange={(e) => setQuickData((d) => ({ ...d, [v]: formatDateForTemplate(e.target.value) }))}
-                                                                        className={currentVal ? '' : 'text-muted-foreground'}
-                                                                    />
-                                                                ) : (
-                                                                    <Input
-                                                                        value={currentVal}
-                                                                        onChange={(e) => setQuickData((d) => ({ ...d, [v]: e.target.value }))}
-                                                                        placeholder={sampleVal ? String(sampleVal) : v}
-                                                                        className={currentVal ? '' : 'text-muted-foreground'}
-                                                                    />
-                                                                )}
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                            </>
-                                        ) : (
-                                            <p className="text-xs text-muted-foreground">
-                                                Fill variable values through the preview panel.
-                                            </p>
-                                        )}
-                                    </div>
-                                )}
-
-                                {/* Twilio Content Template variables + inline WhatsApp preview */}
-                                {quickSelectedTwilioTemplate && (
-                                    <div className={`${SEND_FORM_SECTION_CLASS} p-4 space-y-3`}>
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-sm font-medium flex items-center gap-2">
-                                                Template Variables
-                                                {quickTwilioVariableKeys.length > 0 && (
-                                                    <Badge variant="secondary" className="text-xs">{quickTwilioVariableKeys.length}</Badge>
-                                                )}
-                                                <span className="text-xs text-muted-foreground font-normal">• Twilio content template</span>
-                                            </span>
-                                        </div>
-                                        {quickTwilioVariableKeys.length === 0 ? (
-                                            <p className="text-xs text-muted-foreground">This template has no variables.</p>
-                                        ) : (
-                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                                {quickTwilioVariableKeys.map((k) => {
-                                                    const label = quickSelectedTwilioTemplate.variables?.[k] || k;
-                                                    const currentVal = quickData[k] || '';
-                                                    return (
-                                                        <div key={k} className="space-y-1">
-                                                            <Label className="text-xs text-muted-foreground">
-                                                                <code className="bg-muted px-1 rounded mr-1">{`{{${k}}}`}</code>
-                                                                {label !== k && <span>{label}</span>}
-                                                            </Label>
-                                                            <Input
-                                                                value={currentVal}
-                                                                onChange={(e) => setQuickData((d) => ({ ...d, [k]: e.target.value }))}
-                                                                placeholder={`Value for {{${k}}}`}
-                                                                className={currentVal ? '' : 'text-muted-foreground'}
+                                        <p className="text-xs text-muted-foreground">
+                                            Fill variables directly here, or use <strong>Preview</strong> to edit in the preview panel.
+                                        </p>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                            {quickVariables.map((v, index) => {
+                                                const fieldId = `${quickVariableId}-${index}`;
+                                                const sampleVal = quickSelectedTemplate?.metadata?.sample_data?.[v];
+                                                const isDateVar = v.toLowerCase() === 'date';
+                                                const currentVal = quickData[v] || '';
+                                                return (
+                                                    <div key={v} className="min-w-0 space-y-1">
+                                                        <Label htmlFor={fieldId} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{v}</Label>
+                                                        {isDateVar ? (
+                                                            <Input id={fieldId}
+                                                                type="date"
+                                                                value={toISODateOnly(currentVal)}
+                                                                onChange={(e) => setQuickData((d) => ({ ...d, [v]: formatDateForTemplate(e.target.value) }))}
+                                                                className={currentVal ? 'min-h-11' : 'min-h-11 text-muted-foreground'}
                                                             />
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        )}
-                                        {twilioPreviewOpen && (
-                                            <div className="pt-2 flex justify-center">
-                                                <WhatsAppPreview
-                                                    template={quickSelectedTwilioTemplate}
-                                                    variables={quickData}
-                                                    header={quickSelectedTwilioTemplate.friendly_name}
-                                                />
-                                            </div>
-                                        )}
+                                                        ) : (
+                                                            <Input id={fieldId}
+                                                                value={currentVal}
+                                                                onChange={(e) => setQuickData((d) => ({ ...d, [v]: e.target.value }))}
+                                                                placeholder={sampleVal ? String(sampleVal) : v}
+                                                                className={currentVal ? 'min-h-11' : 'min-h-11 text-muted-foreground'}
+                                                            />
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
                                 )}
 
@@ -1768,7 +1833,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                 {quickSelectedMetaTemplate && (
                                     <div className={`${SEND_FORM_SECTION_CLASS} p-4 space-y-3`}>
                                         <div className="flex items-center justify-between">
-                                            <span className="text-sm font-medium flex items-center gap-2">
+                                            <span className="text-sm font-medium flex flex-wrap items-center gap-2">
                                                 Template Variables
                                                 {quickMetaVariableKeys.length > 0 && (
                                                     <Badge variant="secondary" className="text-xs">{quickMetaVariableKeys.length}</Badge>
@@ -1841,7 +1906,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         </div>
                                     </div>
                                 )}
-                                {/* Media attachment for free-form WhatsApp or non-Twilio WhatsApp templates */}
+
                                 {(isFreeformWhatsApp || quickSelectedTemplate?.channel === 'whatsapp') && (
                                     <div className="space-y-2 border-t border-border/50 pt-4 mt-2">
                                         <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Image Attachment (optional)</Label>
@@ -1908,26 +1973,32 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         )}
                                     </div>
                                 )}
+                                {quickSelectedTemplate?.channel === 'webhook' && quickWebhookTarget && !listedQuickTarget && (
+                                    <p role="status" className="text-sm text-muted-foreground">
+                                        {unavailableOverride
+                                            ? 'The selected provider is no longer listed. Choose another provider before sending.'
+                                            : 'This template uses a destination outside the current provider list. Check the template before sending.'}
+                                    </p>
+                                )}
                                 {quickSelectedTemplate?.channel === 'webhook' && (
                                     webhooks && Object.keys(webhooks).length > 0 ? (
                                         <div className="space-y-2 border-t border-border/50 pt-4 mt-2">
-                                            <Label htmlFor="quickWebhookTarget">Webhook Endpoint</Label>
-                                            <Select value={quickWebhookTarget} onValueChange={setQuickWebhookTarget}>
-                                                <SelectTrigger>
-                                                    <SelectValue placeholder="Select webhook endpoint" />
+                                            <Label htmlFor="quickWebhookTarget">Saved webhook provider</Label>
+                                            <Select value={listedQuickTarget} onValueChange={setQuickWebhookTarget}>
+                                                <SelectTrigger id="quickWebhookTarget" className={NOTIFICATION_SELECT_CLASS}>
+                                                    <SelectValue placeholder={quickWebhookTarget && !unavailableOverride ? "Use template destination" : "Select webhook endpoint"} />
                                                 </SelectTrigger>
-                                                <SelectContent>
+                                                <NotificationOptions>
                                                     {Object.keys(webhooks).map((name) => (
                                                         <SelectItem key={name} value={name}>{name}</SelectItem>
                                                     ))}
-                                                </SelectContent>
+                                                </NotificationOptions>
                                             </Select>
-                                            <p className="text-xs text-muted-foreground">The notification will be delivered to this webhook endpoint.</p>
+                                            <WebhookProviderGuidance appId={appId} loading={providersLoading} error={providersError} />
                                         </div>
                                     ) : (
                                         <div className="rounded-md border border-dashed border-border bg-muted/30 p-4 text-center mt-2">
-                                            <p className="text-sm text-muted-foreground">No webhook endpoints configured.</p>
-                                            <p className="text-xs text-muted-foreground mt-1">Go to the <strong>Providers</strong> tab to add webhook endpoints.</p>
+                                            <WebhookProviderGuidance appId={appId} empty loading={providersLoading} error={providersError} />
                                         </div>
                                     )
                                 )}
@@ -1935,31 +2006,31 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                     <div className="space-y-2">
                                         <Label htmlFor="quickPriority">Priority</Label>
                                         <Select value={quickPriority} onValueChange={setQuickPriority}>
-                                            <SelectTrigger>
+                                            <SelectTrigger id="quickPriority" className={NOTIFICATION_SELECT_CLASS}>
                                                 <SelectValue />
                                             </SelectTrigger>
-                                            <SelectContent>
+                                            <NotificationOptions>
                                                 <SelectItem value="low">Low</SelectItem>
                                                 <SelectItem value="normal">Normal</SelectItem>
                                                 <SelectItem value="high">High</SelectItem>
                                                 <SelectItem value="critical">Critical</SelectItem>
-                                            </SelectContent>
+                                            </NotificationOptions>
                                         </Select>
                                     </div>
                                 </div>
 
                                 {/* Digest rule (batch notifications) */}
-                                {digestRules.length > 0 && quickSelectedTemplate && (
+                                {digestRules.length > 0 && quickSelectedTemplate && !quickSelectedTemplateIsLinked && (
                                     <div className="space-y-2">
-                                        <Label className="flex items-center gap-1.5">
+                                        <Label htmlFor="quickDigestRule" className="flex items-center gap-1.5">
                                             <Layers className="h-3.5 w-3.5" />
                                             Use digest rule
                                         </Label>
                                         <Select value={quickDigestRuleId || '__none__'} onValueChange={v => setQuickDigestRuleId(v === '__none__' ? '' : v)}>
-                                            <SelectTrigger>
+                                            <SelectTrigger id="quickDigestRule" className={NOTIFICATION_SELECT_CLASS}>
                                                 <SelectValue placeholder="Send immediately (no batching)" />
                                             </SelectTrigger>
-                                            <SelectContent>
+                                            <NotificationOptions>
                                                 <SelectItem value="__none__">Send immediately (no batching)</SelectItem>
                                                 {(digestRules || [])
                                                     .filter(r => r.status === 'active' && r.channel === (quickSelectedTemplate?.channel || 'email'))
@@ -1968,7 +2039,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                             {r.name} ({r.digest_key}, {r.window})
                                                         </SelectItem>
                                                     ))}
-                                            </SelectContent>
+                                            </NotificationOptions>
                                         </Select>
                                         <p className="text-xs text-muted-foreground">Batch this notification with others for the same user. One digest rule at a time.</p>
                                     </div>
@@ -1994,10 +2065,13 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         </div>
                                     </button>
                                     {quickScheduleEnabled && (
-                                        <div className="px-4 pb-4 pt-1 space-y-2">
+                                        <div className="px-2 sm:px-4 pb-4 pt-1 space-y-2">
+                                            <Label htmlFor="quickScheduledAt">Send at</Label>
                                             <Input
                                                 id="quickScheduledAt"
                                                 type="datetime-local"
+                                                className="min-h-11 min-w-0 w-full max-sm:px-1 max-sm:text-xs"
+                                                required
                                                 min={nowInTimezone(scheduleTimezone)}
                                                 value={quickScheduledAt}
                                                 onChange={e => setQuickScheduledAt(e.target.value)}
@@ -2015,13 +2089,9 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                     )}
                                 </div>
 
-                                {/* Rich Content Editor — reused for FRN templates, Twilio WhatsApp
-                                    Content templates, and freeform WhatsApp. The Twilio and freeform
-                                    paths target the whatsapp channel, which the worker's
-                                    AttachmentResolver supports. */}
                                 {(() => {
                                     const quickEffectiveChannel: string | undefined =
-                                        (quickSelectedTwilioTemplate || isFreeformWhatsApp)
+                                        (isFreeformWhatsApp)
                                             ? 'whatsapp'
                                             : quickSelectedTemplate?.channel;
                                     if (!quickEffectiveChannel || !ATTACHMENT_CAPABLE_CHANNELS.includes(quickEffectiveChannel)) {
@@ -2029,7 +2099,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                     }
                                     return (
                                         <div className="space-y-3 border-t border-border/50 pt-4 mt-2">
-                                            <RichContentEditor value={quickRichContent} onChange={setQuickRichContent} apiKey={apiKey} />
+                                            <RichContentEditor value={quickRichContent} onChange={handleQuickRichContentChange} apiKey={apiKey} />
                                             {!isRichContentEmpty(quickRichContent) && quickSelectedTemplate && (
                                                 <ChannelPreview
                                                     channel={quickSelectedTemplate.channel}
@@ -2044,18 +2114,16 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                     );
                                 })()}
 
-                                <div className="flex justify-end gap-2">
+                                <div className="flex flex-wrap justify-end gap-2 [&>button]:min-h-11 max-sm:[&>button]:w-full">
                                     {quickTemplateId && (
                                         <Button
                                             variant="outline"
                                             disabled={
-                                                !quickSelectedTwilioTemplate && !quickSelectedMetaTemplate &&
+                                                !quickSelectedMetaTemplate &&
                                                 (!!activePreviews[quickTemplateId]?.loading || !quickTemplateId)
                                             }
                                             onClick={() => {
-                                                if (quickSelectedTwilioTemplate) {
-                                                    setTwilioPreviewOpen((v) => !v);
-                                                } else if (quickSelectedMetaTemplate) {
+                                                if (quickSelectedMetaTemplate) {
                                                     setQuickMetaPreviewOpen((v) => !v);
                                                 } else {
                                                     renderQuickPreview();
@@ -2063,20 +2131,42 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             }}
                                         >
                                             <Eye className="w-4 h-4 mr-1" />
-                                            {quickSelectedTwilioTemplate
-                                                ? (twilioPreviewOpen ? 'Hide Preview' : 'Preview')
-                                                : quickSelectedMetaTemplate
+                                            {quickSelectedMetaTemplate
                                                     ? (quickMetaPreviewOpen ? 'Hide Preview' : 'Preview')
                                                     : (activePreviews[quickTemplateId]?.loading ? 'Rendering...' : 'Preview')}
                                         </Button>
                                     )}
-                                    <Button onClick={handleQuickSend} disabled={quickSending || (!isQuickWebhookLike && !quickTo) || !quickTemplateId}>
-                                        {quickSending ? 'Sending...' : quickScheduledAt ? 'Schedule Notification' : 'Send Notification'}
+                                    <Button className="min-h-11" aria-busy={quickSending} onClick={() => handleQuickSend()} disabled={quickSending || (!isQuickWebhookLike && !quickTo) || !quickTemplateId
+                                        || (quickSelectedTemplate?.channel === 'webhook' && (!quickWebhookTarget || unavailableOverride))}>
+                                        {quickSending ? 'Sending...' : quickScheduleEnabled ? 'Schedule Notification' : 'Send Notification'}
                                     </Button>
+                                    <Dialog open={quickBlankReview.length > 0} onOpenChange={open => {
+                                        if (!open) setQuickBlankReview([]);
+                                    }}>
+                                        <DialogContent className="max-w-md">
+                                            <DialogHeader>
+                                                <DialogTitle>Review empty template fields</DialogTitle>
+                                                <DialogDescription className="max-h-48 overflow-y-auto [overflow-wrap:anywhere]">
+                                                    No value was entered for {quickBlankReview.join(', ')}. Check the preview or continue if these fields are optional.
+                                                </DialogDescription>
+                                            </DialogHeader>
+                                            <DialogFooter>
+                                                <Button className="min-h-11" variant="outline" onClick={() => setQuickBlankReview([])}>
+                                                    Back to editing
+                                                </Button>
+                                                <Button className="min-h-11" disabled={quickSending} onClick={() => {
+                                                    setQuickBlankReview([]);
+                                                    void handleQuickSend(true);
+                                                }}>
+                                                    {quickScheduleEnabled ? 'Schedule anyway' : 'Send anyway'}
+                                                </Button>
+                                            </DialogFooter>
+                                        </DialogContent>
+                                    </Dialog>
                                 </div>
                                 <CostEstimate
                                     rates={ratesError ? null : billingRates} usage={billingUsage} billingEnabled={billingEnabled} loading={ratesLoading || billingLoading}
-                                    channel={quickSelectedTemplate?.channel || (quickSelectedTwilioTemplate || quickSelectedMetaTemplate || isFreeformWhatsApp ? 'whatsapp' : undefined)}
+                                    channel={quickSelectedTemplate?.channel || (quickSelectedMetaTemplate || isFreeformWhatsApp ? 'whatsapp' : undefined)}
                                     recipientCount={isQuickWebhookLike ? 1 : quickTo.trim() ? 1 : 0}
                                 />
                             </div>
@@ -2085,7 +2175,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                         {/* ── Bulk Send Tab ── */}
                         <TabsContent value="advanced">
                             <form onSubmit={handleSendNotification} className={SEND_FORM_SHELL_CLASS}>
-                                <p className={`${SEND_FORM_INFO_CLASS} mb-2`}>Send the <strong>same notification</strong> to multiple users at once. Select 2+ recipients to trigger a bulk send.</p>
+                                <p className={`${SEND_FORM_INFO_CLASS} mb-2`}>{formData.channel === 'webhook' ? 'Send the same notification to one or more saved webhook providers.' : <>Send the <strong>same notification</strong> to multiple users at once. Select 2+ recipients to trigger a bulk send.</>}</p>
                                 <CostEstimate
                                     rates={ratesError ? null : billingRates} usage={billingUsage} billingEnabled={billingEnabled} loading={ratesLoading || billingLoading}
                                     channel={formData.channel}
@@ -2105,10 +2195,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             onChange={setSelectedUsers}
                                             disabled={WEBHOOK_LIKE_CHANNELS.includes(formData.channel)}
                                         />
-                                        <p className="text-xs text-muted-foreground">Select notification recipients. These are users created in the Users tab.</p>
+                                        <p className="text-xs text-muted-foreground">{WEBHOOK_LIKE_CHANNELS.includes(formData.channel) ? 'Select saved providers below. No subscriber is required.' : 'Select notification recipients. These are users created in the Subscribers tab.'}</p>
                                     </div>
                                     <div className="space-y-2">
-                                        <Label htmlFor="channel">Channel</Label>
+                                        <Label htmlFor="advancedChannel">Channel</Label>
                                         <Select
                                             value={formData.channel}
                                             onValueChange={(value) => {
@@ -2130,43 +2220,20 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 }
                                             }}
                                         >
-                                            <SelectTrigger>
+                                            <SelectTrigger id="advancedChannel" className={NOTIFICATION_SELECT_CLASS}>
                                                 <SelectValue />
                                             </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="email">Email</SelectItem>
-                                                {/* <SelectItem value="push">Push</SelectItem>
-                                                */}
-                                                <SelectItem value="sms">SMS</SelectItem>
-                                                <SelectItem value="whatsapp">WhatsApp</SelectItem>
-                                                <SelectItem value="webhook">Webhook</SelectItem>
-                                                <SelectItem value="discord">Discord</SelectItem>
-                                                <SelectItem value="slack">Slack</SelectItem>
-                                                <SelectItem value="teams">Microsoft Teams</SelectItem>
-                                                <SelectItem value="in_app">In-App</SelectItem>
-                                                <SelectItem value="sse">SSE (Server-Sent Events)</SelectItem>
-                                            </SelectContent>
+                                            <NotificationOptions>
+                                                <DeliveryChannelOptions legacyChannels={templates.map(template => template.channel)} />
+                                            </NotificationOptions>
                                         </Select>
                                     </div>
                                     <div className="space-y-2">
-                                        <Label htmlFor="template">Template</Label>
+                                        <Label htmlFor="advancedTemplate">Template</Label>
                                         <Select
                                             value={formData.template_id || ''}
                                             onValueChange={(value) => {
-                                                if (isTwilioSelection(value)) {
-                                                    const tpl = findTwilioTemplate(value);
-                                                    setFormData({ ...formData, template_id: value });
-                                                    // Seed Twilio var inputs; clear JSON data block
-                                                    const seed: Record<string, string> = {};
-                                                    if (tpl?.variables) {
-                                                        for (const k of Object.keys(tpl.variables)) seed[k] = '';
-                                                    }
-                                                    setFormTwilioVars(seed);
-                                                    setFormTwilioPreviewOpen(false);
-                                                    setFormMetaVars({});
-                                                    setFormMetaPreviewOpen(false);
-                                                    setDataInput('');
-                                                } else if (isMetaSelection(value)) {
+                                                if (isMetaSelection(value)) {
                                                     const tpl = findMetaTemplate(value);
                                                     setFormData({ ...formData, template_id: value });
                                                     // Seed Meta var inputs; clear JSON data block
@@ -2174,14 +2241,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     const keys = extractVariablesFromMetaTemplate(tpl);
                                                     for (const k of keys) seed[k] = '';
                                                     setFormMetaVars(seed);
-                                                    setFormTwilioVars({});
-                                                    setFormTwilioPreviewOpen(false);
                                                     setFormMetaPreviewOpen(false);
                                                     setDataInput('');
                                                 } else {
                                                     setFormData({ ...formData, template_id: value });
-                                                    setFormTwilioVars({});
-                                                    setFormTwilioPreviewOpen(false);
                                                     setFormMetaVars({});
                                                     setFormMetaPreviewOpen(false);
                                                     const selected = templates.find(t => t.id === value);
@@ -2194,28 +2257,18 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 }
                                             }}
                                         >
-                                            <SelectTrigger>
+                                            <SelectTrigger id="advancedTemplate" className={NOTIFICATION_SELECT_CLASS}>
                                                 <SelectValue placeholder="Select a template" />
                                             </SelectTrigger>
-                                            <SelectContent>
+                                            <NotificationOptions>
                                                 {filteredTemplates.map(t => (
                                                     <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
                                                 ))}
-                                                {formData.channel === 'whatsapp' && twilioApproved.length > 0 && (
-                                                    <>
-                                                        {filteredTemplates.length > 0 && <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Twilio Content Templates</div>}
-                                                        {filteredTemplates.length === 0 && <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">Twilio Content Templates</div>}
-                                                        {twilioApproved.map(t => (
-                                                            <SelectItem key={t.sid} value={`twilio:${t.sid}`}>
-                                                                {t.friendly_name} (Twilio)
-                                                            </SelectItem>
-                                                        ))}
-                                                    </>
-                                                )}
+
                                                 {formData.channel === 'whatsapp' && metaApproved.length > 0 && (
                                                     <>
-                                                        {(filteredTemplates.length > 0 || twilioApproved.length > 0) && <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Meta WhatsApp Templates</div>}
-                                                        {(filteredTemplates.length === 0 && twilioApproved.length === 0) && <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">Meta WhatsApp Templates</div>}
+                                                        {(filteredTemplates.length > 0) && <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Meta WhatsApp Templates</div>}
+                                                        {(filteredTemplates.length === 0 && true) && <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">Meta WhatsApp Templates</div>}
                                                         {metaApproved.map(t => (
                                                             <SelectItem key={t.name} value={`meta:${t.name}`}>
                                                                 {t.name} (Meta)
@@ -2223,12 +2276,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                         ))}
                                                     </>
                                                 )}
-                                                {filteredTemplates.length === 0 && (formData.channel !== 'whatsapp' || (twilioApproved.length === 0 && metaApproved.length === 0)) && (
+                                                {filteredTemplates.length === 0 && (formData.channel !== 'whatsapp' || (metaApproved.length === 0)) && (
                                                     <div className="px-2 py-3 text-sm text-muted-foreground text-center">No templates for {formData.channel}</div>
                                                 )}
-                                            </SelectContent>
+                                            </NotificationOptions>
                                         </Select>
-                                        {filteredTemplates.length === 0 && (formData.channel !== 'whatsapp' || (twilioApproved.length === 0 && metaApproved.length === 0)) && (
+                                        {filteredTemplates.length === 0 && (formData.channel !== 'whatsapp' || (metaApproved.length === 0)) && (
                                             <p className="text-xs text-amber-600">No templates found for the &quot;{formData.channel}&quot; channel. Create one in the Templates tab.</p>
                                         )}
                                     </div>
@@ -2270,56 +2323,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     </>
                                                 ) : (
                                                     <p className="text-xs text-muted-foreground">This template has more than 2 variables. Fill values through the <strong>Preview</strong> panel.</p>
-                                                )}
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {/* Twilio Content Template variables + inline WhatsApp preview */}
-                                    {formSelectedTwilioTemplate && (
-                                        <div className="space-y-2 md:col-span-2">
-                                            <div className={`${SEND_FORM_SECTION_CLASS} p-4 space-y-3`}>
-                                                <div className="flex items-center justify-between">
-                                                    <span className="text-sm font-medium flex items-center gap-2">
-                                                        Template Variables
-                                                        {formTwilioVariableKeys.length > 0 && (
-                                                            <Badge variant="secondary" className="text-xs">{formTwilioVariableKeys.length}</Badge>
-                                                        )}
-                                                        <span className="text-xs text-muted-foreground font-normal">• Twilio content template</span>
-                                                    </span>
-                                                </div>
-                                                {formTwilioVariableKeys.length === 0 ? (
-                                                    <p className="text-xs text-muted-foreground">This template has no variables.</p>
-                                                ) : (
-                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                                        {formTwilioVariableKeys.map((k) => {
-                                                            const label = formSelectedTwilioTemplate.variables?.[k] || k;
-                                                            const currentVal = formTwilioVars[k] || '';
-                                                            return (
-                                                                <div key={k} className="space-y-1">
-                                                                    <Label className="text-xs text-muted-foreground">
-                                                                        <code className="bg-muted px-1 rounded mr-1">{`{{${k}}}`}</code>
-                                                                        {label !== k && <span>{label}</span>}
-                                                                    </Label>
-                                                                    <Input
-                                                                        value={currentVal}
-                                                                        onChange={(e) => setFormTwilioVars((d) => ({ ...d, [k]: e.target.value }))}
-                                                                        placeholder={`Value for {{${k}}}`}
-                                                                        className={currentVal ? '' : 'text-muted-foreground'}
-                                                                    />
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                )}
-                                                {formTwilioPreviewOpen && (
-                                                    <div className="pt-2 flex justify-center">
-                                                        <WhatsAppPreview
-                                                            template={formSelectedTwilioTemplate}
-                                                            variables={formTwilioVars}
-                                                            header={formSelectedTwilioTemplate.friendly_name}
-                                                        />
-                                                    </div>
                                                 )}
                                             </div>
                                         </div>
@@ -2377,24 +2380,20 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                     {formData.channel === 'webhook' && (
                                         webhooks && Object.keys(webhooks).length > 0 ? (
                                             <div className="space-y-2 md:col-span-2">
-                                                <Label>Webhook Endpoints (Select one or more)</Label>
+                                                <Label>Saved webhook providers (select one or more)</Label>
                                                 <WebhookTargetSelect
                                                     targets={Object.keys(webhooks)}
                                                     value={selectedTargets}
                                                     onChange={setSelectedTargets}
                                                 />
                                                 <p className="text-xs text-muted-foreground">
-                                                    If multiple endpoints are selected, a separate notification will be sent to each.
+                                                    If multiple providers are selected, a separate notification will be sent to each.
                                                 </p>
+                                                <WebhookProviderGuidance appId={appId} loading={providersLoading} error={providersError} />
                                             </div>
                                         ) : (
                                             <div className="md:col-span-2 rounded-md border border-dashed border-border bg-muted/30 p-4 text-center">
-                                                <p className="text-sm text-muted-foreground">
-                                                    No webhook endpoints configured.
-                                                </p>
-                                                <p className="text-xs text-muted-foreground mt-1">
-                                                    Go to the <strong>Providers</strong> tab to add webhook endpoints, then come back here to send.
-                                                </p>
+                                                <WebhookProviderGuidance appId={appId} empty loading={providersLoading} error={providersError} />
                                             </div>
                                         )
                                     )}
@@ -2413,7 +2412,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                             <UploadCloud className="h-8 w-8 text-muted-foreground" />
                                                             <span className="text-sm font-medium">Click to upload image or file</span>
                                                             <span className="text-xs text-muted-foreground">
-                                                                JPEG, PNG, GIF, WebP, PDF, MP4 — max 16 MB (Limit: 5 files)
+                                                                JPEG, PNG, GIF, WebP, PDF, MP4. Maximum 16 MB (Limit: 5 files)
                                                             </span>
                                                             <input
                                                                 multiple
@@ -2455,40 +2454,40 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                     )}
 
                                     <div className="space-y-2">
-                                        <Label htmlFor="priority">Priority</Label>
+                                        <Label htmlFor="advancedPriority">Priority</Label>
                                         <Select
                                             value={formData.priority}
                                             onValueChange={(value) => setFormData({ ...formData, priority: value as any })}
                                         >
-                                            <SelectTrigger>
+                                            <SelectTrigger id="advancedPriority" className={NOTIFICATION_SELECT_CLASS}>
                                                 <SelectValue />
                                             </SelectTrigger>
-                                            <SelectContent>
+                                            <NotificationOptions>
                                                 <SelectItem value="low">Low</SelectItem>
                                                 <SelectItem value="normal">Normal</SelectItem>
                                                 <SelectItem value="high">High</SelectItem>
                                                 <SelectItem value="critical">Critical</SelectItem>
-                                            </SelectContent>
+                                            </NotificationOptions>
                                         </Select>
                                     </div>
                                     {digestRules.length > 0 && formData.channel !== 'webhook' && (
                                         <div className="space-y-2">
-                                            <Label className="flex items-center gap-1.5">
+                                            <Label htmlFor="advancedDigestRule" className="flex items-center gap-1.5">
                                                 <Layers className="h-3.5 w-3.5" />
                                                 Use digest rule
                                             </Label>
                                             <Select value={advDigestRuleId || '__none__'} onValueChange={v => setAdvDigestRuleId(v === '__none__' ? '' : v)}>
-                                                <SelectTrigger>
+                                                <SelectTrigger id="advancedDigestRule" className={NOTIFICATION_SELECT_CLASS}>
                                                     <SelectValue placeholder="Send immediately (no batching)" />
                                                 </SelectTrigger>
-                                                <SelectContent>
+                                                <NotificationOptions>
                                                     <SelectItem value="__none__">Send immediately (no batching)</SelectItem>
                                                     {(digestRules || []).filter(r => r.status === 'active' && r.channel === formData.channel).map(r => (
                                                         <SelectItem key={r.id} value={r.id}>
                                                             {r.name} ({r.digest_key}, {r.window})
                                                         </SelectItem>
                                                     ))}
-                                                </SelectContent>
+                                                </NotificationOptions>
                                             </Select>
                                             <p className="text-xs text-muted-foreground">Batch notifications for the same user. One digest rule per send.</p>
                                         </div>
@@ -2500,17 +2499,23 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 value={formData.workflow_trigger_id || 'none'}
                                                 onValueChange={(val) => setFormData({ ...formData, workflow_trigger_id: val === 'none' ? '' : val })}
                                             >
-                                                <SelectTrigger id="sendWorkflow">
+                                                <SelectTrigger id="sendWorkflow" className={NOTIFICATION_SELECT_CLASS}>
                                                     <SelectValue placeholder="None" />
                                                 </SelectTrigger>
-                                                <SelectContent>
+                                                <NotificationOptions>
                                                     <SelectItem value="none">None</SelectItem>
                                                     {workflows.map((w) => (
-                                                        <SelectItem key={w.id} value={w.trigger_id}>{w.name} ({w.trigger_id})</SelectItem>
+                                                        <SelectItem key={w.id} value={w.trigger_id} disabled={w.status !== 'active'}>
+                                                            {w.name} ({w.trigger_id}){w.status !== 'active' ? ` - ${w.status || 'unavailable'}` : ''}
+                                                        </SelectItem>
                                                     ))}
-                                                </SelectContent>
+                                                </NotificationOptions>
                                             </Select>
-                                            <p className="text-xs text-muted-foreground">Runs workflow for the user after notification is sent (single-user send only)</p>
+                                            {workflowSendWarning ? (
+                                                <p role="alert" className="text-sm text-destructive">{workflowSendWarning}</p>
+                                            ) : (
+                                                <p className="text-xs text-muted-foreground">Starts when the notification is queued. Available for one subscriber with immediate delivery.</p>
+                                            )}
                                         </div>
                                     )}
                                 </div>
@@ -2539,31 +2544,35 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         </div>
                                     </button>
                                     {advScheduleEnabled && (
-                                        <div className="px-4 pb-4 pt-1 space-y-4">
+                                        <div className="px-2 sm:px-4 pb-4 pt-1 space-y-4">
                                             <div className="space-y-2">
                                                 <Label htmlFor="scheduledAt">Send at</Label>
                                                 <Input
                                                     id="scheduledAt"
                                                     type="datetime-local"
-                                                    min={nowInTimezone(scheduleTimezone)}
+                                                    className="min-h-11 min-w-0 w-full max-sm:px-1 max-sm:text-xs"
+                                                    required
+                                                    min={nowInTimezone(bulkTimezone)}
                                                     value={formData.scheduled_at ? (() => {
                                                         try {
                                                             const d = new Date(formData.scheduled_at);
                                                             if (isNaN(d.getTime())) return '';
-                                                            return formatInTimezone(d, scheduleTimezone);
+                                                            return formatInTimezone(d, bulkTimezone);
                                                         } catch { return ''; }
                                                     })() : ''}
                                                     onChange={(e) => {
                                                         const val = e.target.value;
-                                                        setFormData({ ...formData, scheduled_at: val ? scheduleToISO(val, scheduleTimezone) : undefined });
+                                                        const instant = val ? scheduleToISO(val, bulkTimezone) : undefined;
+                                                        if (val && !instant) toast.error('This time does not exist in the selected timezone. Choose another time.');
+                                                        setFormData({ ...formData, scheduled_at: instant });
                                                     }}
                                                 />
                                                 <div className="space-y-1">
                                                     <Label htmlFor="advScheduleTz" className="text-xs">Timezone</Label>
                                                     <TimezonePicker
                                                         id="advScheduleTz"
-                                                        value={scheduleTimezone}
-                                                        onChange={setScheduleTimezone}
+                                                        value={bulkTimezone}
+                                                        onChange={setBulkTimezone}
                                                         placeholder="Search timezone..."
                                                     />
                                                 </div>
@@ -2573,7 +2582,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             <div className="rounded-md border border-border">
                                                 <button
                                                     type="button"
-                                                    className="flex w-full items-center justify-between px-3 py-2.5 text-sm hover:bg-muted/50 transition-colors"
+                                                    className="flex min-h-11 w-full items-center justify-between px-3 py-2.5 text-sm hover:bg-muted/50 transition-colors"
                                                     onClick={() => {
                                                         const next = !advRecurrenceEnabled;
                                                         setAdvRecurrenceEnabled(next);
@@ -2591,7 +2600,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 {advRecurrenceEnabled && (
                                                     <div className="px-3 pb-3 pt-1 space-y-3">
                                                         <div className="space-y-2">
-                                                            <Label className="text-xs text-muted-foreground">Frequency</Label>
+                                                            <Label htmlFor="advRepeatFrequency" className="text-xs text-muted-foreground">Frequency</Label>
                                                             <Select
                                                                 value={advRecurrencePreset}
                                                                 onValueChange={(val) => {
@@ -2608,14 +2617,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                                     }
                                                                 }}
                                                             >
-                                                                <SelectTrigger>
+                                                                <SelectTrigger id="advRepeatFrequency" className={NOTIFICATION_SELECT_CLASS}>
                                                                     <SelectValue placeholder="Select frequency" />
                                                                 </SelectTrigger>
-                                                                <SelectContent>
+                                                                <NotificationOptions>
                                                                     {recurrencePresets.map(p => (
                                                                         <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>
                                                                     ))}
-                                                                </SelectContent>
+                                                                </NotificationOptions>
                                                             </Select>
                                                         </div>
                                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -2624,12 +2633,13 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                                 <Input
                                                                     id="recurrenceEnd"
                                                                     type="datetime-local"
-                                                                    min={nowInTimezone(scheduleTimezone)}
+                                                                    className="min-h-11 min-w-0 w-full max-sm:px-1 max-sm:text-xs"
+                                                                    min={nowInTimezone(bulkTimezone)}
                                                                     value={formData.recurrence?.end_date ? (() => {
                                                                         try {
                                                                             const d = new Date(formData.recurrence!.end_date!);
                                                                             if (isNaN(d.getTime())) return '';
-                                                                            return formatInTimezone(d, scheduleTimezone);
+                                                                            return formatInTimezone(d, bulkTimezone);
                                                                         } catch { return ''; }
                                                                     })() : ''}
                                                                     onChange={(e) => {
@@ -2638,23 +2648,36 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                                             ...formData,
                                                                             recurrence: {
                                                                                 ...formData.recurrence || { cron_expression: '' },
-                                                                                end_date: val ? scheduleToISO(val, scheduleTimezone) : undefined
+                                                                                // Empty string marks an invalid time. Only an intentional clear removes the limit.
+                                                                                end_date: val ? (scheduleToISO(val, bulkTimezone) ?? '') : undefined
                                                                             }
                                                                         });
                                                                     }}
                                                                 />
+                                                                {formData.recurrence?.end_date === '' && (
+                                                                    <div role="alert" className="text-sm text-destructive">
+                                                                        This time does not exist in the selected timezone. Choose another time or
+                                                                        <Button type="button" variant="link" className="min-h-11 px-1" onClick={() => setFormData({
+                                                                            ...formData,
+                                                                            recurrence: { ...formData.recurrence!, end_date: undefined },
+                                                                        })}>Remove end date</Button>
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                             <div className="space-y-2">
                                                                 <Label htmlFor="recurrenceCount" className="text-xs text-muted-foreground">Max occurrences (optional)</Label>
                                                                 <Input
                                                                     id="recurrenceCount"
                                                                     type="number"
-                                                                    value={formData.recurrence?.count || ''}
+                                                                    min={1}
+                                                                    step={1}
+                                                                    className="min-h-11"
+                                                                    value={formData.recurrence?.count ?? ''}
                                                                     onChange={(e) => setFormData({
                                                                         ...formData,
                                                                         recurrence: {
                                                                             ...formData.recurrence || { cron_expression: '' },
-                                                                            count: parseInt(e.target.value) || undefined
+                                                                            count: e.target.value === '' ? undefined : e.target.valueAsNumber
                                                                         }
                                                                     })}
                                                                     placeholder="e.g. 10"
@@ -2671,33 +2694,29 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                 {/* Rich Content Editor — visible for any channel whose provider can carry attachments / rich blocks. */}
                                 {ATTACHMENT_CAPABLE_CHANNELS.includes(formData.channel) && (
                                     <div className="space-y-3 border-t border-border/50 pt-4 mt-2">
-                                        <RichContentEditor value={advRichContent} onChange={setAdvRichContent} apiKey={apiKey} />
+                                        <RichContentEditor value={advRichContent} onChange={handleAdvRichContentChange} apiKey={apiKey} />
                                     </div>
                                 )}
 
                                 <div className="flex justify-end mt-6">
-                                    <div className="flex gap-2">
+                                    <div className="flex max-w-full flex-wrap justify-end gap-2 [&>button]:min-h-11 max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button:last-child]:basis-full">
                                         <Button
                                             type="button"
                                             variant="outline"
                                             onClick={() => {
-                                                if (formSelectedTwilioTemplate) {
-                                                    setFormTwilioPreviewOpen((v) => !v);
-                                                } else if (formSelectedMetaTemplate) {
+                                                if (formSelectedMetaTemplate) {
                                                     setFormMetaPreviewOpen((v) => !v);
                                                 } else {
                                                     renderSendPreview('advanced');
                                                 }
                                             }}
                                             disabled={
-                                                !formSelectedTwilioTemplate && !formSelectedMetaTemplate &&
+                                                !formSelectedMetaTemplate &&
                                                 (!!activePreviews[formData.template_id || '']?.loading || !formData.template_id)
                                             }
                                         >
                                             <Eye className="h-4 w-4 mr-1" />
-                                            {formSelectedTwilioTemplate
-                                                ? (formTwilioPreviewOpen ? 'Hide Preview' : 'Preview')
-                                                : formSelectedMetaTemplate
+                                            {formSelectedMetaTemplate
                                                     ? (formMetaPreviewOpen ? 'Hide Preview' : 'Preview')
                                                     : ((formData.template_id && activePreviews[formData.template_id]?.loading) ? 'Rendering...' : 'Preview')}
                                         </Button>
@@ -2705,18 +2724,19 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             type="button"
                                             variant="outline"
                                             onClick={() => {
+                                                resetAdvRichContent();
                                                 setFormData(createEmptyForm());
                                                 setSelectedUsers([]);
                                                 setSelectedTargets([]);
                                                 setDataInput('');
-                                                setFormTwilioVars({});
-                                                setFormTwilioPreviewOpen(false);
                                                 clearFormMedia();
                                             }}
                                         >
                                             Reset
                                         </Button>
-                                        <Button type="submit">{advScheduleEnabled && formData.scheduled_at ? 'Schedule Notification' : 'Send Notification'}</Button>
+                                        <Button type="submit" className="min-h-11" disabled={advSending || !!workflowSendWarning} aria-busy={advSending}>
+                                            {advSending ? 'Sending...' : advScheduleEnabled ? 'Schedule Notification' : 'Send Notification'}
+                                        </Button>
                                     </div>
                                 </div>
                             </form>
@@ -2726,19 +2746,19 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                         <TabsContent value="broadcast">
                             <Card className="border-border/80 bg-card/40">
                                 <CardHeader>
-                                    <CardTitle className="text-lg">Broadcast to All Users</CardTitle>
-                                    <p className="text-sm text-muted-foreground mt-1">This sends a notification to all users in this application.</p>
+                                    <CardTitle className="text-lg">Broadcast Notification</CardTitle>
+                                    <p className="text-sm text-muted-foreground mt-1 break-words">{broadcastWorkflowTriggerId ? 'Run a workflow for' : 'Send a notification to'} {broadcastAudience}.</p>
                                 </CardHeader>
                                 <CardContent>
                                     <form onSubmit={handleBroadcastSubmit} className="space-y-4">
                                         <div className="rounded-md border border-amber-300/60 bg-amber-100/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-                                            Broadcast impacts every recipient matched by this app or topic filter.
+                                            Broadcast impacts every recipient matched by this app or topic filter. Use Quick Send or Bulk Send for saved webhook providers.
                                         </div>
                                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                             <div className="space-y-2">
                                                 <Label htmlFor="broadcastChannel">Channel</Label>
                                                 <Select
-                                                    value={formData.channel}
+                                                    value={formData.channel === 'webhook' ? '' : formData.channel}
                                                     onValueChange={(val) => {
                                                         const next = val as any;
                                                         const currentTemplate = templates.find(t => t.id === formData.template_id);
@@ -2757,39 +2777,31 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                         }
                                                     }}
                                                 >
-                                                    <SelectTrigger id="broadcastChannel">
-                                                        <SelectValue />
+                                                    <SelectTrigger id="broadcastChannel" className={NOTIFICATION_SELECT_CLASS}>
+                                                        <SelectValue placeholder="Choose a broadcast channel" />
                                                     </SelectTrigger>
-                                                    <SelectContent>
+                                                    <NotificationOptions>
                                                         <SelectItem value="email">Email</SelectItem>
                                                         {/* <SelectItem value="push">Push</SelectItem>
                                                         */}
                                                         <SelectItem value="sms">SMS</SelectItem>
-                                                        <SelectItem value="whatsapp">WhatsApp</SelectItem>
+                                                        <SelectItem value="whatsapp" disabled>WhatsApp (Upcoming)</SelectItem>
                                                         <SelectItem value="in_app">In-App</SelectItem>
                                                         <SelectItem value="sse">SSE</SelectItem>
-                                                    </SelectContent>
+                                                    </NotificationOptions>
                                                 </Select>
+                                                {formData.channel === 'webhook' && (
+                                                    <p role="alert" className="text-sm text-destructive">
+                                                        Webhook endpoints are available in Bulk Send. Choose a broadcast channel to continue here.
+                                                    </p>
+                                                )}
                                             </div>
                                             <div className="space-y-2">
                                                 <Label htmlFor="broadcastTemplate">Template</Label>
                                                 <Select
                                                     value={formData.template_id || ''}
                                                     onValueChange={(val) => {
-                                                        if (isTwilioSelection(val)) {
-                                                            const tpl = findTwilioTemplate(val);
-                                                            setFormData({ ...formData, template_id: val });
-                                                            const seed: Record<string, string> = {};
-                                                            if (tpl?.variables) {
-                                                                for (const k of Object.keys(tpl.variables)) seed[k] = '';
-                                                            }
-                                                            setFormTwilioVars(seed);
-                                                            setFormTwilioPreviewOpen(false);
-                                                            setFormMetaVars({});
-                                                            setFormMetaPreviewOpen(false);
-                                                            setDataInput('');
-                                                            return;
-                                                        }
+
                                                         if (isMetaSelection(val)) {
                                                             const tpl = findMetaTemplate(val);
                                                             setFormData({ ...formData, template_id: val });
@@ -2797,15 +2809,11 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                             const keys = extractVariablesFromMetaTemplate(tpl);
                                                             for (const k of keys) seed[k] = '';
                                                             setFormMetaVars(seed);
-                                                            setFormTwilioVars({});
-                                                            setFormTwilioPreviewOpen(false);
                                                             setFormMetaPreviewOpen(false);
                                                             setDataInput('');
                                                             return;
                                                         }
                                                         setFormData({ ...formData, template_id: val });
-                                                        setFormTwilioVars({});
-                                                        setFormTwilioPreviewOpen(false);
                                                         setFormMetaVars({});
                                                         setFormMetaPreviewOpen(false);
                                                         const selected = templates.find(t => t.id === val);
@@ -2817,27 +2825,18 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                         }
                                                     }}
                                                 >
-                                                    <SelectTrigger id="broadcastTemplate">
+                                                    <SelectTrigger id="broadcastTemplate" className={NOTIFICATION_SELECT_CLASS}>
                                                         <SelectValue placeholder="Select a template" />
                                                     </SelectTrigger>
-                                                    <SelectContent>
-                                                        {filteredTemplates.length === 0 && !(formData.channel === 'whatsapp' && (twilioApproved.length > 0 || metaApproved.length > 0)) ? (
+                                                    <NotificationOptions>
+                                                        {filteredTemplates.length === 0 && !(formData.channel === 'whatsapp' && (metaApproved.length > 0)) ? (
                                                             <div className="px-2 py-3 text-sm text-muted-foreground text-center">No templates for {formData.channel}</div>
                                                         ) : (
                                                             filteredTemplates.map(t => (
                                                                 <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
                                                             ))
                                                         )}
-                                                        {formData.channel === 'whatsapp' && twilioApproved.length > 0 && (
-                                                            <>
-                                                                <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Twilio WhatsApp Templates</div>
-                                                                {twilioApproved.map(t => (
-                                                                    <SelectItem key={t.sid} value={`twilio:${t.sid}`}>
-                                                                        {t.friendly_name}
-                                                                    </SelectItem>
-                                                                ))}
-                                                            </>
-                                                        )}
+
                                                         {formData.channel === 'whatsapp' && metaApproved.length > 0 && (
                                                             <>
                                                                 <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1 pt-1">Meta WhatsApp Templates</div>
@@ -2848,7 +2847,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                                 ))}
                                                             </>
                                                         )}
-                                                    </SelectContent>
+                                                    </NotificationOptions>
                                                 </Select>
                                             </div>
                                             <div className="space-y-2">
@@ -2857,35 +2856,35 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     value={formData.priority}
                                                     onValueChange={(val) => setFormData({ ...formData, priority: val as any })}
                                                 >
-                                                    <SelectTrigger id="broadcastPriority">
+                                                    <SelectTrigger id="broadcastPriority" className={NOTIFICATION_SELECT_CLASS}>
                                                         <SelectValue />
                                                     </SelectTrigger>
-                                                    <SelectContent>
+                                                    <NotificationOptions>
                                                         <SelectItem value="low">Low</SelectItem>
                                                         <SelectItem value="normal">Normal</SelectItem>
                                                         <SelectItem value="high">High</SelectItem>
                                                         <SelectItem value="critical">Critical</SelectItem>
-                                                    </SelectContent>
+                                                    </NotificationOptions>
                                                 </Select>
                                             </div>
                                             {digestRules.length > 0 && formData.channel !== 'webhook' && (
                                                 <div className="space-y-2">
-                                                    <Label className="flex items-center gap-1.5">
+                                                    <Label htmlFor="broadcastDigestRule" className="flex items-center gap-1.5">
                                                         <Layers className="h-3.5 w-3.5" />
                                                         Use digest rule
                                                     </Label>
                                                     <Select value={broadcastDigestRuleId || '__none__'} onValueChange={v => setBroadcastDigestRuleId(v === '__none__' ? '' : v)}>
-                                                        <SelectTrigger>
+                                                        <SelectTrigger id="broadcastDigestRule" className={NOTIFICATION_SELECT_CLASS}>
                                                             <SelectValue placeholder="Send immediately (no batching)" />
                                                         </SelectTrigger>
-                                                        <SelectContent>
+                                                        <NotificationOptions>
                                                             <SelectItem value="__none__">Send immediately (no batching)</SelectItem>
                                                             {(digestRules || []).filter(r => r.status === 'active' && r.channel === formData.channel).map(r => (
                                                                 <SelectItem key={r.id} value={r.id}>
                                                                     {r.name} ({r.digest_key}, {r.window})
                                                                 </SelectItem>
                                                             ))}
-                                                        </SelectContent>
+                                                        </NotificationOptions>
                                                     </Select>
                                                     <p className="text-xs text-muted-foreground">Batch notifications per user. One digest rule per broadcast.</p>
                                                 </div>
@@ -2928,54 +2927,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     </>
                                                 ) : (
                                                     <p className="text-xs text-muted-foreground">This template has more than 2 variables. Fill values through the <strong>Preview</strong> panel.</p>
-                                                )}
-                                            </div>
-                                        )}
-
-                                        {/* Twilio Content Template variables + inline WhatsApp preview */}
-                                        {formSelectedTwilioTemplate && (
-                                            <div className={`${SEND_FORM_SECTION_CLASS} p-4 space-y-3`}>
-                                                <div className="flex items-center justify-between">
-                                                    <span className="text-sm font-medium flex items-center gap-2">
-                                                        Template Variables
-                                                        {formTwilioVariableKeys.length > 0 && (
-                                                            <Badge variant="secondary" className="text-xs">{formTwilioVariableKeys.length}</Badge>
-                                                        )}
-                                                        <span className="text-xs text-muted-foreground font-normal">• Twilio content template</span>
-                                                    </span>
-                                                </div>
-                                                {formTwilioVariableKeys.length === 0 ? (
-                                                    <p className="text-xs text-muted-foreground">This template has no variables.</p>
-                                                ) : (
-                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                                        {formTwilioVariableKeys.map((k) => {
-                                                            const label = formSelectedTwilioTemplate.variables?.[k] || k;
-                                                            const currentVal = formTwilioVars[k] || '';
-                                                            return (
-                                                                <div key={k} className="space-y-1">
-                                                                    <Label className="text-xs text-muted-foreground">
-                                                                        <code className="bg-muted px-1 rounded mr-1">{`{{${k}}}`}</code>
-                                                                        {label !== k && <span>{label}</span>}
-                                                                    </Label>
-                                                                    <Input
-                                                                        value={currentVal}
-                                                                        onChange={(e) => setFormTwilioVars((d) => ({ ...d, [k]: e.target.value }))}
-                                                                        placeholder={`Value for {{${k}}}`}
-                                                                        className={currentVal ? '' : 'text-muted-foreground'}
-                                                                    />
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                )}
-                                                {formTwilioPreviewOpen && (
-                                                    <div className="pt-2 flex justify-center">
-                                                        <WhatsAppPreview
-                                                            template={formSelectedTwilioTemplate}
-                                                            variables={formTwilioVars}
-                                                            header={formSelectedTwilioTemplate.friendly_name}
-                                                        />
-                                                    </div>
                                                 )}
                                             </div>
                                         )}
@@ -3038,7 +2989,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                             >
                                                                 <UploadCloud className="h-8 w-8 text-muted-foreground" />
                                                                 <span className="text-sm font-medium">Click to upload image or file</span>
-                                                                <span className="text-xs text-muted-foreground">JPEG, PNG, GIF, WebP, PDF, MP4 — max 16 MB (Limit: 5 files)</span>
+                                                                <span className="text-xs text-muted-foreground">JPEG, PNG, GIF, WebP, PDF, MP4. Maximum 16 MB (Limit: 5 files)</span>
                                                                 <input
                                                                     multiple
                                                                     id="broadcastMediaUpload"
@@ -3085,15 +3036,17 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     value={broadcastWorkflowTriggerId || 'none'}
                                                     onValueChange={(val) => setBroadcastWorkflowTriggerId(val === 'none' ? '' : val)}
                                                 >
-                                                    <SelectTrigger id="broadcastWorkflow">
+                                                    <SelectTrigger id="broadcastWorkflow" className={NOTIFICATION_SELECT_CLASS}>
                                                         <SelectValue placeholder="Send notifications (no workflow)" />
                                                     </SelectTrigger>
-                                                    <SelectContent>
+                                                    <NotificationOptions>
                                                         <SelectItem value="none">Send notifications (no workflow)</SelectItem>
                                                         {workflows.map((w) => (
-                                                            <SelectItem key={w.id} value={w.trigger_id ?? w.id}>{w.name} ({w.trigger_id})</SelectItem>
+                                                            <SelectItem key={w.id} value={w.trigger_id ?? w.id} disabled={w.status !== 'active'}>
+                                                                {w.name} ({w.trigger_id}){w.status !== 'active' ? ` - ${w.status || 'unavailable'}` : ''}
+                                                            </SelectItem>
                                                         ))}
-                                                    </SelectContent>
+                                                    </NotificationOptions>
                                                 </Select>
                                                 <p className="text-xs text-muted-foreground">When set, runs the workflow for each recipient instead of sending a single notification.</p>
                                             </div>
@@ -3106,15 +3059,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     value={broadcastTopicKey || 'all'}
                                                     onValueChange={(val) => setBroadcastTopicKey(val === 'all' ? '' : val)}
                                                 >
-                                                    <SelectTrigger id="broadcastTopic">
+                                                    <SelectTrigger id="broadcastTopic" className={NOTIFICATION_SELECT_CLASS}>
                                                         <SelectValue placeholder="All users" />
                                                     </SelectTrigger>
-                                                    <SelectContent>
+                                                    <NotificationOptions>
                                                         <SelectItem value="all">All users</SelectItem>
                                                         {topics.map((t) => (
                                                             <SelectItem key={t.id} value={t.key ?? t.id}>{t.name} ({t.key})</SelectItem>
                                                         ))}
-                                                    </SelectContent>
+                                                    </NotificationOptions>
                                                 </Select>
                                                 <p className="text-xs text-muted-foreground">When set, only subscribers of this topic receive the broadcast or workflow.</p>
                                             </div>
@@ -3128,7 +3081,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                 onClick={() => {
                                                     const next = !broadcastScheduleEnabled;
                                                     setBroadcastScheduleEnabled(next);
-                                                    if (!next) setFormData({ ...formData, scheduled_at: undefined });
+                                                    if (!next) setBroadcastScheduledAt(undefined);
                                                 }}
                                             >
                                                 <span className="flex items-center gap-2">
@@ -3139,30 +3092,40 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                     <div className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${broadcastScheduleEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
                                                 </div>
                                             </button>
+                                            {broadcastScheduleEnabled && broadcastWorkflowTriggerId && (
+                                                <p role="alert" className="px-4 pb-3 text-sm text-destructive">
+                                                    Workflow broadcasts run immediately. Turn off scheduling to run now, or remove the workflow to schedule a notification.
+                                                </p>
+                                            )}
                                             {broadcastScheduleEnabled && (
-                                                <div className="px-4 pb-4 pt-1 space-y-2">
+                                                <div className="px-2 sm:px-4 pb-4 pt-1 space-y-2">
+                                                    <Label htmlFor="broadcastScheduled">Send at</Label>
                                                     <Input
                                                         id="broadcastScheduled"
                                                         type="datetime-local"
-                                                        min={nowInTimezone(scheduleTimezone)}
-                                                        value={formData.scheduled_at ? (() => {
+                                                        className="min-h-11 min-w-0 w-full max-sm:px-1 max-sm:text-xs"
+                                                        required
+                                                        min={nowInTimezone(broadcastTimezone)}
+                                                        value={broadcastScheduledAt ? (() => {
                                                             try {
-                                                                const d = new Date(formData.scheduled_at);
+                                                                const d = new Date(broadcastScheduledAt);
                                                                 if (isNaN(d.getTime())) return '';
-                                                                return formatInTimezone(d, scheduleTimezone);
+                                                                return formatInTimezone(d, broadcastTimezone);
                                                             } catch { return ''; }
                                                         })() : ''}
                                                         onChange={(e) => {
                                                             const val = e.target.value;
-                                                            setFormData({ ...formData, scheduled_at: val ? scheduleToISO(val, scheduleTimezone) : undefined });
+                                                            const instant = val ? scheduleToISO(val, broadcastTimezone) : undefined;
+                                                            if (val && !instant) toast.error('This time does not exist in the selected timezone. Choose another time.');
+                                                            setBroadcastScheduledAt(instant);
                                                         }}
                                                     />
                                                     <div className="space-y-1">
                                                         <Label htmlFor="broadcastScheduleTz" className="text-xs">Timezone</Label>
                                                         <TimezonePicker
                                                             id="broadcastScheduleTz"
-                                                            value={scheduleTimezone}
-                                                            onChange={setScheduleTimezone}
+                                                            value={broadcastTimezone}
+                                                            onChange={setBroadcastTimezone}
                                                             placeholder="Search timezone..."
                                                         />
                                                     </div>
@@ -3176,7 +3139,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             spread of richContentToPayload(advRichContent) just works. */}
                                         {ATTACHMENT_CAPABLE_CHANNELS.includes(formData.channel) && (
                                             <div className="space-y-3 border-t border-border/50 pt-4 mt-2">
-                                                <RichContentEditor value={advRichContent} onChange={setAdvRichContent} apiKey={apiKey} />
+                                                <RichContentEditor value={advRichContent} onChange={handleAdvRichContentChange} apiKey={apiKey} />
                                             </div>
                                         )}
 
@@ -3185,49 +3148,46 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                             channel={formData.channel} workflow={!!broadcastWorkflowTriggerId}
                                         />
                                         <div className="flex justify-end pt-2">
-                                            <div className="flex gap-2">
+                                            <div className="flex max-w-full flex-wrap justify-end gap-2 [&>button]:min-h-11 max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button:last-child]:basis-full">
                                                 <Button
                                                     type="button"
                                                     variant="outline"
                                                     onClick={() => {
-                                                        if (formSelectedTwilioTemplate) {
-                                                            setFormTwilioPreviewOpen((v) => !v);
-                                                        } else if (formSelectedMetaTemplate) {
+                                                        if (formSelectedMetaTemplate) {
                                                             setFormMetaPreviewOpen((v) => !v);
                                                         } else {
                                                             renderSendPreview('broadcast');
                                                         }
                                                     }}
                                                     disabled={
-                                                        !formSelectedTwilioTemplate && !formSelectedMetaTemplate &&
+                                                        !formSelectedMetaTemplate &&
                                                         (!!activePreviews[formData.template_id || '']?.loading || !formData.template_id)
                                                     }
                                                 >
                                                     <Eye className="h-4 w-4 mr-1" />
-                                                    {formSelectedTwilioTemplate
-                                                        ? (formTwilioPreviewOpen ? 'Hide Preview' : 'Preview')
-                                                        : formSelectedMetaTemplate
+                                                    {formSelectedMetaTemplate
                                                             ? (formMetaPreviewOpen ? 'Hide Preview' : 'Preview')
                                                             : ((formData.template_id && activePreviews[formData.template_id]?.loading) ? 'Rendering...' : 'Preview')}
                                                 </Button>
                                                 <Button
                                                     type="submit"
                                                     className="bg-orange-600 hover:bg-orange-700 text-white"
-                                                    disabled={isSubmitting}
+                                                    disabled={isSubmitting || broadcastBlocked}
                                                 >
-                                                    {isSubmitting ? 'Processing...' : 'Send Broadcast'}
+                                                    {isSubmitting ? 'Processing...' : broadcastScheduleEnabled ? 'Schedule Broadcast' : 'Send Broadcast'}
                                                 </Button>
                                             </div>
                                         </div>
 
-                                        {broadcastOutcome && <p role="status" aria-label="Broadcast outcome" className="mt-3 text-sm text-amber-700">{broadcastOutcome}</p>}
-                                        {confirmingBroadcast && (
+                                        {broadcastOutcome && <p role="status" aria-label="Broadcast outcome" className="mt-3 text-sm text-amber-900 dark:text-amber-200 [overflow-wrap:anywhere]">{broadcastOutcome}</p>}
+                                        {confirmingBroadcast && !broadcastBlocked && (
                                             <div className="mt-4 p-4 border-2 border-orange-400 bg-card rounded-lg shadow-sm text-center animate-in fade-in zoom-in duration-200">
-                                                <h4 className="font-bold text-orange-800 mb-2">⚠️ Confirm Broadcast</h4>
-                                                <p className="text-sm text-foreground mb-4">Are you sure you want to send this to ALL users?<br />This action cannot be undone.</p>
-                                                <div className="flex justify-center gap-3">
+                                                <h4 className="font-bold text-foreground mb-2">⚠️ Confirm Broadcast</h4>
+                                                <p className="text-sm text-foreground mb-4 break-words">{broadcastWorkflowTriggerId ? 'Run this workflow now for' : 'Send this notification to'} {broadcastAudience}?<br />Messages already delivered cannot be recalled.</p>
+                                                <div className="flex flex-col justify-center gap-3 sm:flex-row sm:flex-wrap">
                                                     <Button
                                                         variant="outline"
+                                                        className="min-h-11"
                                                         onClick={() => setConfirmingBroadcast(false)}
                                                         type="button"
                                                         disabled={isSubmitting}
@@ -3235,10 +3195,10 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                         Cancel
                                                     </Button>
                                                     <Button
-                                                        className="bg-orange-600 hover:bg-orange-700"
+                                                        className="min-h-11 bg-orange-800 text-white hover:bg-orange-900"
                                                         onClick={executeBroadcast}
                                                         type="button"
-                                                        disabled={isSubmitting}
+                                                        disabled={isSubmitting || broadcastBlocked}
                                                     >
                                                         {isSubmitting ? 'Sending...' : 'Yes, Broadcast'}
                                                     </Button>
@@ -3252,20 +3212,44 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                     </Tabs>
                 )}
 
-                <div className="flex items-center justify-between mt-6 mb-3">
-                    <div>
+                {batchOutcome && (
+                    <section aria-label="Batch CSV result" className="mt-4 rounded-lg border border-border p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p role="status" className="text-sm font-medium">
+                                {batchOutcome.sent} of {batchOutcome.total} notifications accepted.
+                            </p>
+                            <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => setBatchOutcome(null)}>
+                                Dismiss batch result
+                            </Button>
+                        </div>
+                        {batchOutcome.rejectedRows.length > 0 ? (
+                            <>
+                                <p className="text-sm text-muted-foreground">These data rows were rejected. Row numbering starts below the CSV header.</p>
+                                <ul aria-label="Rejected CSV data rows" tabIndex={0} className="mt-2 max-h-40 list-disc overflow-y-auto pl-5 text-sm">
+                                    {batchOutcome.rejectedRows.map(row => <li key={row}>Row {row}</li>)}
+                                </ul>
+                                <p className="mt-2 text-sm text-muted-foreground">Correct and resend only the rejected rows.</p>
+                            </>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">The response did not identify rejected rows. Check history before sending again.</p>
+                        )}
+                    </section>
+                )}
+
+                <div className="flex flex-col items-start gap-3 mt-6 mb-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
                         <h3 className="text-lg font-semibold">Notification History</h3>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                            Scheduled broadcasts appear here. Each recipient gets a row. Use <strong>Scheduled</strong> to see items waiting to be sent. Queued means accepted; check delivery status. <a href="/docs/notifications" className="underline">API guide</a>.
+                            Scheduled broadcasts appear here. Each recipient gets a row. Use <strong>Scheduled</strong> to see items waiting to be sent. Queued means accepted; check delivery status. <a href="/docs/notifications" className="flex min-h-11 w-fit max-w-full items-center underline">API guide</a>
                         </p>
                     </div>
                     <Tabs
                         value={filters.status === 'pending' ? 'scheduled' : 'all'}
                         onValueChange={v => { setFilters({ ...filters, status: v === 'scheduled' ? 'pending' : undefined }); setPage(1); }}
                     >
-                        <TabsList className="h-8">
-                            <TabsTrigger value="all" className="text-xs">All</TabsTrigger>
-                            <TabsTrigger value="scheduled" className="text-xs flex items-center gap-1">
+                        <TabsList className="h-auto shrink-0">
+                            <TabsTrigger ref={filters.status !== 'pending' ? activeHistoryTab : undefined} value="all" className="min-h-11 min-w-11 text-xs">All</TabsTrigger>
+                            <TabsTrigger ref={filters.status === 'pending' ? activeHistoryTab : undefined} value="scheduled" className="min-h-11 text-xs flex items-center gap-1">
                                 <Clock className="h-3.5 w-3.5" /> Scheduled
                             </TabsTrigger>
                         </TabsList>
@@ -3273,14 +3257,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 </div>
 
                 {/* Filter Bar */}
-                <div className="flex flex-wrap gap-3 items-end mb-4 p-3 bg-muted rounded border border-border">
-                    <div className="space-y-1">
-                        <Label className="text-xs">Status</Label>
+                <div role="group" aria-label="Notification history filters" className="grid grid-cols-1 min-[440px]:grid-cols-2 xl:grid-cols-4 gap-3 items-end mb-4 p-3 bg-muted rounded border border-border">
+                    <div className="min-w-0 space-y-1">
+                        <Label htmlFor="notificationFilterStatus" className="text-xs">Status</Label>
                         <Select value={filters.status || ''} onValueChange={v => { setFilters({ ...filters, status: v || undefined }); setPage(1); }}>
-                            <SelectTrigger className="w-[130px] h-8 text-xs">
+                            <SelectTrigger id="notificationFilterStatus" className={NOTIFICATION_SELECT_CLASS}>
                                 <SelectValue placeholder="All" />
                             </SelectTrigger>
-                            <SelectContent>
+                            <NotificationOptions>
                                 <SelectItem value="all">All</SelectItem>
                                 <SelectItem value="pending">Scheduled / Pending</SelectItem>
                                 <SelectItem value="queued">Queued</SelectItem>
@@ -3290,16 +3274,16 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                 <SelectItem value="delivered">Delivered</SelectItem>
                                 <SelectItem value="failed">Failed</SelectItem>
                                 <SelectItem value="read">Read</SelectItem>
-                            </SelectContent>
+                            </NotificationOptions>
                         </Select>
                     </div>
-                    <div className="space-y-1">
-                        <Label className="text-xs">Channel</Label>
+                    <div className="min-w-0 space-y-1">
+                        <Label htmlFor="notificationFilterChannel" className="text-xs">Channel</Label>
                         <Select value={filters.channel || ''} onValueChange={v => { setFilters({ ...filters, channel: v || undefined }); setPage(1); }}>
-                            <SelectTrigger className="w-[130px] h-8 text-xs">
+                            <SelectTrigger id="notificationFilterChannel" className={NOTIFICATION_SELECT_CLASS}>
                                 <SelectValue placeholder="All" />
                             </SelectTrigger>
-                            <SelectContent>
+                            <NotificationOptions>
                                 <SelectItem value="all">All</SelectItem>
                                 <SelectItem value="email">Email</SelectItem>
                                 {/* <SelectItem value="push">Push</SelectItem>
@@ -3309,26 +3293,33 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                 <SelectItem value="webhook">Webhook</SelectItem>
                                 <SelectItem value="in_app">In-App</SelectItem>
                                 <SelectItem value="sse">SSE</SelectItem>
-                            </SelectContent>
+                            </NotificationOptions>
                         </Select>
                     </div>
-                    <div className="space-y-1">
-                        <Label className="text-xs">From</Label>
-                        <Input type="date" className="w-[140px] h-8 text-xs" value={filters.from || ''} onChange={e => { setFilters({ ...filters, from: e.target.value || undefined }); setPage(1); }} />
+                    <div className="min-w-0 space-y-1">
+                        <Label htmlFor="notificationFilterFrom" className="text-xs">From date (UTC)</Label>
+                        <Input id="notificationFilterFrom" type="date" className="w-full min-w-0 min-h-11 text-xs" value={filters.from || ''} onChange={e => { setFilters({ ...filters, from: e.target.value || undefined }); setPage(1); }} />
                     </div>
-                    <div className="space-y-1">
-                        <Label className="text-xs">To</Label>
-                        <Input type="date" className="w-[140px] h-8 text-xs" value={filters.to || ''} onChange={e => { setFilters({ ...filters, to: e.target.value || undefined }); setPage(1); }} />
+                    <div className="min-w-0 space-y-1">
+                        <Label htmlFor="notificationFilterTo" className="text-xs">To date (UTC)</Label>
+                        <Input id="notificationFilterTo" type="date" className="w-full min-w-0 min-h-11 text-xs" value={filters.to || ''} onChange={e => { setFilters({ ...filters, to: e.target.value || undefined }); setPage(1); }} />
                     </div>
                     {(filters.status || filters.channel || filters.from || filters.to) && (
-                        <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => { setFilters({}); setPage(1); }}>
+                        <Button variant="ghost" size="sm" className="min-h-11 text-xs min-[440px]:col-span-full xl:col-start-5 xl:col-end-auto" onClick={() => { setFilters({}); setPage(1); }}>
                             Clear Filters
                         </Button>
                     )}
                 </div>
 
                 {
-                    !notifications || notifications.length === 0 ? (
+                    historyLoading ? (
+                        <div role="status" className="py-8 text-center text-sm">Loading notifications...</div>
+                    ) : historyError ? (
+                        <div role="alert" className="space-y-2 py-8 text-center text-sm">
+                            <p>Could not load notification history. Your filters are unchanged.</p>
+                            <Button type="button" variant="outline" className="min-h-11" onClick={retryHistory}>Retry history</Button>
+                        </div>
+                    ) : notifications.length === 0 ? (
                         <div className="text-center py-8">
                             <p className="text-muted-foreground text-sm">No notification history found.</p>
                             {filters.status === 'pending' && (
@@ -3339,78 +3330,87 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                         </div>
                     ) : (
                         <>
-                            {/* Bulk Actions Bar — always visible */}
-                            <div className="flex items-center gap-2 px-3 py-2 mb-2 bg-muted/60 border border-border rounded-lg">
-                                <span className="text-sm font-medium text-foreground mr-2">
+                            {canWrite && <div className="flex flex-wrap items-center gap-2 px-3 py-2 mb-2 bg-muted/60 border border-border rounded-lg">
+                                <span className="w-full text-sm font-medium text-foreground sm:w-auto sm:mr-2">
                                     {selectedIds.size > 0 ? `${selectedIds.size} selected` : 'Select rows to enable bulk actions'}
                                 </span>
-                                <Button variant="outline" size="sm" onClick={handleBulkMarkRead} disabled={bulkActing || selectedIds.size === 0}>
+                                <Button variant="outline" size="sm" className="min-h-11" onClick={handleBulkMarkRead} disabled={bulkActing || !notifications.some(item => selectedIds.has(item.notification_id) && item.user_id && (item.status === 'sent' || item.status === 'delivered'))}>
                                     <CheckSquare className="h-3.5 w-3.5 mr-1.5" />
                                     Mark Read
                                 </Button>
-                                <Button variant="outline" size="sm" onClick={handleBulkArchive} disabled={bulkActing || selectedIds.size === 0}>
+                                <Button variant="outline" size="sm" className="min-h-11" onClick={handleBulkArchive} disabled={bulkActing || selectedIds.size === 0}>
                                     <Archive className="h-3.5 w-3.5 mr-1.5" />
                                     Bulk Archive
                                 </Button>
-                                <Button variant="outline" size="sm" onClick={handleCancelSelected} disabled={bulkActing || selectedIds.size === 0} className="text-red-600 hover:text-red-700 hover:bg-red-50">
+                                <Button variant="outline" size="sm" onClick={handleCancelSelected} disabled={bulkActing || selectedIds.size === 0} className="min-h-11 text-red-600 hover:text-red-700 hover:bg-red-50">
                                     <XCircle className="h-3.5 w-3.5 mr-1.5" />
                                     Cancel Batch
                                 </Button>
                                 {selectedIds.size > 0 && (
-                                    <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
+                                    <Button variant="ghost" size="sm" className="min-h-11" onClick={() => setSelectedIds(new Set())}>
                                         <X className="h-3.5 w-3.5 mr-1" />
                                         Clear
                                     </Button>
                                 )}
-                            </div>
+                            </div>}
 
                             <div className="overflow-x-auto">
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead className="w-10">
-                                                <Checkbox
-                                                    checked={notifications.length > 0 && selectedIds.size === notifications.length}
-                                                    onCheckedChange={toggleSelectAll}
-                                                />
-                                            </TableHead>
-                                            <TableHead className="hidden md:table-cell">ID</TableHead>
+                                <Table className="max-lg:block">
+                                    <TableHeader className={canWrite ? "max-lg:block" : "max-lg:sr-only"}>
+                                        <TableRow className="max-lg:block">
+                                            {canWrite && <TableHead className="h-11 w-11 p-0 max-lg:block max-lg:w-full">
+                                                <label className="flex size-11 cursor-pointer items-center justify-center max-lg:w-full max-lg:justify-start max-lg:gap-3 max-lg:pl-3.5 [&_[role=checkbox]]:translate-y-0">
+                                                    <Checkbox
+                                                        aria-label="Select all notifications on this page"
+                                                        checked={notifications.length > 0 && selectedIds.size === notifications.length}
+                                                        onCheckedChange={toggleSelectAll}
+                                                    />
+                                                    <span className="lg:hidden">Select page</span>
+                                                </label>
+                                            </TableHead>}
+                                            <TableHead className="hidden lg:table-cell">ID</TableHead>
                                             <TableHead className="hidden lg:table-cell">User</TableHead>
-                                            <TableHead>Title</TableHead>
-                                            <TableHead>Channel</TableHead>
-                                            <TableHead>Status</TableHead>
-                                            <TableHead className="hidden md:table-cell">Scheduled At</TableHead>
-                                            <TableHead className="hidden md:table-cell">Sent At</TableHead>
-                                            <TableHead className="w-10" />
+                                            <TableHead className="max-lg:sr-only">Message</TableHead>
+                                            <TableHead className="hidden lg:table-cell">Channel</TableHead>
+                                            <TableHead className="max-lg:sr-only"><span className="sm:hidden">Delivery</span><span className="hidden sm:inline">Status</span></TableHead>
+                                            <TableHead className="hidden lg:table-cell">Scheduled At</TableHead>
+                                            <TableHead className="hidden lg:table-cell">Sent At</TableHead>
+                                            {canWrite && <TableHead className="w-11 max-lg:sr-only" />}
                                         </TableRow>
                                     </TableHeader>
-                                    <TableBody>
+                                    <TableBody className="max-lg:block">
                                         {(notifications || []).map((n) => (
                                             <TableRow
                                                 key={n.notification_id}
-                                                className="cursor-pointer hover:bg-muted/50"
+                                                className="cursor-pointer hover:bg-muted/50 max-lg:grid max-lg:grid-cols-[auto_minmax(0,1fr)_auto] max-lg:items-center max-lg:py-2"
                                                 onClick={() => setDetailNotif(n)}
                                             >
-                                                <TableCell onClick={e => e.stopPropagation()}>
-                                                    <Checkbox
-                                                        checked={selectedIds.has(n.notification_id)}
-                                                        onCheckedChange={() => toggleSelect(n.notification_id)}
-                                                    />
-                                                </TableCell>
-                                                <TableCell className="hidden md:table-cell text-xs text-muted-foreground font-mono">{n.notification_id?.substring(0, 8)}...</TableCell>
-                                                <TableCell className="hidden lg:table-cell text-foreground">
+                                                {canWrite && <TableCell className="p-0" onClick={e => e.stopPropagation()}>
+                                                    <label className="flex size-11 cursor-pointer items-center justify-center [&_[role=checkbox]]:translate-y-0">
+                                                        <Checkbox
+                                                            aria-label={`Select notification ${notificationLabel(n, templates)} (${n.notification_id})`}
+                                                            checked={selectedIds.has(n.notification_id)}
+                                                            onCheckedChange={() => toggleSelect(n.notification_id)}
+                                                        />
+                                                    </label>
+                                                </TableCell>}
+                                                <TableCell className="hidden lg:table-cell text-xs text-muted-foreground font-mono">{n.notification_id?.substring(0, 8)}...</TableCell>
+                                                <TableCell className="text-foreground whitespace-normal [overflow-wrap:anywhere] max-lg:col-span-full max-lg:row-start-3 max-lg:py-1 max-lg:text-balance max-lg:text-xs max-lg:text-muted-foreground">
                                                     {n.user_id ?
-                                                        (users?.find(u => u.user_id === n.user_id)?.email || n.user_id) :
+                                                        wrapIdentifier(users?.find(u => u.user_id === n.user_id)?.email || n.user_id) :
                                                         <span className="text-muted-foreground italic">Anonymous (Webhook)</span>
                                                     }
                                                 </TableCell>
-                                                <TableCell className="text-foreground">{n.content?.title || '-'}</TableCell>
-                                                <TableCell>
+                                                <TableCell className="text-foreground max-lg:col-span-full max-lg:row-start-2 max-lg:py-0">
+                                                    <NotificationHistoryTitle item={n} templates={templates} onOpen={setDetailNotif} />
+                                                </TableCell>
+                                                <TableCell className="hidden lg:table-cell">
                                                     <Badge variant="outline" className="text-xs">
                                                         {n.channel}
                                                     </Badge>
                                                 </TableCell>
-                                                <TableCell>
+                                                <TableCell className="max-lg:col-start-2 max-lg:row-start-1 max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-1 max-lg:whitespace-normal max-lg:px-1">
+                                                    <span className="text-xs lg:hidden [overflow-wrap:anywhere]">{n.channel === 'in_app' ? 'In-App' : n.channel}</span>
                                                     <Badge
                                                         variant="outline"
                                                         className={`text-xs uppercase ${getStatusBadgeClass(n.status)}`}
@@ -3418,7 +3418,8 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                         {n.status}
                                                     </Badge>
                                                 </TableCell>
-                                                <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
+                                                <TableCell className={`lg:table-cell lg:text-sm text-muted-foreground whitespace-normal [overflow-wrap:anywhere] max-lg:col-span-full max-lg:text-xs max-lg:py-1 ${n.scheduled_at ? '' : 'hidden'}`}>
+                                                    <span className="lg:hidden">Scheduled </span>
                                                     {n.scheduled_at ? (
                                                         <div className="flex flex-col">
                                                             <span>{new Date(n.scheduled_at).toLocaleString()}</span>
@@ -3432,41 +3433,26 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                                         <span className="text-muted-foreground">Now</span>
                                                     )}
                                                 </TableCell>
-                                                <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
+                                                <TableCell className={`lg:table-cell lg:text-sm text-muted-foreground whitespace-normal [overflow-wrap:anywhere] max-lg:col-span-full max-lg:text-xs max-lg:py-1 ${n.sent_at ? '' : 'hidden'}`}>
+                                                    <span className="lg:hidden">Sent </span>
                                                     {n.sent_at ? new Date(n.sent_at).toLocaleString() : '-'}
                                                 </TableCell>
-                                                <TableCell onClick={e => e.stopPropagation()} className="space-x-1">
+                                                {canWrite && <TableCell onClick={e => e.stopPropagation()} className="space-x-1 max-lg:col-start-3 max-lg:row-start-1 max-lg:flex max-lg:flex-col max-lg:space-x-0 max-lg:p-0">
                                                     {(n.status === 'pending' || n.status === 'queued') && (
                                                         <Button
                                                             variant="ghost"
                                                             size="sm"
                                                             title="Cancel"
                                                             onClick={() => handleCancel(n.notification_id)}
-                                                            className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                                                            className="size-11 p-0 text-red-600 hover:text-red-700 hover:bg-red-50"
                                                         >
                                                             <XCircle className="h-3.5 w-3.5" />
                                                         </Button>
                                                     )}
-                                                    {n.status === 'snoozed' ? (
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            title="Unsnooze"
-                                                            onClick={() => handleUnsnooze(n.notification_id)}
-                                                        >
-                                                            <Bell className="h-3.5 w-3.5 text-purple-600" />
-                                                        </Button>
-                                                    ) : (
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            title="Snooze 1h"
-                                                            onClick={() => handleSnooze(n.notification_id, 1)}
-                                                        >
-                                                            <BellOff className="h-3.5 w-3.5" />
-                                                        </Button>
-                                                    )}
-                                                </TableCell>
+                                                    <NotificationSnoozeActions status={n.status} compact
+                                                        onSnooze={hours => handleSnooze(n.notification_id, hours)}
+                                                        onUnsnooze={() => handleUnsnooze(n.notification_id)} />
+                                                </TableCell>}
                                             </TableRow>
                                         ))}
                                     </TableBody>
@@ -3478,6 +3464,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 <VerifyPhoneDialog
                     open={isVerifyDialogOpen}
                     onOpenChange={setIsVerifyDialogOpen}
+					onVerified={onOwnerPhoneVerified}
                 />
                 <Pagination
                     currentPage={page}
@@ -3493,14 +3480,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                     title="Notification Detail"
                 >
                     {detailNotif && (
-                        <div className="space-y-4">
+                        <div className="space-y-4 [overflow-wrap:anywhere]">
                             <div>
                                 <Label className="text-xs text-muted-foreground">ID</Label>
                                 <p className="font-mono text-sm">{detailNotif.notification_id}</p>
                             </div>
                             <div>
                                 <Label className="text-xs text-muted-foreground">Title</Label>
-                                <p className="text-sm font-medium">{detailNotif.content?.title || '-'}</p>
+                                <p className="text-sm font-medium">{detailNotif.content?.title?.trim() || 'No title'}</p>
                             </div>
                             <div>
                                 <Label className="text-xs text-muted-foreground">Body</Label>
@@ -3509,7 +3496,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <Label className="text-xs text-muted-foreground">Channel</Label>
-                                    <p className="text-sm">{detailNotif.channel}</p>
+                                    <p className="text-sm">{detailNotif.channel === 'in_app' ? 'In-App' : detailNotif.channel}</p>
                                 </div>
                                 <div>
                                     <Label className="text-xs text-muted-foreground">Priority</Label>
@@ -3575,7 +3562,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                             {detailNotif.user_id && (
                                 <div>
                                     <Label className="text-xs text-muted-foreground">User</Label>
-                                    <p className="text-sm font-mono">
+                                    <p className="text-sm">
                                         {users?.find(u => u.user_id === detailNotif.user_id)?.email || detailNotif.user_id}
                                     </p>
                                 </div>
@@ -3589,12 +3576,12 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                             {detailNotif.content?.data && Object.keys(detailNotif.content.data).length > 0 && (
                                 <div>
                                     <Label className="text-xs text-muted-foreground">Custom Data</Label>
-                                    <pre className="text-xs bg-muted p-3 rounded-md overflow-auto max-h-40 font-mono mt-1">
+                                    <pre className="text-xs bg-muted p-3 rounded-md whitespace-pre-wrap overflow-auto max-h-40 font-mono mt-1">
                                         {JSON.stringify(detailNotif.content.data, null, 2)}
                                     </pre>
                                 </div>
                             )}
-                            <div className="flex items-center gap-2 pt-2 border-t border-border flex-wrap">
+                            {canWrite && <div className="grid grid-cols-2 items-center gap-2 pt-2 border-t border-border sm:flex sm:flex-wrap [&>button]:h-auto [&>button]:min-h-11 [&>button]:whitespace-normal [&>button]:py-2">
                                 {(detailNotif.status === 'pending' || detailNotif.status === 'queued') && (
                                     <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700"
                                         onClick={() => handleCancel(detailNotif.notification_id)}
@@ -3602,36 +3589,15 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                         <XCircle className="h-3.5 w-3.5 mr-1.5" />Cancel
                                     </Button>
                                 )}
-                                <Button variant="outline" size="sm"
-                                    onClick={() => {
-                                        notificationsAPI.markRead(apiKey, { notification_ids: [detailNotif.notification_id], user_id: detailNotif.user_id })
-                                            .then(() => { toast.success('Marked as read'); refresh(); })
-                                            .catch(() => toast.error('Failed'));
-                                    }}
-                                >
-                                    <Eye className="h-3.5 w-3.5 mr-1.5" />Mark Read
-                                </Button>
-                                {detailNotif.status === 'snoozed' ? (
-                                    <Button variant="outline" size="sm"
-                                        onClick={() => handleUnsnooze(detailNotif.notification_id)}
-                                    >
-                                        <Bell className="h-3.5 w-3.5 mr-1.5" />Unsnooze
+                                {detailNotif.user_id && (detailNotif.status === 'sent' || detailNotif.status === 'delivered') && (
+                                    <Button variant="outline" size="sm" className="min-h-11" disabled={bulkActing} onClick={handleDetailMarkRead}>
+                                        <Eye className="h-3.5 w-3.5 mr-1.5" />Mark Read
                                     </Button>
-                                ) : (
-                                    <>
-                                        <Button variant="outline" size="sm"
-                                            onClick={() => handleSnooze(detailNotif.notification_id, 1)}
-                                        >
-                                            <BellOff className="h-3.5 w-3.5 mr-1.5" />Snooze 1h
-                                        </Button>
-                                        <Button variant="outline" size="sm"
-                                            onClick={() => handleSnooze(detailNotif.notification_id, 24)}
-                                        >
-                                            <BellOff className="h-3.5 w-3.5 mr-1.5" />Snooze 24h
-                                        </Button>
-                                    </>
                                 )}
-                                <Button variant="outline" size="sm"
+                                <NotificationSnoozeActions status={detailNotif.status}
+                                    onSnooze={hours => handleSnooze(detailNotif.notification_id, hours)}
+                                    onUnsnooze={() => handleUnsnooze(detailNotif.notification_id)} />
+                                <Button variant="outline" size="sm" className="min-h-11"
                                     onClick={() => {
                                         notificationsAPI.bulkArchive(apiKey, { notification_ids: [detailNotif.notification_id], user_id: detailNotif.user_id })
                                             .then(() => { toast.success('Archived'); setDetailNotif(null); refresh(); })
@@ -3640,13 +3606,14 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                 >
                                     <Archive className="h-3.5 w-3.5 mr-1.5" />Archive
                                 </Button>
-                            </div>
+                            </div>}
                         </div>
                     )}
                 </SlidePanel>
 
                 <EditablePreviewPanel
                     slidePreview={slidePreview}
+                    audience={describePreviewAudience()}
                     templates={templates}
                     activePreviews={activePreviews}
                     savingDefaults={{}}
@@ -3662,49 +3629,45 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                 />
 
                 {/* Batch Send Dialog */}
-                <Dialog open={showBatchSend} onOpenChange={(open) => {
-                    setShowBatchSend(open);
-                    if (!open) {
-                        setBatchCsvFile(null);
-                        setBatchRows([]);
-                    }
-                }}>
-                    <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
+                <Dialog open={canWrite && showBatchSend} onOpenChange={handleBatchOpenChange}>
+                    <DialogContent className="max-w-3xl max-h-[94dvh] flex flex-col gap-3 [&>[data-slot=dialog-close]]:min-w-11 [&>[data-slot=dialog-close]]:min-h-11"
+                        onOpenAutoFocus={handleBatchOpenAutoFocus} onCloseAutoFocus={handleBatchCloseAutoFocus}>
                         <DialogHeader>
-                            <div className="flex items-center justify-between pr-6">
-                                <div>
+                            <div className="flex flex-col items-start gap-2 pr-10 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="min-w-0">
                                     <DialogTitle>Send Batch Notifications</DialogTitle>
-                                    <DialogDescription>
-                                        Upload a CSV file to dispatch multiple personalized notifications.
+                                    <DialogDescription className="[@media(max-height:400px)]:sr-only">
+                                        Upload a CSV file to personalize each notification.
                                     </DialogDescription>
                                 </div>
-                                <Button variant="outline" size="sm" onClick={downloadSampleCSV} className="text-xs">
+                                <Button variant="outline" size="sm" onClick={downloadSampleCSV} className="min-h-11 shrink-0 text-xs">
                                     <Download className="h-3 w-3 mr-1.5" />
                                     Sample CSV
                                 </Button>
                             </div>
                         </DialogHeader>
 
-                        <div className="flex-1 overflow-y-auto py-2 space-y-4 pr-1">
+                        <div className="min-h-0 flex-1 overflow-y-auto py-2 space-y-4 pr-1">
                             {!batchCsvFile ? (
                                 <div
-                                    className={`relative rounded-xl border-2 border-dashed transition-all duration-200 p-12 flex flex-col items-center justify-center text-center group cursor-pointer ${dragActive ? 'border-primary bg-primary/5' : 'border-muted-foreground/20 bg-muted/30 hover:bg-muted/50 hover:border-muted-foreground/40'}`}
+                                    className={`relative rounded-xl border-2 border-dashed transition-colors duration-200 p-6 sm:p-10 [@media(max-height:480px)]:p-3 flex flex-col items-center justify-center text-center group cursor-pointer focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/50 ${dragActive ? 'border-primary bg-primary/5' : 'border-muted-foreground/20 bg-muted/30 hover:bg-muted/50 hover:border-muted-foreground/40'}`}
                                     onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
                                     onDragLeave={(e) => { e.preventDefault(); setDragActive(false); }}
                                     onDrop={onDrop}
-                                    onClick={() => document.getElementById('batch-file-input')?.click()}
                                 >
                                     <Input
+                                        ref={batchInputRef}
                                         id="batch-file-input"
                                         type="file"
+                                        aria-label="Choose CSV file"
                                         accept=".csv"
                                         onChange={(e) => {
                                             const file = e.target.files?.[0];
                                             if (file) handleFile(file);
                                         }}
-                                        className="hidden"
+                                        className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
                                     />
-                                    <div className="w-16 h-16 rounded-full bg-background border border-border flex items-center justify-center mb-4 group-hover:scale-110 transition-transform duration-200">
+                                    <div className="w-16 h-16 rounded-full bg-background border border-border flex items-center justify-center mb-4 [@media(max-height:480px)]:hidden motion-safe:group-hover:scale-110 motion-safe:transition-transform duration-200">
                                         <UploadCloud className={`h-8 w-8 ${dragActive ? 'text-primary' : 'text-muted-foreground'}`} />
                                     </div>
                                     <div className="space-y-1">
@@ -3715,16 +3678,19 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                             ) : (
                                 <div className="space-y-4">
                                     <div className="flex items-center justify-between bg-muted/40 p-3 rounded-lg border border-border">
-                                        <div className="flex items-center gap-3">
+                                        <div className="flex min-w-0 flex-1 items-center gap-3">
                                             <div className="p-2 bg-background rounded border border-border">
                                                 <FileText className="h-5 w-5 text-primary" />
                                             </div>
                                             <div className="min-w-0">
-                                                <p className="text-sm font-medium truncate">{batchCsvFile.name}</p>
-                                                <p className="text-xs text-muted-foreground">{(batchCsvFile.size / 1024).toFixed(1)} KB • {batchRows.length} rows detected</p>
+                                                <p className="text-sm font-medium truncate" title={batchCsvFile.name}>{batchCsvFile.name}</p>
+                                                <p className="text-xs text-muted-foreground">{(batchCsvFile.size / 1024).toFixed(1)} KB • {batchRows.length} {batchRows.length === 1 ? 'row' : 'rows'} detected</p>
                                             </div>
                                         </div>
-                                        <Button variant="ghost" size="sm" onClick={() => { setBatchCsvFile(null); setBatchRows([]); }} className="h-8 w-8 p-0">
+                                        <Button variant="ghost" size="sm" aria-label="Remove CSV file" autoFocus onClick={() => {
+                                            restoreBatchInput.current = true;
+                                            setBatchCsv(null);
+                                        }} className="min-h-11 min-w-11 shrink-0 p-0">
                                             <X className="h-4 w-4" />
                                         </Button>
                                     </div>
@@ -3778,7 +3744,7 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                                     <FileText className="h-3 w-3" />
                                     CSV Format Guide
                                 </p>
-                                <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-muted-foreground">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-muted-foreground">
                                     <p><span className="text-foreground">Required:</span> user_id, channel</p>
                                     <p><span className="text-foreground">Content:</span> template_id OR (title & body)</p>
                                     <p><span className="text-foreground">Optional:</span> priority, scheduled_at</p>
@@ -3787,17 +3753,17 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
                             </div>
                         </div>
 
-                        <div className="flex justify-end gap-3 pt-4 border-t border-border bg-background mt-auto">
-                            <Button variant="outline" onClick={() => setShowBatchSend(false)}>Cancel</Button>
+                        <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-border bg-background mt-auto">
+                            <Button variant="outline" className="min-h-11" onClick={() => handleBatchOpenChange(false)}>Cancel</Button>
                             <Button
                                 onClick={handleBatchSend}
-                                disabled={batchSending || !batchCsvFile || (batchRows.length > 0 && !batchRows[0].user_id)}
-                                className="min-w-[120px]"
+                                disabled={batchSending || !batchRows[0]?.user_id}
+                                className="min-h-11 min-w-[120px]"
                             >
                                 {batchSending ? 'Processing...' : (
                                     <>
                                         <Send className="h-3.5 w-3.5 mr-2" />
-                                        Send {batchRows.length > 0 ? `${batchRows.length} Notifications` : 'Batch'}
+                                        Send {batchRows.length === 1 ? '1 Notification' : batchRows.length > 1 ? `${batchRows.length} Notifications` : 'Batch'}
                                     </>
                                 )}
                             </Button>
@@ -3810,7 +3776,6 @@ const AppNotifications: React.FC<AppNotificationsProps> = ({ apiKey, webhooks, o
 };
 
 export default AppNotifications;
-
 
 const WebhookTargetSelect: React.FC<{
     targets: string[];
@@ -3830,11 +3795,11 @@ const WebhookTargetSelect: React.FC<{
             <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span>Selected {value.length} of {targets.length}</span>
                 <div className="flex gap-2">
-                    <button type="button" className="hover:text-foreground underline-offset-2 hover:underline" onClick={() => onChange(targets)}>Select all</button>
-                    <button type="button" className="hover:text-foreground underline-offset-2 hover:underline" onClick={() => onChange([])}>Clear</button>
+                    <button type="button" className="min-h-11 px-2 hover:text-foreground underline-offset-2 hover:underline" onClick={() => onChange(targets)}>Select all</button>
+                    <button type="button" className="min-h-11 px-2 hover:text-foreground underline-offset-2 hover:underline" onClick={() => onChange([])}>Clear</button>
                 </div>
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-2 p-3 border border-border rounded-lg bg-card/30">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 p-3 border border-border rounded-lg bg-card/30">
                 {targets.map(name => (
                     <div key={name} className="flex items-center gap-2 rounded-md border border-border/70 bg-background px-2.5 py-2">
                         <Checkbox
@@ -3848,7 +3813,7 @@ const WebhookTargetSelect: React.FC<{
                                 }
                             }}
                         />
-                        <Label htmlFor={`webhook-${name}`} className="text-sm cursor-pointer">{name}</Label>
+                        <Label htmlFor={`webhook-${name}`} className="text-sm cursor-pointer break-all">{name}</Label>
                     </div>
                 ))}
             </div>

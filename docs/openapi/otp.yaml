@@ -314,6 +314,10 @@ components:
             type: object
         application.Settings:
             properties:
+                api_origins:
+                    items:
+                        type: string
+                    type: array
                 custom_providers:
                     description: Phase 3
                     items:
@@ -363,6 +367,10 @@ components:
                     allOf:
                         - $ref: '#/components/schemas/application.SMSAppConfig'
                     description: 'Billing: per-app SMS creds'
+                stream_origins:
+                    items:
+                        type: string
+                    type: array
                 subscriber_throttle:
                     additionalProperties:
                         $ref: '#/components/schemas/application.SubscriberThrottleConfig'
@@ -414,7 +422,7 @@ components:
         application.WhatsAppAppConfig:
             properties:
                 account_sid:
-                    description: Twilio fields (used when Provider == "" or "twilio")
+                    description: Retired Twilio fields are retained for historical reads, never new delivery.
                     type: string
                 auth_token:
                     type: string
@@ -440,7 +448,7 @@ components:
                 meta_waba_id:
                     type: string
                 provider:
-                    description: '"twilio" (default) or "meta"'
+                    description: Legacy provider identity; Twilio is retired.
                     type: string
                 quality_rating:
                     type: string
@@ -513,6 +521,8 @@ components:
             properties:
                 amount_paisa:
                     type: integer
+                currency:
+                    type: string
                 reason:
                     type: string
             required:
@@ -534,6 +544,11 @@ components:
                     type: string
             required:
                 - code
+            type: object
+        bizbilling.AuthorizeSubscriptionRequest:
+            properties:
+                mode:
+                    $ref: '#/components/schemas/bizbilling.GatewayMode'
             type: object
         bizbilling.BillingCycle:
             enum:
@@ -574,6 +589,41 @@ components:
                 - count
                 - rules
             type: object
+        bizbilling.ChangeCollectionRequest:
+            properties:
+                automatic_cycles:
+                    type: integer
+                collection_mode:
+                    $ref: '#/components/schemas/bizbilling.CollectionMode'
+            type: object
+        bizbilling.ChangePlanRequest:
+            properties:
+                change_timing:
+                    type: string
+                plan_id:
+                    type: string
+                quantity:
+                    type: integer
+            required:
+                - plan_id
+            type: object
+        bizbilling.CheckoutProof:
+            properties:
+                razorpay_order_id:
+                    type: string
+                razorpay_payment_id:
+                    type: string
+                razorpay_signature:
+                    type: string
+            type: object
+        bizbilling.CollectionMode:
+            enum:
+                - invoice
+                - automatic
+            type: string
+            x-enum-varnames:
+                - CollectionInvoice
+                - CollectionAutomatic
         bizbilling.CreateConnectorRequest:
             properties:
                 app_id:
@@ -644,6 +694,8 @@ components:
             properties:
                 amount_paisa:
                     type: integer
+                currency:
+                    type: string
                 invoice_id:
                     type: string
                 reason:
@@ -688,6 +740,8 @@ components:
                     type: string
                 category:
                     type: string
+                currency:
+                    type: string
                 date:
                     description: defaults to now
                     type: string
@@ -712,6 +766,8 @@ components:
             properties:
                 currency:
                     type: string
+                gateway_mode:
+                    $ref: '#/components/schemas/bizbilling.GatewayMode'
                 line_items:
                     items:
                         $ref: '#/components/schemas/bizbilling.InvoiceLineItem'
@@ -821,6 +877,8 @@ components:
             properties:
                 amount_paisa:
                     type: integer
+                currency:
+                    type: string
                 notes:
                     type: string
                 user_id:
@@ -835,6 +893,12 @@ components:
                     items:
                         type: string
                     type: array
+                automatic_cycles:
+                    type: integer
+                collection_mode:
+                    $ref: '#/components/schemas/bizbilling.CollectionMode'
+                gateway_mode:
+                    $ref: '#/components/schemas/bizbilling.GatewayMode'
                 metadata:
                     additionalProperties: true
                     type: object
@@ -877,6 +941,191 @@ components:
             x-enum-varnames:
                 - DiscountTypePercentage
                 - DiscountTypeFixed
+        bizbilling.GatewayEffect:
+            properties:
+                attempted:
+                    type: boolean
+                created_at:
+                    type: string
+                failure_code:
+                    type: string
+                gateway:
+                    $ref: '#/components/schemas/bizbilling.GatewayRef'
+                gateway_payment_id:
+                    type: string
+                id:
+                    type: string
+                kind:
+                    type: string
+                next_effect_id:
+                    type: string
+                order:
+                    $ref: '#/components/schemas/bizbilling.GatewayOrder'
+                order_intent:
+                    $ref: '#/components/schemas/bizbilling.OrderIntent'
+                plan_attempted:
+                    type: boolean
+                provider_id:
+                    type: string
+                recurring_intent:
+                    $ref: '#/components/schemas/bizbilling.RecurringIntent'
+                recurring_plan:
+                    $ref: '#/components/schemas/bizbilling.GatewayRecurringPlan'
+                recurring_subscription:
+                    $ref: '#/components/schemas/bizbilling.GatewaySubscription'
+                refund:
+                    $ref: '#/components/schemas/bizbilling.GatewayRefund'
+                refund_intent:
+                    $ref: '#/components/schemas/bizbilling.RefundIntent'
+                refund_payment_id:
+                    type: string
+                refund_request:
+                    $ref: '#/components/schemas/bizbilling.RefundPaymentRequest'
+                request_hash:
+                    type: string
+                result:
+                    $ref: '#/components/schemas/bizbilling.OperationResult'
+                scope:
+                    $ref: '#/components/schemas/bizbilling.Scope'
+                state:
+                    type: string
+                stop_requested:
+                    type: boolean
+                subscription_action:
+                    $ref: '#/components/schemas/bizbilling.SubscriptionAction'
+                subscription_generation:
+                    type: integer
+                subscription_id:
+                    type: string
+                updated_at:
+                    type: string
+            type: object
+        bizbilling.GatewayEventAcknowledgment:
+            properties:
+                header_conflict:
+                    type: boolean
+                id:
+                    type: string
+                state:
+                    type: string
+            type: object
+        bizbilling.GatewayEventData:
+            properties:
+                account_id:
+                    type: string
+                amount_paisa:
+                    type: integer
+                currency:
+                    type: string
+                event:
+                    type: string
+                invoice_id:
+                    type: string
+                order_id:
+                    type: string
+                payment_id:
+                    type: string
+                refund_id:
+                    type: string
+                subscription_id:
+                    type: string
+            type: object
+        bizbilling.GatewayEventReceipt:
+            properties:
+                app_id:
+                    type: string
+                body_digest:
+                    type: string
+                created_at:
+                    type: string
+                data:
+                    $ref: '#/components/schemas/bizbilling.GatewayEventData'
+                failure_code:
+                    type: string
+                gateway:
+                    $ref: '#/components/schemas/bizbilling.GatewayRef'
+                header_conflict:
+                    type: boolean
+                id:
+                    type: string
+                kind:
+                    type: string
+                result:
+                    $ref: '#/components/schemas/bizbilling.OperationResult'
+                schema_version:
+                    type: integer
+                state:
+                    type: string
+                updated_at:
+                    type: string
+                verified_revision:
+                    type: integer
+            type: object
+        bizbilling.GatewayMode:
+            enum:
+                - test
+                - live
+            type: string
+            x-enum-varnames:
+                - GatewayTest
+                - GatewayLive
+        bizbilling.GatewayOrder:
+            properties:
+                id:
+                    type: string
+                intent:
+                    $ref: '#/components/schemas/bizbilling.OrderIntent'
+            type: object
+        bizbilling.GatewayRecurringPlan:
+            properties:
+                amount_paisa:
+                    type: integer
+                currency:
+                    type: string
+                id:
+                    type: string
+                interval:
+                    type: integer
+                operation_id:
+                    type: string
+                period:
+                    type: string
+            type: object
+        bizbilling.GatewayRef:
+            properties:
+                account_id:
+                    type: string
+                connection_id:
+                    type: string
+                credential_revision:
+                    type: integer
+                mode:
+                    $ref: '#/components/schemas/bizbilling.GatewayMode'
+            type: object
+        bizbilling.GatewayRefund:
+            properties:
+                id:
+                    type: string
+                intent:
+                    $ref: '#/components/schemas/bizbilling.RefundIntent'
+                status:
+                    type: string
+            type: object
+        bizbilling.GatewaySubscription:
+            properties:
+                current_end:
+                    type: string
+                current_start:
+                    type: string
+                id:
+                    type: string
+                intent:
+                    $ref: '#/components/schemas/bizbilling.RecurringIntent'
+                plan_id:
+                    type: string
+                status:
+                    type: string
+            type: object
         bizbilling.InvoiceLineItem:
             properties:
                 amount_paisa:
@@ -890,12 +1139,173 @@ components:
                     type: string
                 quantity:
                     type: integer
+                tax_exempt:
+                    type: boolean
                 tax_rate:
                     description: e.g., 18 for 18%
+                    type: integer
+                tax_rate_override:
                     type: integer
                 unit_price:
                     description: in paisa
                     type: integer
+            type: object
+        bizbilling.LegacyResolution:
+            properties:
+                actor_id:
+                    type: string
+                currency:
+                    type: string
+                expected_source_hash:
+                    type: string
+                issue_id:
+                    type: string
+                reason:
+                    type: string
+                reference:
+                    type: string
+            type: object
+        bizbilling.MerchantSnapshot:
+            properties:
+                account_id:
+                    type: string
+                account_verified:
+                    type: boolean
+                api_authenticated:
+                    type: boolean
+                app_id:
+                    type: string
+                automatic_ready:
+                    type: boolean
+                configured:
+                    type: boolean
+                connection_id:
+                    type: string
+                mode:
+                    $ref: '#/components/schemas/bizbilling.GatewayMode'
+                readiness:
+                    type: string
+                revision:
+                    type: integer
+            type: object
+        bizbilling.MigrationIssue:
+            properties:
+                code:
+                    type: string
+                id:
+                    type: string
+                index:
+                    type: string
+                resource_id:
+                    type: string
+                source_hash:
+                    type: string
+            type: object
+        bizbilling.MigrationOpening:
+            properties:
+                available_paisa:
+                    type: integer
+                scope:
+                    $ref: '#/components/schemas/bizbilling.Scope'
+            type: object
+        bizbilling.MigrationReport:
+            properties:
+                app_id:
+                    type: string
+                checkpoint:
+                    type: string
+                id:
+                    type: string
+                issues:
+                    items:
+                        $ref: '#/components/schemas/bizbilling.MigrationIssue'
+                    type: array
+                legacy_gateway_bindings:
+                    items:
+                        $ref: '#/components/schemas/bizbilling.ResourceRef'
+                    type: array
+                opening_balances:
+                    items:
+                        $ref: '#/components/schemas/bizbilling.MigrationOpening'
+                    type: array
+                primary_currency:
+                    type: string
+                ready:
+                    type: boolean
+                resolution_hash:
+                    type: string
+                resource_counts:
+                    additionalProperties:
+                        format: int64
+                        type: integer
+                    type: object
+                source_hashes:
+                    additionalProperties:
+                        type: string
+                    type: object
+                writer_permits:
+                    items:
+                        $ref: '#/components/schemas/bizbilling.MutationPermit'
+                    type: array
+                writers_upgraded:
+                    type: boolean
+            type: object
+        bizbilling.MutationPermit:
+            properties:
+                app_id:
+                    type: string
+                epoch:
+                    type: integer
+                expires_at:
+                    type: string
+                operation_id:
+                    type: string
+                started_at:
+                    type: string
+                writer_id:
+                    type: string
+            type: object
+        bizbilling.OperationResult:
+            properties:
+                error_code:
+                    type: string
+                operation_id:
+                    type: string
+                resources:
+                    items:
+                        $ref: '#/components/schemas/bizbilling.ResourceRef'
+                    type: array
+                state:
+                    $ref: '#/components/schemas/bizbilling.OperationState'
+            type: object
+        bizbilling.OperationState:
+            enum:
+                - accepted
+                - prepared
+                - completed
+                - rejected
+            type: string
+            x-enum-varnames:
+                - OperationAccepted
+                - OperationPrepared
+                - OperationCompleted
+                - OperationRejected
+        bizbilling.OrderIntent:
+            properties:
+                amount_paisa:
+                    type: integer
+                currency:
+                    type: string
+                gateway:
+                    $ref: '#/components/schemas/bizbilling.GatewayRef'
+                invoice_id:
+                    type: string
+                operation_id:
+                    type: string
+                receipt:
+                    type: string
+                scope:
+                    $ref: '#/components/schemas/bizbilling.Scope'
             type: object
         bizbilling.PricingModel:
             enum:
@@ -943,11 +1353,65 @@ components:
                     type: string
                 notes:
                     type: string
+                reference:
+                    type: string
                 tds_paisa:
                     minimum: 0
                     type: integer
             required:
                 - method
+            type: object
+        bizbilling.RecurringIntent:
+            properties:
+                amount_paisa:
+                    type: integer
+                currency:
+                    type: string
+                expire_by:
+                    type: string
+                gateway:
+                    $ref: '#/components/schemas/bizbilling.GatewayRef'
+                interval:
+                    type: integer
+                name:
+                    type: string
+                operation_id:
+                    type: string
+                period:
+                    type: string
+                plan_id:
+                    type: string
+                price:
+                    $ref: '#/components/schemas/bizbilling.SubscriptionPriceSnapshot'
+                scope:
+                    $ref: '#/components/schemas/bizbilling.Scope'
+                start_at:
+                    type: string
+                start_on_authorization:
+                    type: boolean
+                subscription_id:
+                    type: string
+                total_count:
+                    type: integer
+            type: object
+        bizbilling.RefundIntent:
+            properties:
+                amount_paisa:
+                    type: integer
+                currency:
+                    type: string
+                gateway:
+                    $ref: '#/components/schemas/bizbilling.GatewayRef'
+                operation_id:
+                    type: string
+                payment_id:
+                    type: string
+                receipt:
+                    type: string
+                reservation_id:
+                    type: string
+                scope:
+                    $ref: '#/components/schemas/bizbilling.Scope'
             type: object
         bizbilling.RefundPaymentRequest:
             properties:
@@ -985,6 +1449,83 @@ components:
                     type: array
             required:
                 - events
+            type: object
+        bizbilling.ResourceRef:
+            properties:
+                id:
+                    type: string
+                kind:
+                    type: string
+            type: object
+        bizbilling.Scope:
+            properties:
+                app_id:
+                    type: string
+                currency:
+                    type: string
+                mode:
+                    allOf:
+                        - $ref: '#/components/schemas/bizbilling.GatewayMode'
+                    description: Omitted means live and preserves every existing stream/document ID.
+                user_id:
+                    type: string
+            type: object
+        bizbilling.SubscriptionAction:
+            enum:
+                - cancel
+                - pause
+                - resume
+            type: string
+            x-enum-varnames:
+                - SubscriptionCancel
+                - SubscriptionPause
+                - SubscriptionResume
+        bizbilling.SubscriptionAuthorizationProof:
+            properties:
+                razorpay_payment_id:
+                    type: string
+                razorpay_signature:
+                    type: string
+                razorpay_subscription_id:
+                    type: string
+            type: object
+        bizbilling.SubscriptionPriceSnapshot:
+            properties:
+                billing_cycle:
+                    $ref: '#/components/schemas/bizbilling.BillingCycle'
+                currency:
+                    type: string
+                cycle_days:
+                    type: integer
+                discount_paisa:
+                    type: integer
+                line_items:
+                    items:
+                        $ref: '#/components/schemas/bizbilling.InvoiceLineItem'
+                    type: array
+                payment_terms:
+                    type: string
+                plan_id:
+                    type: string
+                plan_name:
+                    type: string
+                subtotal_paisa:
+                    type: integer
+                tax_amount_paisa:
+                    type: integer
+                tax_breakdown:
+                    $ref: '#/components/schemas/bizbilling.TaxBreakdown'
+                total_paisa:
+                    type: integer
+            type: object
+        bizbilling.TaxBreakdown:
+            properties:
+                cgst_paisa:
+                    type: integer
+                igst_paisa:
+                    type: integer
+                sgst_paisa:
+                    type: integer
             type: object
         bizbilling.UpdateConnectorRequest:
             properties:
@@ -1149,6 +1690,8 @@ components:
                     type: array
                 cancel_at_period_end:
                     type: boolean
+                change_timing:
+                    type: string
                 metadata:
                     additionalProperties: true
                     type: object
@@ -1209,6 +1752,30 @@ components:
                     type: array
                 verification_message_id:
                     type: string
+            type: object
+        channelconnection.MSG91ConnectionConfig:
+            properties:
+                limits:
+                    $ref: '#/components/schemas/channelconnection.DeliveryLimits'
+                templates:
+                    items:
+                        $ref: '#/components/schemas/channelconnection.MSG91TemplateBinding'
+                    type: array
+            type: object
+        channelconnection.MSG91TemplateBinding:
+            properties:
+                body:
+                    type: string
+                frn_template_id:
+                    type: string
+                purpose:
+                    type: string
+                template_id:
+                    type: string
+                variables:
+                    additionalProperties:
+                        type: string
+                    type: object
             type: object
         digest.CreateRequest:
             properties:
@@ -1509,6 +2076,8 @@ components:
                         - high
                         - critical
                     type: string
+                recurrence:
+                    $ref: '#/components/schemas/dto.RecurrenceRequest'
                 scheduled_at:
                     type: string
                 style:
@@ -1599,28 +2168,6 @@ components:
                     type: object
             required:
                 - app_name
-            type: object
-        dto.CreateTwilioTemplateRequest:
-            properties:
-                friendly_name:
-                    maxLength: 100
-                    minLength: 3
-                    type: string
-                language:
-                    maxLength: 5
-                    minLength: 2
-                    type: string
-                types:
-                    additionalProperties: true
-                    type: object
-                variables:
-                    additionalProperties:
-                        type: string
-                    type: object
-            required:
-                - friendly_name
-                - language
-                - types
             type: object
         dto.CreateUserRequest:
             properties:
@@ -1804,6 +2351,8 @@ components:
                     type: string
                 read_at:
                     type: string
+                recurrence:
+                    $ref: '#/components/schemas/notification.Recurrence'
                 retry_count:
                     type: integer
                 scheduled_at:
@@ -1927,15 +2476,6 @@ components:
             required:
                 - otp_code
                 - phone
-            type: object
-        dto.PreviewTwilioTemplateRequest:
-            properties:
-                variables:
-                    additionalProperties:
-                        type: string
-                    type: object
-            required:
-                - variables
             type: object
         dto.QuickSendRequest:
             properties:
@@ -2212,22 +2752,6 @@ components:
                 until:
                     type: string
             type: object
-        dto.SubmitTwilioApprovalRequest:
-            properties:
-                category:
-                    enum:
-                        - UTILITY
-                        - MARKETING
-                        - AUTHENTICATION
-                    type: string
-                name:
-                    maxLength: 512
-                    minLength: 1
-                    type: string
-            required:
-                - category
-                - name
-            type: object
         dto.TokenPairResponse:
             properties:
                 access_token:
@@ -2457,6 +2981,20 @@ components:
                 - source_env_id
                 - target_env_id
             type: object
+        handlers.BillingUpgradeActivateRequest:
+            properties:
+                report_id:
+                    type: string
+            type: object
+        handlers.BillingUpgradeReviewRequest:
+            properties:
+                dry_run:
+                    type: boolean
+                expected_report_id:
+                    type: string
+                primary_currency:
+                    type: string
+            type: object
         handlers.ChannelConnectionUpdateRequest:
             properties:
                 account_id:
@@ -2471,6 +3009,8 @@ components:
                     type: boolean
                 exotel:
                     $ref: '#/components/schemas/channelconnection.DomesticSMSConfig'
+                msg91:
+                    $ref: '#/components/schemas/channelconnection.MSG91ConnectionConfig'
                 provider:
                     type: string
                 revision:
@@ -2506,6 +3046,24 @@ components:
             required:
                 - event
                 - user_id
+            type: object
+        handlers.MerchantConnectionRequest:
+            properties:
+                account_id:
+                    type: string
+                expected_revision:
+                    type: integer
+                key_id:
+                    type: string
+                key_secret:
+                    type: string
+                webhook_secret:
+                    type: string
+            type: object
+        handlers.MerchantDisconnectRequest:
+            properties:
+                expected_revision:
+                    type: integer
             type: object
         handlers.MetaTemplateCreateRequestDoc:
             properties:
@@ -2708,6 +3266,18 @@ components:
                 emoji:
                     type: string
                 label:
+                    type: string
+            type: object
+        notification.Recurrence:
+            properties:
+                count:
+                    description: Max occurrences
+                    type: integer
+                cron_expression:
+                    type: string
+                current_count:
+                    type: integer
+                end_date:
                     type: string
             type: object
         notification.Style:

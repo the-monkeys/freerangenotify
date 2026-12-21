@@ -32,7 +32,7 @@ const CHANNELS = [
     { value: 'email' as const, label: 'Email', desc: 'Send via SMTP or SendGrid' },
     { value: 'webhook' as const, label: 'Webhook', desc: 'HTTP callback delivery' },
     { value: 'push' as const, label: 'Push', desc: 'iOS (APNS) / Android (FCM)' },
-    { value: 'sms' as const, label: 'SMS', desc: 'Via Twilio' },
+    { value: 'sms' as const, label: 'SMS', desc: 'Approved SMS template required' },
     { value: 'sse' as const, label: 'SSE', desc: 'Real-time browser notifications' },
 ];
 
@@ -137,7 +137,7 @@ export function SetupWizard({ appId, apiKey, onComplete }: SetupWizardProps) {
 
     const handleSend = async () => {
         if (!createdUserId) {
-            toast.error('User ID is missing — go back and create a user');
+            toast.error('User ID is missing. Go back and create a user.');
             return;
         }
         setSending(true);
@@ -170,7 +170,7 @@ export function SetupWizard({ appId, apiKey, onComplete }: SetupWizardProps) {
     return (
         <Card className="max-w-2xl mx-auto">
             <CardHeader>
-                <CardTitle className="text-xl">Get Started — Send Your First Notification</CardTitle>
+                <CardTitle className="text-xl">Get Started: Send Your First Notification</CardTitle>
                 <div className="flex items-center gap-2 mt-3">
                     {STEPS.map((s, i) => (
                         <React.Fragment key={s.key}>
@@ -220,9 +220,18 @@ export function SetupWizard({ appId, apiKey, onComplete }: SetupWizardProps) {
                                 </button>
                             ))}
                         </div>
-                        <div className="flex justify-end">
+                        {channel === 'sms' ? (
+                            <div className="space-y-3 rounded-lg border p-4">
+                                <p className="text-sm">SMS and OTP require the application owner's verified phone and approved SMS and OTP templates.</p>
+                                <p className="text-sm text-muted-foreground">Configure the SMS connection in Settings first. Map the approved SMS and OTP templates separately, then select a subscriber with a phone number in Notifications. A new notification template cannot replace an approved SMS or OTP template.</p>
+                                <div className="flex flex-wrap gap-3">
+                                    <Button asChild className="min-h-11"><Link to={`/apps/${appId}?tab=settings`}>Configure SMS and OTP</Link></Button>
+                                    <Button asChild variant="outline" className="min-h-11"><Link to={`/apps/${appId}?tab=notifications`}>Open Notifications</Link></Button>
+                                </div>
+                            </div>
+                        ) : <div className="flex justify-end">
                             <Button onClick={() => setStep('environment')}>Next →</Button>
-                        </div>
+                        </div>}
                     </div>
                 )}
 

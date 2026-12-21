@@ -2,14 +2,19 @@ package contracts
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"sync"
+	"testing"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/stretchr/testify/require"
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
 	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/otp"
+	"github.com/the-monkeys/freerangenotify/internal/infrastructure/secrets"
 	"github.com/the-monkeys/freerangenotify/internal/interfaces/http/handlers"
 	"github.com/the-monkeys/freerangenotify/internal/usecases"
 	"github.com/the-monkeys/freerangenotify/internal/usecases/services"
@@ -80,8 +85,36 @@ func (r *exampleApps) List(context.Context, application.ApplicationFilter) ([]*a
 	return out, nil
 }
 
-func richRoutes(v1 fiber.Router, ns notification.Service, apps *exampleApps, users *exampleUsers, logger *zap.Logger) {
-	ns.(*usecases.NotificationService).SetChannelDispatch(&services.ChannelDispatchService{Connections: &services.ChannelConnectionService{Apps: apps, Repo: noStoredConnections{}}, Logger: logger})
+func richRoutes(t *testing.T, v1 fiber.Router, ns notification.Service, apps *exampleApps, users *exampleUsers, logger *zap.Logger) {
+	t.Helper()
+	codec, err := secrets.NewConnectionCodec("fixture:" + base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	require.NoError(t, err)
+	const fixtureKey = "fixture-authkey"
+	sms := &channelconnection.Snapshot{
+		Provider: "msg91", AccountID: channelconnection.MSG91AccountID(fixtureKey), SenderID: "FRNAPP",
+		Credentials: map[string]string{"authkey": fixtureKey},
+		MSG91: &channelconnection.MSG91ConnectionConfig{
+			Templates: []channelconnection.MSG91TemplateBinding{{Purpose: "otp", TemplateID: "otp-fixture", Body: "Your code is ##OTP##"}},
+			Limits: channelconnection.DeliveryLimits{
+				MessagesPerMinute: 10, UnitsPerMinute: 10, DailyUnits: 100, DailySpendMinor: 1000,
+				CostMinorPerUnit: 10, Currency: "INR", MaxSegments: 3,
+				RateReference: "https://example.invalid/rate", RateVerifiedAt: "2026-10-01T00:00:00Z",
+			},
+		},
+	}
+	ns.(*usecases.NotificationService).SetChannelDispatch(&services.ChannelDispatchService{
+		Connections: &services.ChannelConnectionService{
+			Apps: apps, Repo: noStoredConnections{}, Codec: codec,
+			System: map[notification.Channel]*channelconnection.Snapshot{notification.ChannelSMS: sms},
+		},
+		VerifySystemOwner: func(_ context.Context, appID string) error {
+			if apps.apps[appID] == nil {
+				return fmt.Errorf("unknown fixture application")
+			}
+			return nil
+		},
+		Logger: logger,
+	})
 	state := &exampleOTP{requests: map[string]*otp.Request{}, budgets: map[string]int{}}
 	handler := handlers.NewOTPHandler(services.NewOTPService(state, ns, users, nil, logger), validator.New(), logger)
 	v1.Post("/otp/send", handler.Send)

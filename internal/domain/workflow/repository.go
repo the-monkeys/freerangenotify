@@ -22,8 +22,16 @@ type Repository interface {
 	GetExecution(ctx context.Context, id string) (*WorkflowExecution, error)
 	UpdateExecution(ctx context.Context, exec *WorkflowExecution) error
 	ListExecutions(ctx context.Context, workflowID string, limit, offset int) ([]*WorkflowExecution, int64, error)
+	ListExecutionsByApp(ctx context.Context, appID, workflowID string, status ExecutionStatus, limit, offset int) ([]*WorkflowExecution, int64, error)
 	GetActiveExecutions(ctx context.Context, userID, workflowID string) ([]*WorkflowExecution, error)
 
 	// Recovery: find executions stuck in "running" for too long
 	GetStaleExecutions(ctx context.Context, staleSince time.Time, limit int) ([]*WorkflowExecution, error)
+}
+
+// ExecutionTransitionRepository is an optional capability for workers that must
+// preserve a concurrent cancellation or another execution transition.
+// false, nil means the expected state is no longer current; callers must reload.
+type ExecutionTransitionRepository interface {
+	UpdateExecutionIfCurrent(ctx context.Context, expected, replacement *WorkflowExecution) (bool, error)
 }

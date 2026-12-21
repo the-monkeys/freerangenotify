@@ -14,6 +14,7 @@ import ConfirmDeleteDialog from './ConfirmDeleteDialog';
 
 interface AppFilesProps {
     apiKey: string;
+    canWrite?: boolean;
 }
 
 const PAGE_SIZE = 20;
@@ -33,7 +34,7 @@ function formatDate(iso?: string): string {
     return d.toLocaleString();
 }
 
-const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
+const AppFiles: React.FC<AppFilesProps> = ({ apiKey, canWrite = true }) => {
     const [files, setFiles] = useState<FileObject[]>([]);
     const [total, setTotal] = useState(0);
     const [loading, setLoading] = useState(false);
@@ -42,10 +43,13 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
     const [uploadProgress, setUploadProgress] = useState(0);
     const [search, setSearch] = useState('');
     const [pendingDelete, setPendingDelete] = useState<FileObject | null>(null);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const filterRef = useRef<HTMLInputElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const load = useCallback(async () => {
         setLoading(true);
+        setLoadError(null);
         try {
             const res = await filesAPI.list(apiKey, {
                 limit: PAGE_SIZE,
@@ -54,6 +58,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
             setFiles(res.files ?? []);
             setTotal(res.total ?? 0);
         } catch (e) {
+            setLoadError(extractErrorMessage(e, 'Files are temporarily unavailable.'));
             toast.error('Failed to load files: ' + extractErrorMessage(e));
         } finally {
             setLoading(false);
@@ -107,10 +112,19 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
     const handleDownload = async (f: FileObject) => {
         try {
             const signed = await filesAPI.signedDownloadUrl(apiKey, f.file_id);
-            // Open in a new tab so the browser can stream the bytes directly.
-            window.open(signed.url, '_blank', 'noopener,noreferrer');
+            // A direct download link streams bytes without requiring a popup
+            // after the asynchronous URL request has consumed the user gesture.
+            const link = document.createElement('a');
+            link.href = signed.url;
+            link.download = f.name;
+            document.body.appendChild(link);
+            try {
+                link.click();
+            } finally {
+                link.remove();
+            }
         } catch (e) {
-            toast.error('Could not mint download URL: ' + extractErrorMessage(e));
+            toast.error('Could not download file: ' + extractErrorMessage(e));
         }
     };
 
@@ -128,19 +142,20 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
 
     return (
         <Card>
-            <CardHeader className="flex flex-row items-start justify-between gap-4">
-                <div>
+            <CardHeader className="flex flex-col items-start justify-between gap-4 sm:flex-row">
+                <div className="min-w-0">
                     <CardTitle>Files</CardTitle>
                     <p className="text-sm text-muted-foreground mt-1">
                         Managed files. Reference any row's <code className="font-mono">file_id</code> from a notification's
-                        attachments, or share via a short-lived signed download URL. Upload and provider limits apply. <a href="/docs/file-attachments" className="underline">File guide</a>.
+                        attachments, or share via a short-lived signed download URL. Upload and provider limits apply. <a href="/docs/file-attachments" className="flex min-h-11 w-fit max-w-full items-center underline">File guide</a>
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
-                    <Button type="button" size="sm" variant="outline" onClick={() => void load()} disabled={loading}>
+                <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>button]:grow">
+                    <Button type="button" size="sm" className="min-h-11" variant="outline" onClick={() => void load()} disabled={loading}>
                         <RefreshCw className={`h-3.5 w-3.5 mr-1 ${loading ? 'animate-spin' : ''}`} />
                         Refresh
                     </Button>
+                    {canWrite && <>
                     <input
                         ref={fileInputRef}
                         type="file"
@@ -154,6 +169,7 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                     <Button
                         type="button"
                         size="sm"
+                        className="min-h-11"
                         onClick={() => fileInputRef.current?.click()}
                         disabled={uploading}
                     >
@@ -163,21 +179,28 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                             <><Upload className="h-3.5 w-3.5 mr-1" />Upload file</>
                         )}
                     </Button>
+                    </>}
                 </div>
             </CardHeader>
             <CardContent>
                 <div className="mb-3">
                     <Input
+                        ref={filterRef}
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder="Filter by name, ID, or MIME type"
-                        className="max-w-sm h-9 text-sm"
+                        aria-label="Filter files by name, ID, or MIME type"
+                        className="max-w-sm min-h-11 text-sm"
                     />
                 </div>
 
-                <div className="rounded-md border overflow-hidden">
-                    <Table>
-                        <TableHeader>
+                {loadError && <div role="alert" className="rounded-md border border-destructive/40 p-4 space-y-2">
+                    <p className="text-sm">Could not load files. Try again.</p>
+                    <Button type="button" variant="outline" className="min-h-11" onClick={() => void load()}>Retry</Button>
+                </div>}
+                {!loadError && <div className="rounded-md border overflow-hidden">
+                    <Table className="max-xl:block">
+                        <TableHeader className="max-xl:sr-only">
                             <TableRow>
                                 <TableHead>Name</TableHead>
                                 <TableHead>File ID</TableHead>
@@ -188,42 +211,60 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                                 <TableHead className="text-right">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
-                        <TableBody>
-                            {loading && filtered.length === 0 && (
+                        <TableBody className="max-xl:block">
+                            {loading && (
                                 <TableRow>
                                     <TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-8">
-                                        Loading\u2026
+                                        <span role="status">Loading files...</span>
                                     </TableCell>
                                 </TableRow>
                             )}
                             {!loading && filtered.length === 0 && (
                                 <TableRow>
                                     <TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-8">
-                                        No files uploaded yet. Click <strong>Upload file</strong> to add one.
+                                        {total > 0 ? (
+                                            search.trim() ? 'No files match your filter on this page.' : 'No files on this page.'
+                                        ) : (
+                                            canWrite ? <>No files uploaded yet. Click <strong>Upload file</strong> to add one.</> : 'No files uploaded yet.'
+                                        )}
                                     </TableCell>
                                 </TableRow>
                             )}
-                            {filtered.map((f) => (
-                                <TableRow key={f.file_id}>
-                                    <TableCell className="font-medium truncate max-w-[220px]" title={f.name}>{f.name}</TableCell>
-                                    <TableCell>
+                            {!loading && filtered.map((f) => (
+                                <TableRow key={f.file_id} className="max-xl:grid max-xl:grid-cols-2 max-xl:py-2 [&>td]:whitespace-normal [&>td]:[overflow-wrap:anywhere] max-xl:[&>td]:py-1">
+                                    <TableCell className="col-span-full font-medium" title={f.name}>
+                                        <span aria-hidden="true" className="block text-xs font-medium text-muted-foreground xl:hidden">Name</span>
+                                        {f.name}
+                                    </TableCell>
+                                    <TableCell className="col-span-full">
+                                        <span aria-hidden="true" className="block text-xs font-medium text-muted-foreground xl:hidden">File ID</span>
                                         <code className="font-mono text-[11px] text-muted-foreground">{f.file_id}</code>
                                     </TableCell>
-                                    <TableCell>{formatBytes(f.size)}</TableCell>
                                     <TableCell>
-                                        <Badge variant="outline" className="text-[10px] font-mono">{f.mime_type}</Badge>
+                                        <span aria-hidden="true" className="block text-xs font-medium text-muted-foreground xl:hidden">Size</span>
+                                        {formatBytes(f.size)}
                                     </TableCell>
-                                    <TableCell className="text-xs text-muted-foreground">{formatDate(f.created_at)}</TableCell>
+                                    <TableCell>
+                                        <span aria-hidden="true" className="block text-xs font-medium text-muted-foreground xl:hidden">Type</span>
+                                        <Badge variant="outline" className="max-w-full whitespace-normal break-all text-[10px] font-mono">{f.mime_type}</Badge>
+                                    </TableCell>
                                     <TableCell className="text-xs text-muted-foreground">
+                                        <span aria-hidden="true" className="block text-xs font-medium text-muted-foreground xl:hidden">Uploaded</span>
+                                        {formatDate(f.created_at)}
+                                    </TableCell>
+                                    <TableCell className="text-xs text-muted-foreground">
+                                        <span aria-hidden="true" className="block text-xs font-medium text-muted-foreground xl:hidden">Expires</span>
                                         {f.expires_at ? formatDate(f.expires_at) : <Badge variant="secondary" className="text-[10px]">Pinned</Badge>}
                                     </TableCell>
-                                    <TableCell className="text-right">
+                                    <TableCell className="col-span-full text-right">
                                         <div className="inline-flex gap-1">
                                             <Button
                                                 type="button"
                                                 size="sm"
                                                 variant="ghost"
                                                 title="Copy file ID"
+                                                aria-label={`Copy file ID for ${f.name}`}
+                                                className="min-h-11 min-w-11"
                                                 onClick={() => void handleCopyId(f.file_id)}
                                             >
                                                 <Copy className="h-3.5 w-3.5" />
@@ -233,28 +274,32 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
                                                 size="sm"
                                                 variant="ghost"
                                                 title="Download"
+                                                aria-label={`Download ${f.name}`}
+                                                className="min-h-11 min-w-11"
                                                 onClick={() => void handleDownload(f)}
                                             >
                                                 <Download className="h-3.5 w-3.5" />
                                             </Button>
-                                            <Button
+                                            {canWrite && <Button
                                                 type="button"
                                                 size="sm"
                                                 variant="ghost"
                                                 title="Delete"
+                                                aria-label={`Delete ${f.name}`}
+                                                className="min-h-11 min-w-11"
                                                 onClick={() => setPendingDelete(f)}
                                             >
                                                 <Trash2 className="h-3.5 w-3.5 text-red-500" />
-                                            </Button>
+                                            </Button>}
                                         </div>
                                     </TableCell>
                                 </TableRow>
                             ))}
                         </TableBody>
                     </Table>
-                </div>
+                </div>}
 
-                {total > PAGE_SIZE && (
+                {!loadError && total > PAGE_SIZE && (
                     <div className="mt-4 flex justify-end">
                         <Pagination
                             currentPage={page}
@@ -267,8 +312,9 @@ const AppFiles: React.FC<AppFilesProps> = ({ apiKey }) => {
             </CardContent>
 
             <ConfirmDeleteDialog
-                open={!!pendingDelete}
+                open={canWrite && !!pendingDelete}
                 onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+                fallbackFocusRef={filterRef}
                 title="Delete file?"
                 description={
                     pendingDelete

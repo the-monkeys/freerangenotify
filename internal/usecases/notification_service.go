@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
 	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
+	"github.com/the-monkeys/freerangenotify/internal/domain/resourcelink"
 	"github.com/the-monkeys/freerangenotify/internal/domain/template"
 	"github.com/the-monkeys/freerangenotify/internal/domain/topic"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
@@ -42,6 +44,7 @@ type NotificationService struct {
 	userRepo         user.Repository
 	appRepo          application.Repository
 	templateRepo     template.Repository
+	templateLinks    resourcelink.Repository
 	queue            queue.Queue
 	logger           *zap.Logger
 	maxRetries       int
@@ -59,9 +62,35 @@ func (s *NotificationService) SetChannelDispatch(dispatch interface {
 	s.channelDelivery = dispatch
 }
 
+func (s *NotificationService) SetTemplateLinks(links resourcelink.Repository) {
+	s.templateLinks = links
+}
+
+func (s *NotificationService) resolveSendTemplate(ctx context.Context, appID, environmentID, id string) (*template.Template, error) {
+	grant, linked := ctx.Value(quickTemplateGrantKey{}).(quickTemplateGrant)
+	if !linked {
+		return s.resolveTemplate(channelconnection.WithEnvironment(ctx, environmentID), appID, id)
+	}
+	if grant.target != appID || grant.environment != environmentID || grant.templateID != id {
+		return nil, notification.ErrTemplateNotFound
+	}
+	tmpl, err := s.templateRepo.GetByID(ctx, id)
+	if templateLookupUnavailable(err) {
+		return nil, templateutil.ErrLinkCheckUnavailable
+	}
+	if err != nil || tmpl == nil || tmpl.ID != id || tmpl.AppID != grant.source {
+		return nil, notification.ErrTemplateNotFound
+	}
+	if err := templateutil.CheckTemplateLink(ctx, s.templateLinks, tmpl, appID, environmentID); err != nil {
+		return nil, err
+	}
+	return tmpl, nil
+}
+
 func (s *NotificationService) prepareMessaging(ctx context.Context, n *notification.Notification, u *user.User) error {
 	if n.Metadata != nil {
-		for _, key := range []string{channelconnection.DeliveryMetadataKey, "channel_destination", "worker_claim", "worker_claim_until", "channel_quote", "reservation_id", "credits_used", "rate_card_version", "tenant_id", "delivery_attempt_state", "delivery_reservation_id", "channel_content_prepared", "inbox_reply_phone", "inbox_reply_contact", "inbox_reply_text", "inbox_reply_template", "inbox_reply_key"} {
+		delete(n.Metadata, templateutil.LinkedSourceKey)
+		for _, key := range []string{channelconnection.DeliveryMetadataKey, "msg91_delivery", "channel_destination", "worker_claim", "worker_claim_until", "channel_quote", "reservation_id", "credits_used", "rate_card_version", "tenant_id", "delivery_attempt_state", "delivery_reservation_id", "channel_content_prepared", "inbox_reply_phone", "inbox_reply_contact", "inbox_reply_text", "inbox_reply_template", "inbox_reply_key"} {
 			delete(n.Metadata, key)
 		}
 	}
@@ -77,11 +106,18 @@ func (s *NotificationService) prepareMessaging(ctx context.Context, n *notificat
 			}
 			n.Content.Data = data
 		}
+		var tmpl *template.Template
 		if n.TemplateID != "" {
-			tmpl, err := s.resolveTemplate(ctx, n.AppID, n.TemplateID)
+			var err error
+			tmpl, err = s.resolveSendTemplate(ctx, n.AppID, n.EnvironmentID, n.TemplateID)
 			if err != nil {
 				return err
 			}
+			n.TemplateID = tmpl.ID
+		} else if n.Channel == notification.ChannelSMS {
+			tmpl = &template.Template{Subject: n.Content.Title, Body: n.Content.Body, Variables: extractVariables(n.Content.Body)}
+		}
+		if tmpl != nil {
 			appName := ""
 			for _, variable := range tmpl.Variables {
 				if variable == "product" {
@@ -119,7 +155,7 @@ func (s *NotificationService) prepareMessaging(ctx context.Context, n *notificat
 			n.Metadata = map[string]interface{}{}
 		}
 		n.Metadata["channel_content_prepared"] = true
-		_, err := s.channelDelivery.PrepareChannelDelivery(ctx, n, u)
+		_, err := s.channelDelivery.PrepareChannelDelivery(channelconnection.WithMSG91Admission(ctx), n, u)
 		return err
 	}
 	return nil
@@ -169,6 +205,7 @@ func NewNotificationService(
 
 // Send sends a notification to a user
 func (s *NotificationService) Send(ctx context.Context, req notification.SendRequest) (*notification.Notification, error) {
+	ctx = channelconnection.WithEnvironment(ctx, req.EnvironmentID)
 	// Debug: Log incoming send request
 	s.logger.Debug("Notification send request received",
 		zap.String("app_id", req.AppID),
@@ -198,10 +235,13 @@ func (s *NotificationService) Send(ctx context.Context, req notification.SendReq
 	// 2.3: Resolve template by name or UUID if provided
 	if req.TemplateID != "" {
 		var err error
-		tmpl, err = s.resolveTemplate(ctx, req.AppID, req.TemplateID)
+		tmpl, err = s.resolveSendTemplate(ctx, req.AppID, req.EnvironmentID, req.TemplateID)
 		if err != nil {
 			s.logger.Error("Template not found", zap.String("template_id", req.TemplateID), zap.Error(err))
-			return nil, notification.ErrTemplateNotFound
+			return nil, err
+		}
+		if tmpl.AppID != req.AppID && req.Channel != "" && string(req.Channel) != tmpl.Channel {
+			return nil, fmt.Errorf("linked templates must use their original channel: %w", notification.ErrInvalidChannel)
 		}
 		// Update TemplateID to resolved UUID for downstream consistency
 		req.TemplateID = tmpl.ID
@@ -293,8 +333,12 @@ func (s *NotificationService) Send(ctx context.Context, req notification.SendReq
 			if errors.IsNotFound(err) {
 				return nil, errors.NotFound("user", req.UserID)
 			}
-			s.logger.Error("Failed to get user", zap.String("user_id", req.UserID), zap.Error(err))
-			return nil, fmt.Errorf("user not found: %w", err)
+			lookupFailure := recipientLookupFailure(err)
+			s.logger.Error("Failed to get user", zap.String("user_id", req.UserID), zap.Error(lookupFailure))
+			return nil, lookupFailure
+		}
+		if u == nil || u.AppID != req.AppID || !channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
+			return nil, errors.NotFound("user", req.UserID)
 		}
 
 		// Channel-specific contact validation (skip instead of error)
@@ -401,11 +445,10 @@ func (s *NotificationService) Send(ctx context.Context, req notification.SendReq
 	// Calculate initial schedule for recurring notifications if not provided
 	if notif.Recurrence != nil && notif.ScheduledAt == nil {
 		next, err := notif.Recurrence.CalculateNextRun(time.Now())
-		if err == nil && !next.IsZero() {
-			notif.ScheduledAt = &next
-		} else if err != nil {
-			s.logger.Warn("Failed to calculate initial recurrence", zap.Error(err))
+		if err != nil || next.IsZero() {
+			return nil, notification.ErrInvalidRecurrence
 		}
+		notif.ScheduledAt = &next
 	}
 
 	// If not scheduled, set initial status to Queued
@@ -421,6 +464,12 @@ func (s *NotificationService) Send(ctx context.Context, req notification.SendReq
 	// Save to database
 	if err := s.prepareMessaging(ctx, notif, u); err != nil {
 		return nil, err
+	}
+	if tmpl != nil && tmpl.AppID != req.AppID {
+		if notif.Metadata == nil {
+			notif.Metadata = make(map[string]interface{})
+		}
+		notif.Metadata[templateutil.LinkedSourceKey] = tmpl.AppID
 	}
 	if err := s.notificationRepo.Create(ctx, notif); err != nil {
 		s.logger.Error("Failed to create notification", zap.Error(err))
@@ -523,24 +572,25 @@ func (s *NotificationService) sendToTopic(ctx context.Context, req notification.
 		zap.Int("subscriber_count", len(userIDs)))
 
 	bulkReq := notification.BulkSendRequest{
-		AppID:       req.AppID,
-		UserIDs:     userIDs,
-		Channel:     req.Channel,
-		Priority:    req.Priority,
-		Title:       req.Title,
-		Body:        req.Body,
-		Data:        req.Data,
-		TemplateID:  req.TemplateID,
-		Category:    req.Category,
-		ScheduledAt: req.ScheduledAt,
-		Metadata:    req.Metadata,
-		MediaURL:    req.MediaURL,
-		Attachments: req.Attachments,
-		Actions:     req.Actions,
-		Fields:      req.Fields,
-		Mentions:    req.Mentions,
-		Poll:        req.Poll,
-		Style:       req.Style,
+		EnvironmentID: req.EnvironmentID,
+		AppID:         req.AppID,
+		UserIDs:       userIDs,
+		Channel:       req.Channel,
+		Priority:      req.Priority,
+		Title:         req.Title,
+		Body:          req.Body,
+		Data:          req.Data,
+		TemplateID:    req.TemplateID,
+		Category:      req.Category,
+		ScheduledAt:   req.ScheduledAt,
+		Metadata:      req.Metadata,
+		MediaURL:      req.MediaURL,
+		Attachments:   req.Attachments,
+		Actions:       req.Actions,
+		Fields:        req.Fields,
+		Mentions:      req.Mentions,
+		Poll:          req.Poll,
+		Style:         req.Style,
 	}
 
 	results, err := s.SendBulk(ctx, bulkReq)
@@ -560,6 +610,7 @@ func (s *NotificationService) SendBulk(ctx context.Context, req notification.Bul
 	return s.sendBulk(ctx, req, nil)
 }
 func (s *NotificationService) sendBulk(ctx context.Context, req notification.BulkSendRequest, profiles map[string]*user.User, reports ...*notification.BroadcastResult) ([]*notification.Notification, error) {
+	ctx = channelconnection.WithEnvironment(ctx, req.EnvironmentID)
 	var report *notification.BroadcastResult
 	if len(reports) > 0 {
 		report = reports[0]
@@ -567,6 +618,21 @@ func (s *NotificationService) sendBulk(ctx context.Context, req notification.Bul
 	// Validate request
 	if err := req.Validate(); err != nil {
 		return nil, err
+	}
+	scheduledAt := req.ScheduledAt
+	if req.Recurrence != nil && scheduledAt == nil {
+		next, err := req.Recurrence.CalculateNextRun(time.Now())
+		if err != nil || next.IsZero() {
+			return nil, notification.ErrInvalidRecurrence
+		}
+		scheduledAt = &next
+	}
+	// Validate selected templates for every channel before persistence. Email
+	// rendering happens in the worker, but admission must enforce ownership here.
+	if req.TemplateID != "" {
+		if _, err := s.resolveTemplate(channelconnection.WithEnvironment(ctx, req.EnvironmentID), req.AppID, req.TemplateID); err != nil {
+			return nil, err
+		}
 	}
 
 	var notifications []*notification.Notification
@@ -606,7 +672,7 @@ func (s *NotificationService) sendBulk(ctx context.Context, req notification.Bul
 			continue
 		}
 
-		if u.AppID != req.AppID || (req.EnvironmentID != "" && req.EnvironmentID != "default" && u.EnvironmentID != req.EnvironmentID) {
+		if u.AppID != req.AppID || !channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
 			continue
 		}
 		// Normalize contact for channel and skip if missing
@@ -704,10 +770,18 @@ func (s *NotificationService) sendBulk(ctx context.Context, req notification.Bul
 			},
 			Category:    req.Category,
 			TemplateID:  req.TemplateID,
-			ScheduledAt: req.ScheduledAt,
+			ScheduledAt: scheduledAt,
 			RetryCount:  0,
 			CreatedAt:   time.Now(),
 			UpdatedAt:   time.Now(),
+		}
+		if req.Recurrence != nil {
+			rule := *req.Recurrence
+			if rule.EndDate != nil {
+				end := *rule.EndDate
+				rule.EndDate = &end
+			}
+			notif.Recurrence = &rule
 		}
 
 		// Promote data.media_url → Content.MediaURL when not set explicitly
@@ -827,6 +901,7 @@ func (s *NotificationService) sendBulk(ctx context.Context, req notification.Bul
 
 // Broadcast sends a notification to all users of an application (or triggers workflows when WorkflowTriggerID is set).
 func (s *NotificationService) Broadcast(ctx context.Context, req notification.BroadcastRequest) (*notification.BroadcastResult, error) {
+	ctx = channelconnection.WithEnvironment(ctx, req.EnvironmentID)
 	// Validate request
 	if err := req.Validate(); err != nil {
 		return nil, err
@@ -847,9 +922,6 @@ func (s *NotificationService) Broadcast(ctx context.Context, req notification.Br
 		allUserIDs, err = s.topicService.GetSubscriberUserIDs(ctx, topicObj.ID, req.AppID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to get topic subscribers: %w", err)
-		}
-		if len(allUserIDs) == 0 {
-			return nil, fmt.Errorf("topic %q has no subscribers", req.TopicKey)
 		}
 		s.logger.Info("Broadcast targeting topic subscribers",
 			zap.String("app_id", req.AppID),
@@ -883,12 +955,15 @@ func (s *NotificationService) Broadcast(ctx context.Context, req notification.Br
 			}
 			offset += limit
 		}
-		if len(allUserIDs) == 0 {
-			return nil, fmt.Errorf("no users found for application %s", req.AppID)
-		}
 		s.logger.Info("Starting broadcast to all users",
 			zap.String("app_id", req.AppID),
 			zap.Int("user_count", len(allUserIDs)))
+	}
+
+	// A successful lookup with no matches is a definitive zero receipt.
+	// Return before touching the queue, template or workflow service.
+	if len(allUserIDs) == 0 {
+		return &notification.BroadcastResult{}, nil
 	}
 
 	// Workflow trigger path
@@ -904,7 +979,13 @@ func (s *NotificationService) Broadcast(ctx context.Context, req notification.Br
 			zap.String("app_id", req.AppID),
 			zap.String("trigger_id", req.WorkflowTriggerID),
 			zap.Int("triggered", result.Triggered))
-		return &notification.BroadcastResult{Triggered: result.Triggered}, nil
+		return &notification.BroadcastResult{
+			Triggered: result.Triggered,
+			Total:     len(allUserIDs),
+			Rejected:  result.Rejected,
+			Unknown:   result.Unknown,
+			Partial:   result.Rejected > 0 || result.Unknown > 0,
+		}, nil
 	}
 
 	// Standard notification broadcast
@@ -976,7 +1057,7 @@ func (s *NotificationService) Get(ctx context.Context, notificationID, appID str
 	}
 
 	// Verify the notification belongs to the app
-	if notif.AppID != appID {
+	if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 		return nil, fmt.Errorf("notification not found")
 	}
 
@@ -1015,7 +1096,7 @@ func (s *NotificationService) UpdateStatus(ctx context.Context, notificationID s
 	}
 
 	// Verify ownership
-	if notif.AppID != appID {
+	if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 		return fmt.Errorf("notification not found")
 	}
 
@@ -1047,7 +1128,7 @@ func (s *NotificationService) Cancel(ctx context.Context, notificationID, appID 
 	}
 
 	// Verify ownership
-	if notif.AppID != appID {
+	if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 		return fmt.Errorf("notification not found")
 	}
 
@@ -1084,7 +1165,7 @@ func (s *NotificationService) CancelBatch(ctx context.Context, notificationIDs [
 			continue // Skip not found
 		}
 
-		if notif.AppID != appID {
+		if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 			continue // Skip not owned
 		}
 
@@ -1115,11 +1196,15 @@ func (s *NotificationService) Retry(ctx context.Context, notificationID, appID s
 	}
 
 	// Verify ownership
-	if notif.AppID != appID {
+	if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 		return fmt.Errorf("notification not found")
 	}
 
 	// Fetch Application to check retry limit settings
+	if err := channelconnection.CheckStoredAdmission(notif); err != nil {
+		return err
+	}
+
 	app, err := s.appRepo.GetByID(ctx, notif.AppID)
 	retryLimit := s.maxRetries
 	if err == nil {
@@ -1170,7 +1255,9 @@ func (s *NotificationService) Retry(ctx context.Context, notificationID, appID s
 
 // FlushQueued re-enqueues all queued notifications for a user for immediate processing
 func (s *NotificationService) FlushQueued(ctx context.Context, userID string) error {
+	appID := channelconnection.SubscriberApp(ctx)
 	filter := notification.NotificationFilter{
+		AppID: appID, EnvironmentID: channelconnection.EnvironmentID(ctx),
 		UserID:   userID,
 		Status:   notification.StatusQueued,
 		PageSize: 100, // Reasonable batch size
@@ -1192,6 +1279,10 @@ func (s *NotificationService) FlushQueued(ctx context.Context, userID string) er
 		zap.Int("count", len(notifications)))
 
 	for _, notif := range notifications {
+		if notif == nil || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) ||
+			(appID != "" && (notif.AppID != appID || notif.UserID != userID)) {
+			continue
+		}
 		queueItem := queue.NotificationQueueItem{
 			NotificationID: notif.NotificationID,
 			AppID:          notif.AppID,
@@ -1211,31 +1302,67 @@ func (s *NotificationService) FlushQueued(ctx context.Context, userID string) er
 	return nil
 }
 
+// Recipient lookup failures stay retryable while repository details remain private.
+func recipientLookupFailure(err error) error {
+	if err != nil && !errors.IsNotFound(err) {
+		return errors.Internal("Recipient lookup unavailable", nil)
+	}
+	return nil
+}
+
 // resolveUserID converts an email, external user_id, or internal UUID to an internal user ID.
-// Priority: UUID (passthrough) → email lookup → external_id lookup → user_id lookup (ES document ID).
+// Priority: owned UUID → email lookup → external_id lookup → user_id lookup (ES document ID).
 func (s *NotificationService) resolveUserID(ctx context.Context, appID, identifier string) (string, error) {
-	// If it parses as a UUID, use directly
+	return ResolveRecipientID(ctx, s.userRepo, appID, identifier)
+}
+
+// ResolveRecipientID resolves an existing subscriber in the authenticated
+// application and environment before a notification or workflow is queued.
+func ResolveRecipientID(ctx context.Context, users user.Repository, appID, identifier string) (string, error) {
+	if users == nil {
+		return "", errors.Internal("Recipient lookup unavailable", nil)
+	}
+	if appID == "" || strings.TrimSpace(identifier) == "" {
+		return "", errors.BadRequest("recipient is required")
+	}
+	// UUID syntax never establishes application ownership.
 	if _, err := uuid.Parse(identifier); err == nil {
-		return identifier, nil
+		u, err := users.GetByID(ctx, identifier)
+		if failure := recipientLookupFailure(err); failure != nil {
+			return "", failure
+		}
+		if err == nil && u != nil && u.AppID == appID && channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
+			return u.UserID, nil
+		}
+		return "", errors.NotFound("user", identifier)
 	}
 
 	// Try email lookup
 	if strings.Contains(identifier, "@") {
-		u, err := s.userRepo.GetByEmail(ctx, appID, identifier)
-		if err == nil {
+		u, err := users.GetByEmail(ctx, appID, identifier)
+		if failure := recipientLookupFailure(err); failure != nil {
+			return "", failure
+		}
+		if err == nil && u != nil && u.AppID == appID && channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
 			return u.UserID, nil
 		}
 	}
 
 	// Try external_id lookup
-	u, err := s.userRepo.GetByExternalID(ctx, appID, identifier)
-	if err == nil {
+	u, err := users.GetByExternalID(ctx, appID, identifier)
+	if failure := recipientLookupFailure(err); failure != nil {
+		return "", failure
+	}
+	if err == nil && u != nil && u.AppID == appID && channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
 		return u.UserID, nil
 	}
 
 	// Try direct lookup by user_id (external identifier stored as ES document ID)
-	u, err = s.userRepo.GetByID(ctx, identifier)
-	if err == nil && u.AppID == appID {
+	u, err = users.GetByID(ctx, identifier)
+	if failure := recipientLookupFailure(err); failure != nil {
+		return "", failure
+	}
+	if err == nil && u != nil && u.AppID == appID && channelconnection.MatchesEnvironment(ctx, u.EnvironmentID) {
 		return u.UserID, nil
 	}
 
@@ -1254,19 +1381,25 @@ func (s *NotificationService) resolveTemplate(ctx context.Context, appID, ref st
 	if _, err := uuid.Parse(ref); err == nil {
 		tmpl, err := s.templateRepo.GetByID(ctx, ref)
 		if err == nil {
-			return tmpl, nil
+			if tmpl != nil && tmpl.AppID == appID && channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
+				return tmpl, nil
+			}
+			return nil, notification.ErrTemplateNotFound
 		}
 	}
 
 	// Try by name with default locale "en"
 	tmpl, err := s.templateRepo.GetByAppAndName(ctx, appID, ref, "en")
 	if err == nil {
-		return tmpl, nil
+		if tmpl != nil && tmpl.AppID == appID && channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
+			return tmpl, nil
+		}
+		return nil, notification.ErrTemplateNotFound
 	}
 
 	// Try by name with empty locale (any locale)
 	tmpl, err = s.templateRepo.GetByAppAndName(ctx, appID, ref, "")
-	if err == nil {
+	if err == nil && tmpl != nil && tmpl.AppID == appID && channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
 		return tmpl, nil
 	}
 
@@ -1363,41 +1496,59 @@ func (s *NotificationService) isChannelEnabled(ctx context.Context, u *user.User
 // GetUnreadCount returns the number of unread notifications for a user
 func (s *NotificationService) GetUnreadCount(ctx context.Context, userID, appID string) (int64, error) {
 	filter := notification.NotificationFilter{
-		UserID: userID,
-		AppID:  appID,
-		Status: notification.StatusSent, // We consider "sent" (delivered to SSE provider) as unread
+		EnvironmentID: channelconnection.EnvironmentID(ctx),
+		UserID:        userID,
+		AppID:         appID,
+		Status:        notification.StatusSent, // We consider "sent" (delivered to SSE provider) as unread
 	}
 	return s.notificationRepo.Count(ctx, &filter)
 }
 
 // MarkRead marks multiple notifications as read after verifying ownership.
 func (s *NotificationService) MarkRead(ctx context.Context, notificationIDs []string, appID, userID string) error {
+	validatedIDs := make([]string, 0, len(notificationIDs))
 	for _, id := range notificationIDs {
 		notif, err := s.notificationRepo.GetByID(ctx, id)
 		if err != nil {
-			s.logger.Warn("MarkRead: notification not found, skipping",
-				zap.String("notification_id", id), zap.Error(err))
-			continue
+			appErr, typed := errors.AsAppError(err)
+			if (typed && appErr.Category == errors.CategoryNotFound) || stderrors.Is(err, notification.ErrNotificationNotFound) {
+				continue
+			}
+			return errors.Internal("Notification lookup unavailable", nil)
 		}
-		if notif.AppID != appID || notif.UserID != userID {
+		if notif == nil {
+			return errors.Internal("Notification lookup unavailable", nil)
+		}
+		if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) || notif.UserID != userID {
 			s.logger.Warn("MarkRead ownership check failed",
 				zap.String("notification_id", id),
 				zap.String("claimed_user", userID),
 				zap.String("actual_user", notif.UserID))
 			return fmt.Errorf("notification %s does not belong to user %s", id, userID)
 		}
+		// Reading history must never suppress an undelivered notification or
+		// rewrite cancelled/archived state. Keep ownership checks above this
+		// filter so a foreign row still refuses the entire operation.
+		if notif.Status != notification.StatusSent && notif.Status != notification.StatusDelivered {
+			continue
+		}
+		validatedIDs = append(validatedIDs, id)
 	}
-	return s.notificationRepo.BulkUpdateStatus(ctx, notificationIDs, notification.StatusRead)
+	if len(validatedIDs) == 0 {
+		return nil
+	}
+	return s.notificationRepo.BulkUpdateStatus(ctx, validatedIDs, notification.StatusRead)
 }
 
 // ListUnread returns unread notifications for a user
 func (s *NotificationService) ListUnread(ctx context.Context, userID, appID string) ([]*notification.Notification, error) {
 	filter := notification.NotificationFilter{
-		UserID:   userID,
-		AppID:    appID,
-		Status:   notification.StatusSent,
-		Page:     1,
-		PageSize: 100, // Reasonable limit for unread
+		EnvironmentID: channelconnection.EnvironmentID(ctx),
+		UserID:        userID,
+		AppID:         appID,
+		Status:        notification.StatusSent,
+		Page:          1,
+		PageSize:      100, // Reasonable limit for unread
 	}
 	return s.notificationRepo.List(ctx, &filter)
 }
@@ -1410,7 +1561,7 @@ func (s *NotificationService) Snooze(ctx context.Context, notificationID, appID 
 	if err != nil {
 		return notification.ErrNotificationNotFound
 	}
-	if notif.AppID != appID {
+	if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 		return notification.ErrNotificationNotFound
 	}
 	if notif.Status.IsFinal() || notif.Status == notification.StatusSnoozed {
@@ -1434,7 +1585,7 @@ func (s *NotificationService) Unsnooze(ctx context.Context, notificationID, appI
 	if err != nil {
 		return notification.ErrNotificationNotFound
 	}
-	if notif.AppID != appID {
+	if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) {
 		return notification.ErrNotificationNotFound
 	}
 	if notif.Status != notification.StatusSnoozed {
@@ -1464,7 +1615,7 @@ func (s *NotificationService) Archive(ctx context.Context, notificationIDs []str
 			s.logger.Warn("Archive: notification not found", zap.String("id", id), zap.Error(err))
 			return notification.ErrNotificationNotFound
 		}
-		if notif.AppID != appID || notif.UserID != userID {
+		if notif.AppID != appID || !channelconnection.MatchesEnvironment(ctx, notif.EnvironmentID) || notif.UserID != userID {
 			return fmt.Errorf("notification %s does not belong to user %s", id, userID)
 		}
 		if notif.Status == notification.StatusArchived {

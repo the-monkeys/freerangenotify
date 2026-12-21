@@ -3,6 +3,7 @@ package handlers
 import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/the-monkeys/freerangenotify/internal/domain/bizbilling"
+	"github.com/the-monkeys/freerangenotify/internal/usecases/services"
 )
 
 // The lifecycle service performs app-ownership checks internally, so every
@@ -33,7 +34,7 @@ func (h *BizBillingHandler) CreateSubscription(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	sub, err := h.lifecycleSvc.CreateSubscription(c.Context(), appID, &req)
+	sub, err := h.lifecycleSvc.CreateSubscription(c.UserContext(), appID, &req)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -65,7 +66,7 @@ func (h *BizBillingHandler) ListSubscriptions(c *fiber.Ctx) error {
 		Offset: h.queryInt(c, "offset", 0),
 	}
 
-	subs, total, err := h.lifecycleSvc.ListSubscriptions(c.Context(), filter)
+	subs, total, err := h.lifecycleSvc.ListSubscriptions(c.UserContext(), filter)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -89,7 +90,7 @@ func (h *BizBillingHandler) GetSubscription(c *fiber.Ctx) error {
 		return h.handleError(c, err)
 	}
 
-	sub, err := h.lifecycleSvc.GetSubscription(c.Context(), appID, c.Params("id"))
+	sub, err := h.lifecycleSvc.GetSubscription(c.UserContext(), appID, c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -120,7 +121,7 @@ func (h *BizBillingHandler) UpdateSubscription(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	updated, err := h.lifecycleSvc.UpdateSubscription(c.Context(), appID, c.Params("id"), &req)
+	updated, err := h.lifecycleSvc.UpdateSubscription(c.UserContext(), appID, c.Params("id"), &req)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -129,6 +130,7 @@ func (h *BizBillingHandler) UpdateSubscription(c *fiber.Ctx) error {
 
 // ChangePlan handles POST /v1/biz/subscriptions/:id/change-plan
 // @Summary Change Plan
+// @Param request body bizbilling.ChangePlanRequest true "Plan change; omitted timing preserves immediate manual proration"
 // @Description Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.
 // @Tags BizBilling
 // @Produce json
@@ -145,15 +147,12 @@ func (h *BizBillingHandler) ChangePlan(c *fiber.Ctx) error {
 		return h.handleError(c, err)
 	}
 
-	var req struct {
-		PlanID   string `json:"plan_id"`
-		Quantity *int   `json:"quantity,omitempty"`
-	}
+	var req bizbilling.ChangePlanRequest
 	if err := c.BodyParser(&req); err != nil || req.PlanID == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "plan_id is required"})
 	}
 
-	sub, err := h.lifecycleSvc.ChangePlan(c.Context(), appID, c.Params("id"), req.PlanID, req.Quantity)
+	sub, err := h.lifecycleSvc.ChangePlanAt(c.UserContext(), appID, c.Params("id"), req.PlanID, req.Quantity, req.ChangeTiming)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -178,7 +177,7 @@ func (h *BizBillingHandler) CancelSubscription(c *fiber.Ctx) error {
 	}
 
 	atPeriodEnd := c.Query("at_period_end") == "true"
-	sub, err := h.lifecycleSvc.CancelSubscription(c.Context(), appID, c.Params("id"), atPeriodEnd)
+	sub, err := h.lifecycleSvc.CancelSubscription(c.UserContext(), appID, c.Params("id"), atPeriodEnd)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -202,7 +201,7 @@ func (h *BizBillingHandler) PauseSubscription(c *fiber.Ctx) error {
 		return h.handleError(c, err)
 	}
 
-	sub, err := h.lifecycleSvc.PauseSubscription(c.Context(), appID, c.Params("id"))
+	sub, err := h.lifecycleSvc.PauseSubscription(c.UserContext(), appID, c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -226,7 +225,7 @@ func (h *BizBillingHandler) ResumeSubscription(c *fiber.Ctx) error {
 		return h.handleError(c, err)
 	}
 
-	sub, err := h.lifecycleSvc.ResumeSubscription(c.Context(), appID, c.Params("id"))
+	sub, err := h.lifecycleSvc.ResumeSubscription(c.UserContext(), appID, c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -250,7 +249,7 @@ func (h *BizBillingHandler) ReactivateSubscription(c *fiber.Ctx) error {
 		return h.handleError(c, err)
 	}
 
-	sub, err := h.lifecycleSvc.ReactivateSubscription(c.Context(), appID, c.Params("id"))
+	sub, err := h.lifecycleSvc.ReactivateSubscription(c.UserContext(), appID, c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -281,7 +280,7 @@ func (h *BizBillingHandler) SetNonRenewing(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	sub, err := h.lifecycleSvc.SetNonRenewing(c.Context(), appID, c.Params("id"), req.NonRenewing)
+	sub, err := h.lifecycleSvc.SetNonRenewing(c.UserContext(), appID, c.Params("id"), req.NonRenewing)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -289,6 +288,60 @@ func (h *BizBillingHandler) SetNonRenewing(c *fiber.Ctx) error {
 }
 
 // ─── Invoices ────────────────────────────────────────────────────────────
+
+// PreviewInvoice calculates a draft without saving or allocating a number.
+// @Summary Preview an invoice
+// @Description Calculate the current customer's tax and line totals without creating an invoice or payment. Issue the saved draft separately.
+// @Tags BizBilling
+// @Accept json
+// @Produce json
+// @Param body body bizbilling.CreateInvoiceRequest true "Invoice details"
+// @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} map[string]interface{}
+// @Failure 401 {object} map[string]interface{}
+// @Security ApiKeyAuth
+// @Security BearerAuth
+// @Router /v1/biz/invoices/preview [post]
+func (h *BizBillingHandler) PreviewInvoice(c *fiber.Ctx) error {
+	appID, err := h.getAppID(c)
+	if err != nil {
+		return h.handleError(c, err)
+	}
+	var req bizbilling.CreateInvoiceRequest
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
+	}
+	preview, err := services.NewBizInvoiceService(h.lifecycleSvc).Preview(c.UserContext(), appID, req)
+	if err != nil {
+		return h.handleError(c, err)
+	}
+	return c.JSON(fiber.Map{"success": true, "data": preview})
+}
+
+// GetInvoiceDocument returns original issue details with current settlement.
+// @Summary Get an issued invoice document
+// @Description Original issuer, customer, line and tax details stay fixed. Settlement and payment references reflect recorded payments. Historical invoices without an issued snapshot require review; their existing invoice endpoint remains available.
+// @Tags BizBilling
+// @Produce json
+// @Param id path string true "Invoice ID"
+// @Success 200 {object} map[string]interface{}
+// @Failure 401 {object} map[string]interface{}
+// @Failure 404 {object} map[string]interface{}
+// @Failure 409 {object} map[string]interface{}
+// @Security ApiKeyAuth
+// @Security BearerAuth
+// @Router /v1/biz/invoices/{id}/document [get]
+func (h *BizBillingHandler) GetInvoiceDocument(c *fiber.Ctx) error {
+	appID, err := h.getAppID(c)
+	if err != nil {
+		return h.handleError(c, err)
+	}
+	document, err := services.NewBizInvoiceService(h.lifecycleSvc).Document(c.UserContext(), appID, "", c.Params("id"))
+	if err != nil {
+		return h.handleError(c, err)
+	}
+	return c.JSON(fiber.Map{"success": true, "data": document})
+}
 
 // @Summary Create Invoice
 // @Description Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.
@@ -313,7 +366,7 @@ func (h *BizBillingHandler) CreateInvoice(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	inv, err := h.lifecycleSvc.CreateOneTimeInvoice(c.Context(), appID, &req)
+	inv, err := h.lifecycleSvc.CreateOneTimeInvoice(c.UserContext(), appID, &req)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -345,7 +398,7 @@ func (h *BizBillingHandler) ListInvoices(c *fiber.Ctx) error {
 		Offset:         h.queryInt(c, "offset", 0),
 	}
 
-	invoices, total, err := h.lifecycleSvc.ListInvoices(c.Context(), filter)
+	invoices, total, err := h.lifecycleSvc.ListInvoices(c.UserContext(), filter)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -369,7 +422,7 @@ func (h *BizBillingHandler) GetInvoice(c *fiber.Ctx) error {
 		return h.handleError(c, err)
 	}
 
-	inv, err := h.lifecycleSvc.GetInvoice(c.Context(), appID, c.Params("id"))
+	inv, err := h.lifecycleSvc.GetInvoice(c.UserContext(), appID, c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -400,7 +453,7 @@ func (h *BizBillingHandler) UpdateDraftInvoice(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	inv, err := h.lifecycleSvc.UpdateDraftInvoice(c.Context(), appID, c.Params("id"), &req)
+	inv, err := h.lifecycleSvc.UpdateDraftInvoice(c.UserContext(), appID, c.Params("id"), &req)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -424,7 +477,7 @@ func (h *BizBillingHandler) IssueInvoice(c *fiber.Ctx) error {
 		return h.handleError(c, err)
 	}
 
-	inv, err := h.lifecycleSvc.IssueInvoice(c.Context(), appID, c.Params("id"))
+	inv, err := h.lifecycleSvc.IssueInvoice(c.UserContext(), appID, c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -449,7 +502,7 @@ func (h *BizBillingHandler) SendInvoice(c *fiber.Ctx) error {
 		return h.handleError(c, err)
 	}
 
-	inv, err := h.lifecycleSvc.SendInvoice(c.Context(), appID, c.Params("id"))
+	inv, err := h.lifecycleSvc.SendInvoice(c.UserContext(), appID, c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -473,7 +526,7 @@ func (h *BizBillingHandler) VoidInvoice(c *fiber.Ctx) error {
 		return h.handleError(c, err)
 	}
 
-	inv, err := h.lifecycleSvc.VoidInvoice(c.Context(), appID, c.Params("id"))
+	inv, err := h.lifecycleSvc.VoidInvoice(c.UserContext(), appID, c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -497,7 +550,7 @@ func (h *BizBillingHandler) WriteOffInvoice(c *fiber.Ctx) error {
 		return h.handleError(c, err)
 	}
 
-	inv, err := h.lifecycleSvc.WriteOffInvoice(c.Context(), appID, c.Params("id"))
+	inv, err := h.lifecycleSvc.WriteOffInvoice(c.UserContext(), appID, c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -529,7 +582,7 @@ func (h *BizBillingHandler) ApplyCoupon(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "coupon code is required"})
 	}
 
-	inv, err := h.lifecycleSvc.ApplyCoupon(c.Context(), appID, c.Params("id"), req.Code)
+	inv, err := h.lifecycleSvc.ApplyCoupon(c.UserContext(), appID, c.Params("id"), req.Code)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -564,11 +617,11 @@ func (h *BizBillingHandler) ApplyCredit(c *fiber.Ctx) error {
 	var inv *bizbilling.BizInvoice
 	switch {
 	case req.CreditNoteID != "":
-		inv, err = h.lifecycleSvc.ApplyCreditNoteToInvoice(c.Context(), appID, req.CreditNoteID, c.Params("id"))
+		inv, err = h.lifecycleSvc.ApplyCreditNoteToInvoice(c.UserContext(), appID, req.CreditNoteID, c.Params("id"))
 	case req.RetainerID != "":
-		inv, err = h.lifecycleSvc.ApplyRetainerToInvoice(c.Context(), appID, req.RetainerID, c.Params("id"))
+		inv, err = h.lifecycleSvc.ApplyRetainerToInvoice(c.UserContext(), appID, req.RetainerID, c.Params("id"))
 	default:
-		inv, err = h.lifecycleSvc.ApplyCredit(c.Context(), appID, c.Params("id"))
+		inv, err = h.lifecycleSvc.ApplyCredit(c.UserContext(), appID, c.Params("id"))
 	}
 	if err != nil {
 		return h.handleError(c, err)
@@ -594,7 +647,7 @@ func (h *BizBillingHandler) AddLateFee(c *fiber.Ctx) error {
 		return h.handleError(c, err)
 	}
 
-	inv, err := h.lifecycleSvc.AddLateFee(c.Context(), appID, c.Params("id"))
+	inv, err := h.lifecycleSvc.AddLateFee(c.UserContext(), appID, c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -628,7 +681,7 @@ func (h *BizBillingHandler) RecordPayment(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	payment, err := h.lifecycleSvc.RecordPayment(c.Context(), appID, c.Params("id"), &req)
+	payment, err := h.lifecycleSvc.RecordPayment(c.UserContext(), appID, c.Params("id"), &req)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -660,7 +713,7 @@ func (h *BizBillingHandler) ListPayments(c *fiber.Ctx) error {
 		Offset:    h.queryInt(c, "offset", 0),
 	}
 
-	payments, total, err := h.lifecycleSvc.ListPayments(c.Context(), filter)
+	payments, total, err := h.lifecycleSvc.ListPayments(c.UserContext(), filter)
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -684,7 +737,7 @@ func (h *BizBillingHandler) GetPayment(c *fiber.Ctx) error {
 		return h.handleError(c, err)
 	}
 
-	payment, err := h.lifecycleSvc.GetPayment(c.Context(), appID, c.Params("id"))
+	payment, err := h.lifecycleSvc.GetPayment(c.UserContext(), appID, c.Params("id"))
 	if err != nil {
 		return h.handleError(c, err)
 	}
@@ -693,13 +746,16 @@ func (h *BizBillingHandler) GetPayment(c *fiber.Ctx) error {
 
 // RefundPayment handles POST /v1/biz/payments/:id/refund
 // @Summary Refund Payment
-// @Description Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.
+// @Description Record a refund already made offline, or request a real refund of a verified merchant-bound gateway payment. Gateway requests require Idempotency-Key. A pending provider outcome returns 503 and Operation-Id; inspect /v1/biz/gateway-effects/{id} and retry the identical request with the same key. Never create a second refund because a response timed out. Unbound historical gateway payments require review.
 // @Tags BizBilling
 // @Produce json
 // @Param id path string true "id"
+// @Param Idempotency-Key header string false "Required for gateway refunds; reuse for an identical retry"
 // @Success 200 {object} map[string]interface{} "Response; see the operation guide for the resource envelope"
 // @Failure 400 {object} map[string]interface{}
 // @Failure 401 {object} map[string]interface{}
+// @Failure 409 {object} map[string]interface{} "Conflicting request or historical payment needs review"
+// @Failure 503 {object} map[string]interface{} "Provider outcome pending; includes operation_id when durably accepted"
 // @Security ApiKeyAuth
 // @Security BearerAuth
 // @Router /v1/biz/payments/{id}/refund [post]
@@ -716,7 +772,7 @@ func (h *BizBillingHandler) RefundPayment(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	payment, err := h.lifecycleSvc.RefundPayment(c.Context(), appID, c.Params("id"), &req)
+	payment, err := h.lifecycleSvc.RefundPayment(c.UserContext(), appID, c.Params("id"), &req)
 	if err != nil {
 		return h.handleError(c, err)
 	}

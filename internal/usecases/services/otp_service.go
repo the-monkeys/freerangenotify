@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"math/big"
 	"net/mail"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/otp"
 	templateDomain "github.com/the-monkeys/freerangenotify/internal/domain/template"
@@ -188,7 +190,11 @@ func (s *OTPService) dispatchNotification(
 		}
 	}
 
-	body := renderOTPBody(customTemplateBody, code, int(time.Until(req.ExpiresAt).Minutes()))
+	ttlMinutes := int(time.Until(req.ExpiresAt).Minutes())
+	if req.Channel == otp.ChannelSMS {
+		ttlMinutes = int(math.Ceil(time.Until(req.ExpiresAt).Minutes()))
+	}
+	body := renderOTPBody(customTemplateBody, code, ttlMinutes)
 	subject := "Your verification code"
 
 	channelString := channelToNotificationChannel(req.Channel)
@@ -202,6 +208,9 @@ func (s *OTPService) dispatchNotification(
 	// raw code into structured fields like Notification.Content.Data that
 	// might be persisted long-term beyond Body rendering.
 	data["code"] = code
+	if req.Channel == otp.ChannelSMS {
+		data["ttl"] = ttlMinutes
+	}
 	body = renderOTPVariables(body, data).(string)
 	for k, v := range data {
 		if k != "code" {
@@ -223,6 +232,12 @@ func (s *OTPService) dispatchNotification(
 			"otp_operation_id": req.Delivery.ID,
 			"otp_expires_at":   req.ExpiresAt.UTC().Format(time.RFC3339Nano),
 		},
+	}
+	if req.Channel == otp.ChannelSMS {
+		ctx = channelconnection.WithMSG91OTP(ctx, code, req.ExpiresAt)
+		if customTemplateBody == "" {
+			ctx = channelconnection.WithMSG91DefaultOTPBody(ctx)
+		}
 	}
 	notif, err := s.notificationSvc.Send(notification.WithDispatchIdentity(ctx, req.Delivery.NotificationID), sendReq)
 	if err != nil {
@@ -333,6 +348,9 @@ func (s *OTPService) validateSendInput(in *otp.SendInput) error {
 	}
 	if in.Length < otp.MinCodeLength || in.Length > otp.MaxCodeLength {
 		return otp.ErrInvalidLength
+	}
+	if in.Channel == otp.ChannelSMS && (in.Length > 9 || in.Alphanumeric) {
+		return otp.ErrUnsupportedSMSCode
 	}
 	if in.TTLSeconds == 0 {
 		in.TTLSeconds = otp.DefaultTTLSeconds

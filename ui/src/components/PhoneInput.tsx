@@ -5,7 +5,7 @@
  * - Auto-detects user's country from browser timezone on mount.
  * - Searchable country dropdown with flag emojis and dial codes.
  * - Emits full E.164-compatible phone strings (dialCode + localNumber).
- * - Syncs initial value back to parent on mount (no "empty submit" bug).
+ * - Leaves optional phone numbers empty until a local number is entered.
  *
  * @example
  *   <PhoneInput
@@ -16,7 +16,7 @@
  *   />
  */
 
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useMemo, useCallback } from "react";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
@@ -62,7 +62,6 @@ export function PhoneInput({
   disabled,
 }: PhoneInputProps) {
   const [open, setOpen] = useState(false);
-  const hasInitialized = useRef(false);
 
   // Compute initial state from value (if present) or timezone detection.
   const initialState = useMemo(() => {
@@ -79,21 +78,6 @@ export function PhoneInput({
   const [selectedCountry, setSelectedCountry] = useState(initialState.country);
   const [localNumber, setLocalNumber] = useState(initialState.local);
 
-  // On mount: if value was empty, push the detected dial code back to parent.
-  // This prevents the "empty submit" bug where the UI shows "+91" but the
-  // form state is still "".
-  useEffect(() => {
-    if (hasInitialized.current) return;
-    hasInitialized.current = true;
-
-    if (!value && onChange) {
-      const defaultCountry = findCountryByCode(selectedCountry);
-      if (defaultCountry) {
-        onChange(defaultCountry.dialCode);
-      }
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Derive the current country object (with fallback).
   const country = useMemo(
     () => findCountryByCode(selectedCountry) ?? COUNTRIES[0],
@@ -106,7 +90,7 @@ export function PhoneInput({
       setOpen(false);
       const newCountry = findCountryByCode(code);
       if (onChange && newCountry) {
-        onChange(newCountry.dialCode + localNumber);
+        onChange(/\d/.test(localNumber) ? newCountry.dialCode + localNumber : "");
       }
     },
     [localNumber, onChange],
@@ -117,14 +101,14 @@ export function PhoneInput({
       const cleaned = e.target.value.replace(/[^\d\s\-()]/g, "");
       setLocalNumber(cleaned);
       if (onChange) {
-        onChange(country.dialCode + cleaned);
+        onChange(/\d/.test(cleaned) ? country.dialCode + cleaned : "");
       }
     },
     [country.dialCode, onChange],
   );
 
   return (
-    <div className="flex gap-2">
+    <div className="flex min-w-0 flex-wrap gap-2">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
@@ -132,7 +116,7 @@ export function PhoneInput({
             role="combobox"
             aria-expanded={open}
             aria-label={`Country code: ${country.name} ${country.dialCode}`}
-            className="w-[140px] justify-between px-3"
+            className="min-h-11 grow basis-[140px] justify-between px-3"
             disabled={disabled}
             data-testid="phone-country-trigger"
           >
@@ -142,14 +126,15 @@ export function PhoneInput({
             <ChevronsUpDown className="ml-1 h-4 w-4 shrink-0 opacity-50" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-[300px] p-0" align="start">
-          <Command>
+        <PopoverContent className="w-[300px] max-w-[calc(100vw-2rem)] p-0" align="start" collisionPadding={12}>
+          <Command className="max-h-[calc(var(--radix-popover-content-available-height)-2px)] [&_[data-slot=command-input-wrapper]]:h-11 [&_[data-slot=command-input-wrapper]]:shrink-0">
             <CommandInput placeholder="Search country..." />
-            <CommandList>
+            <CommandList className="min-h-0">
               <CommandEmpty>No country found.</CommandEmpty>
               <CommandGroup>
                 {COUNTRIES.map((c) => (
                   <CommandItem
+                    className="min-h-11"
                     key={c.code}
                     value={`${c.name} ${c.dialCode} ${c.code}`}
                     onSelect={() => handleCountryChange(c.code)}
@@ -164,7 +149,7 @@ export function PhoneInput({
                       )}
                     />
                     <span className="mr-2">{getFlagEmoji(c.code)}</span>
-                    <span className="flex-1">{c.name}</span>
+                    <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">{c.name}</span>
                     <span className="text-muted-foreground">
                       {c.dialCode}
                     </span>
@@ -181,7 +166,7 @@ export function PhoneInput({
         placeholder={placeholder}
         value={localNumber}
         onChange={handleNumberChange}
-        className="flex-1"
+        className="min-h-11 min-w-0 flex-[2_1_10rem]"
         disabled={disabled}
         data-testid="phone-number-input"
       />

@@ -10,12 +10,41 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"go.uber.org/zap/zaptest"
 )
+
+func TestCustomProviderDeliveryErrorsDoNotExposeCredentials(t *testing.T) {
+	const marker = "fictional-hook-credential"
+	for _, tc := range []struct {
+		name, errorType, message string
+	}{
+		{"transport failure", ErrorTypeNetwork, "request failed"},
+		{"provider rejection", ErrorTypeProviderAPI, "status 403"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				http.Error(w, "fixture response "+marker, http.StatusForbidden)
+			}))
+			defer server.Close()
+			if tc.errorType == ErrorTypeNetwork {
+				server.Close()
+			}
+			provider := NewCustomProvider("fixture", "webhook", "discord", server.URL+"/"+marker, "", "v1", nil, zaptest.NewLogger(t))
+			result, err := provider.Send(context.Background(), &notification.Notification{}, nil)
+			require.NoError(t, err)
+			require.False(t, result.Success)
+			require.Equal(t, tc.errorType, result.ErrorType)
+			require.ErrorContains(t, result.Error, tc.message)
+			require.False(t, strings.Contains(result.Error.Error(), marker), "delivery errors must omit credential-bearing details")
+		})
+	}
+}
 
 func TestCustomProvider_UsesExplicitKind(t *testing.T) {
 	logger := zaptest.NewLogger(t)

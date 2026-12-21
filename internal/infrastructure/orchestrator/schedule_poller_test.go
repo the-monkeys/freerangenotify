@@ -115,7 +115,7 @@ func (f *fakeWorkflowService) CancelExecution(ctx context.Context, executionID, 
 func (f *fakeWorkflowService) GetExecution(ctx context.Context, executionID, appID string) (*workflow.WorkflowExecution, error) {
 	return nil, nil
 }
-func (f *fakeWorkflowService) ListExecutions(ctx context.Context, workflowID, appID string, limit, offset int) ([]*workflow.WorkflowExecution, int64, error) {
+func (f *fakeWorkflowService) ListExecutions(ctx context.Context, workflowID, appID string, status workflow.ExecutionStatus, limit, offset int) ([]*workflow.WorkflowExecution, int64, error) {
 	return nil, 0, nil
 }
 

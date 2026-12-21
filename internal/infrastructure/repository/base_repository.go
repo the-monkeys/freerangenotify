@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
@@ -120,6 +121,10 @@ func (r *BaseRepository) GetByID(ctx context.Context, id string) (map[string]int
 
 // Update updates an existing document
 func (r *BaseRepository) Update(ctx context.Context, id string, document interface{}) error {
+	return r.updateWithRefresh(ctx, id, document, r.defaultRefresh)
+}
+
+func (r *BaseRepository) updateWithRefresh(ctx context.Context, id string, document interface{}, refresh RefreshPolicy) error {
 	data, err := json.Marshal(map[string]interface{}{
 		"doc": document,
 	})
@@ -131,7 +136,7 @@ func (r *BaseRepository) Update(ctx context.Context, id string, document interfa
 		Index:      r.indexName,
 		DocumentID: id,
 		Body:       strings.NewReader(string(data)),
-		Refresh:    string(r.defaultRefresh),
+		Refresh:    string(refresh),
 	}
 
 	res, err := req.Do(ctx, r.client)
@@ -223,12 +228,18 @@ func (r *BaseRepository) Delete(ctx context.Context, id string) error {
 
 // DeleteByQuery deletes multiple documents matching a query
 func (r *BaseRepository) DeleteByQuery(ctx context.Context, query map[string]interface{}) error {
+	return r.deleteByQuery(ctx, query, nil)
+}
+
+func (r *BaseRepository) deleteByQuery(ctx context.Context, query map[string]interface{}, deleted *int) error {
 	data, err := json.Marshal(query)
 	if err != nil {
 		return fmt.Errorf("failed to marshal query: %w", err)
 	}
 
-	refresh := r.defaultRefresh == RefreshTrue
+	// Bulk query APIs do not accept wait_for; refresh synchronously for either
+	// policy that promises search visibility before returning.
+	refresh := r.defaultRefresh == RefreshTrue || r.defaultRefresh == RefreshWaitFor
 	req := esapi.DeleteByQueryRequest{
 		Index:   []string{r.indexName},
 		Body:    strings.NewReader(string(data)),
@@ -245,6 +256,22 @@ func (r *BaseRepository) DeleteByQuery(ctx context.Context, query map[string]int
 		return fmt.Errorf("elasticsearch error: %s", res.String())
 	}
 
+	if deleted != nil {
+		var result struct {
+			Deleted   *int              `json:"deleted"`
+			TimedOut  bool              `json:"timed_out"`
+			Conflicts int               `json:"version_conflicts"`
+			Failures  []json.RawMessage `json:"failures"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
+			return fmt.Errorf("decode deletion result: %w", err)
+		}
+		if result.Deleted == nil || result.TimedOut || result.Conflicts != 0 || len(result.Failures) > 0 {
+			return fmt.Errorf("incomplete deletion result")
+		}
+		*deleted = *result.Deleted
+	}
+
 	r.logger.Debug("Delete by query completed",
 		zap.String("index", r.indexName))
 
@@ -253,6 +280,12 @@ func (r *BaseRepository) DeleteByQuery(ctx context.Context, query map[string]int
 
 // Search performs a search query
 func (r *BaseRepository) Search(ctx context.Context, query map[string]interface{}) (*QueryResult, error) {
+	return r.search(ctx, query, false)
+}
+
+// search optionally treats a missing index as an empty store. Only repositories
+// whose index is created by their first write should opt into that behavior.
+func (r *BaseRepository) search(ctx context.Context, query map[string]interface{}, missingIndexIsEmpty bool) (*QueryResult, error) {
 	data, err := json.Marshal(query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal query: %w", err)
@@ -270,6 +303,22 @@ func (r *BaseRepository) Search(ctx context.Context, query map[string]interface{
 	defer res.Body.Close()
 
 	if res.IsError() {
+		if missingIndexIsEmpty && res.StatusCode == 404 {
+			body, readErr := io.ReadAll(res.Body)
+			if readErr != nil {
+				return nil, fmt.Errorf("failed to read search error: %w", readErr)
+			}
+			var failure struct {
+				Error struct {
+					Type  string `json:"type"`
+					Index string `json:"index"`
+				} `json:"error"`
+			}
+			if json.Unmarshal(body, &failure) == nil && failure.Error.Type == "index_not_found_exception" && failure.Error.Index == r.indexName {
+				return &QueryResult{}, nil
+			}
+			return nil, fmt.Errorf("elasticsearch error: [%s] %s", res.Status(), body)
+		}
 		return nil, fmt.Errorf("elasticsearch error: %s", res.String())
 	}
 
@@ -325,9 +374,25 @@ func (r *BaseRepository) Search(ctx context.Context, query map[string]interface{
 
 // BulkUpdate updates multiple documents in a single request (partial update)
 func (r *BaseRepository) BulkUpdate(ctx context.Context, documents map[string]interface{}) error {
-	var body strings.Builder
+	return r.BulkUpdateWithRefresh(ctx, documents, r.defaultRefresh)
+}
 
-	for id, document := range documents {
+// BulkUpdateWithRefresh overrides search consistency for this call only.
+func (r *BaseRepository) BulkUpdateWithRefresh(ctx context.Context, documents map[string]interface{}, refresh RefreshPolicy) error {
+	if len(documents) == 0 {
+		return nil
+	}
+	var body strings.Builder
+	ids := make([]string, 0, len(documents))
+	for id := range documents {
+		if id == "" {
+			return fmt.Errorf("bulk update document IDs must be nonempty")
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		document := documents[id]
 		// Add update action
 		action := map[string]interface{}{
 			"update": map[string]interface{}{
@@ -343,24 +408,55 @@ func (r *BaseRepository) BulkUpdate(ctx context.Context, documents map[string]in
 		updateDoc := map[string]interface{}{
 			"doc": document,
 		}
-		docData, _ := json.Marshal(updateDoc)
+		docData, err := json.Marshal(updateDoc)
+		if err != nil {
+			return fmt.Errorf("invalid bulk update document")
+		}
 		body.Write(docData)
 		body.WriteString("\n")
 	}
 
 	req := esapi.BulkRequest{
 		Body:    strings.NewReader(body.String()),
-		Refresh: string(r.defaultRefresh),
+		Refresh: string(refresh),
 	}
 
 	res, err := req.Do(ctx, r.client)
 	if err != nil {
-		return fmt.Errorf("failed to execute bulk update request: %w", err)
+		return fmt.Errorf("bulk update outcome unknown")
 	}
 	defer res.Body.Close()
 
 	if res.IsError() {
-		return fmt.Errorf("elasticsearch error: %s", res.String())
+		return fmt.Errorf("bulk update request rejected (status %d)", res.StatusCode)
+	}
+	var result struct {
+		Errors *bool `json:"errors"`
+		Items  []map[string]struct {
+			ID     string          `json:"_id"`
+			Status int             `json:"status"`
+			Error  json.RawMessage `json:"error"`
+		} `json:"items"`
+	}
+	decoder := json.NewDecoder(res.Body)
+	if err := decoder.Decode(&result); err != nil {
+		return fmt.Errorf("invalid bulk update response; outcome unknown")
+	}
+	var extra interface{}
+	if decoder.Decode(&extra) != io.EOF || result.Errors == nil || len(result.Items) != len(ids) {
+		return fmt.Errorf("incomplete bulk update response; outcome unknown")
+	}
+	for i, item := range result.Items {
+		write, ok := item["update"]
+		if !ok || len(item) != 1 || write.ID != ids[i] || write.Status == 0 {
+			return fmt.Errorf("invalid bulk update item; outcome unknown")
+		}
+		if write.Status < 200 || write.Status >= 300 || (len(write.Error) > 0 && strings.TrimSpace(string(write.Error)) != "null") {
+			return fmt.Errorf("bulk update row rejected (status %d)", write.Status)
+		}
+	}
+	if *result.Errors {
+		return fmt.Errorf("bulk update contains failed rows")
 	}
 
 	r.logger.Debug("Bulk update completed",
@@ -461,7 +557,7 @@ func (r *BaseRepository) UpdateByQuery(ctx context.Context, query map[string]int
 	if err != nil {
 		return 0, fmt.Errorf("failed to marshal query: %w", err)
 	}
-	refresh := r.defaultRefresh == RefreshTrue
+	refresh := r.defaultRefresh == RefreshTrue || r.defaultRefresh == RefreshWaitFor
 	req := esapi.UpdateByQueryRequest{
 		Index:   []string{r.indexName},
 		Body:    strings.NewReader(string(data)),

@@ -73,12 +73,21 @@ providers:
     timeout: 30
     max_retries: 3
   
-  twilio:
-    account_sid: ""
-    auth_token: ""
-    from_number: ""
-    timeout: 30
-    max_retries: 3
+  msg91:
+    enabled: false  # Configure registered SMS/OTP bindings and verified limits first.
+    authkey: ""
+    sender_id: ""
+    templates_json: '[]'  # Raw JSON preserves exact variable case.
+    limits:
+      messages_per_minute: 0
+      units_per_minute: 0
+      daily_units: 0
+      daily_spend_minor: 0
+      cost_minor_per_unit: 0
+      currency: "INR"
+      max_segments: 3
+      rate_reference: ""
+      rate_verified_at: ""
 
   # Phase 3
   slack:
@@ -91,14 +100,6 @@ providers:
     enabled: false
     default_webhook_url: ""
     timeout: 10
-    max_retries: 3
-
-  whatsapp:
-    enabled: true
-    account_sid: ""
-    auth_token: ""
-    from_number: ""
-    timeout: 15
     max_retries: 3
 
   meta_whatsapp:
@@ -188,6 +189,8 @@ billing:
   enforce_free_tier_daily_cap: true
 
 biz_billing:
+  # Controls new v2 admission only; does not cancel existing Razorpay mandates.
+  new_collection_enabled: false
   default_currency: "INR"
   invoice_prefix: "INV"
   estimate_prefix: "EST"

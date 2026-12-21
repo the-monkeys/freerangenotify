@@ -260,3 +260,24 @@ func TestNormalizeTemplateBody_ComplexHTMLTemplate(t *testing.T) {
 	expected := `<div>{{.company_name}}</div><img src="{{.logo_url}}">`
 	assert.Equal(t, expected, NormalizeTemplateBody(input))
 }
+
+func TestTemplateVariableDetection(t *testing.T) {
+	ctx := context.Background()
+	svc := NewTemplateService(&mockTemplateRepo{}, zap.NewNop())
+	body := "Hello {{name}} {{if .note}}{{ .note }}{{else}}ready{{end}}"
+	item, err := svc.Create(ctx, &templateDomain.CreateRequest{AppID: "app", Name: "collection", Channel: "email", Body: body, Subject: "Parcel {{.code}} for {{name}}"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"code", "name", "note"}, item.Variables)
+	for _, editable := range []bool{false, true} {
+		got, _, err := svc.Render(ctx, item.ID, item.AppID, map[string]interface{}{"name": "Iris"}, editable)
+		require.NoError(t, err)
+		require.Contains(t, got, "Iris")
+		require.Contains(t, got, "ready")
+		require.NotContains(t, got, "frn-var=\"end")
+	}
+	require.Equal(t, []string{"end", "len", "name"}, extractVariables("{{if .name}}{{.name}}{{else}}{{.end}}{{end}}{{.len}}"))
+	explicit := []string{"end", "name", "note", "code", "unused"}
+	other, err := svc.Create(ctx, &templateDomain.CreateRequest{AppID: "app", Name: "manual", Channel: "email", Body: body, Variables: explicit})
+	require.NoError(t, err)
+	require.Equal(t, explicit, other.Variables)
+}

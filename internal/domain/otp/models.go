@@ -50,6 +50,7 @@ var (
 	ErrInvalidChannel      = errors.New("otp: invalid channel")
 	ErrInvalidRecipient    = errors.New("otp: invalid recipient")
 	ErrInvalidLength       = errors.New("otp: invalid code length")
+	ErrUnsupportedSMSCode  = errors.New("otp: SMS requires a numeric code of 4–9 digits")
 	ErrInvalidTTL          = errors.New("otp: invalid ttl")
 	ErrInvalidAttempts     = errors.New("otp: invalid max_attempts")
 	ErrTemplateMissingCode = errors.New("otp: template body must contain {{code}} placeholder")

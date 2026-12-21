@@ -88,7 +88,7 @@ export default function BizBillingOpsPanel({ apiKey }: BizPanelProps) {
       </div>
 
       <Tabs defaultValue="contracts">
-        <TabsList>
+        <TabsList className="grid w-full grid-cols-2 group-data-horizontal/tabs:h-auto sm:inline-flex sm:w-fit sm:group-data-horizontal/tabs:h-8">
           <TabsTrigger value="contracts">Contracts</TabsTrigger>
           <TabsTrigger value="usage">Usage</TabsTrigger>
           <TabsTrigger value="expenses">Expenses</TabsTrigger>

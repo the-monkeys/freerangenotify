@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { Sun, Moon, SidebarOpen, SidebarClose } from 'lucide-react';
+import { Sun, Moon, SidebarOpen, SidebarClose, X, CreditCard } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import UserMenu from './UserMenu';
 import ChangePasswordDialog from './ChangePasswordDialog';
@@ -24,13 +24,15 @@ import { availableCredits, isCreditAmount } from '../lib/billingAvailability';
 import MainSidebarNav from './sidebar/MainSidebarNav';
 import AppDetailSidebarNav from './sidebar/AppDetailSidebarNav';
 import DocsSidebarNav from './sidebar/DocsSidebarNav';
+import { GuardedLink as Link, NavigationSheet, useNavigation } from './navigation/NavigationProvider';
 
 const SidebarNav: React.FC = () => {
     const location = useLocation();
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const { theme, toggleTheme } = useTheme();
-    const { state, setOpen, toggleSidebar } = useSidebar();
+    const { state, toggleSidebar, isMobile } = useSidebar();
+    const navigation = useNavigation();
     const [changePasswordOpen, setChangePasswordOpen] = useState(false);
     const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
     const [verifyPhoneOpen, setVerifyPhoneOpen] = useState(false);
@@ -42,12 +44,6 @@ const SidebarNav: React.FC = () => {
     const appId = appMatch?.[1] ?? null;
     const isAppDrilldown = !!appId && appId !== 'apps';
     const creditsAvailable = availableCredits(billingUsage, billingEnabled);
-
-    useEffect(() => {
-        if ((isDocs || isAppDrilldown) && state === 'collapsed') {
-            setOpen(true);
-        }
-    }, [isDocs, isAppDrilldown, state, setOpen]);
 
     useEffect(() => {
         if (!user?.user_id) return;
@@ -67,26 +63,18 @@ const SidebarNav: React.FC = () => {
         navigate('/register', { replace: true });
     };
 
-    const handleLogoClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-        if (state === 'collapsed') {
-            e.preventDefault();
-            setOpen(true);
-        }
-    };
+    const collapsed = state === 'collapsed' && !isMobile;
 
     return (
         <>
-            <SidebarHeader className="p-4 flex flex-row items-center justify-between">
+            <SidebarHeader className={`flex flex-row items-center justify-between ${collapsed ? 'p-0.5' : 'p-4'} ${navigation.compact ? 'sticky top-0 z-10 bg-sidebar' : ''}`}>
+                {collapsed ? <Button type="button" variant="ghost" className="size-11 shrink-0" onClick={toggleSidebar} aria-label="Expand sidebar"><SidebarOpen className="size-5" /></Button> : <>
                 <Link
                     to="/"
                     className="group flex flex-1 items-center gap-2.5 rounded-lg no-underline transition-colors group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
-                    onClick={handleLogoClick}
                 >
                     <div className="relative size-5">
-                        <Logo className={`size-5 ${state === 'collapsed' ? 'opacity-100 group-hover:opacity-0' : 'opacity-100'}`} />
-                        {state === 'collapsed' && (
-                            <SidebarOpen className="absolute inset-0 size-5 dark:text-white text-accent opacity-0 transition-opacity group-hover:opacity-100" />
-                        )}
+                        <Logo className="size-5" />
                     </div>
                     <span className="text-sm font-semibold tracking-tight text-sidebar-foreground group-data-[collapsible=icon]:hidden">
                         FreeRange <span className="font-normal text-muted-foreground">Notify</span>
@@ -95,15 +83,16 @@ const SidebarNav: React.FC = () => {
                 <Button
                     type="button"
                     variant="ghost"
-                    onClick={toggleSidebar}
-                    className={`rounded p-1 transition-colors hover:bg-sidebar-accent/50 ${state === 'collapsed' ? 'hidden' : 'block'}`}
-                    aria-label="Collapse sidebar"
+                    onClick={isMobile ? navigation.closeOverlay : toggleSidebar}
+                    className="size-11 shrink-0 rounded transition-colors hover:bg-sidebar-accent/50"
+                    aria-label={isMobile ? 'Close navigation' : 'Collapse sidebar'}
                 >
-                    <SidebarClose className="size-5 dark:text-white text-accent" />
+                    {isMobile ? <X className="size-5" /> : <SidebarClose className="size-5 dark:text-white text-accent" />}
                 </Button>
+                </>}
             </SidebarHeader>
 
-            <SidebarContent className="overflow-hidden">
+            <SidebarContent className={navigation.compact ? 'flex-none overflow-visible' : 'overflow-hidden'}>
                 {isDocs ? (
                     <DocsSidebarNav />
                 ) : isAppDrilldown && appId ? (
@@ -113,8 +102,16 @@ const SidebarNav: React.FC = () => {
                 )}
             </SidebarContent>
 
-            <SidebarFooter className="">
+            <SidebarFooter className={navigation.compact ? 'mt-auto' : ''}>
                 <SidebarMenu>
+                    <SidebarMenuItem>
+                        <SidebarMenuButton asChild isActive={pathname === '/billing'} className="h-9 gap-3 px-3" tooltip="Billing & Licensing">
+                            <Link to="/billing" aria-label="Billing & Licensing" aria-current={pathname === '/billing' ? 'page' : undefined}>
+                                <CreditCard className="h-4 w-4" />
+                                <span className="group-data-[collapsible=icon]:hidden">Billing &amp; Licensing</span>
+                            </Link>
+                        </SidebarMenuButton>
+                    </SidebarMenuItem>
                     <SidebarMenuItem>
                         <SidebarMenuButton onClick={toggleTheme} className="flex h-9 w-full items-center gap-3 rounded-lg px-3 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent/50 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
                             {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
@@ -172,6 +169,8 @@ const SidebarNav: React.FC = () => {
 };
 
 const Sidebar: React.FC = () => {
+    const navigation = useNavigation();
+    if (navigation.compact) return navigation.appID ? null : <NavigationSheet kind="workspace" title="Workspace navigation"><div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-sidebar pb-[env(safe-area-inset-bottom)]"><div className="flex min-h-full flex-col"><SidebarNav /></div></div></NavigationSheet>;
     return (
         <AppSidebar side="left" variant="sidebar" collapsible="icon" className="">
             <div className="flex h-full flex-col bg-sidebar">

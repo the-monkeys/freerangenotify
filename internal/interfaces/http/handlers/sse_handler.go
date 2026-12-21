@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/go-redis/redis/v8"
@@ -14,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
 	"github.com/the-monkeys/freerangenotify/internal/domain/auth"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/sse"
@@ -30,17 +32,22 @@ const (
 	sseTokenTTL = 15 * time.Minute
 )
 
-// sseTokenData is stored in Redis and bound to a single user+app.
+// Subscriber tokens bind a user, application and environment. Older tokens are default-only.
 type sseTokenData struct {
-	UserID    string    `json:"user_id"`
-	AppID     string    `json:"app_id"`
-	Principal string    `json:"principal,omitempty"`
-	ExpiresAt time.Time `json:"expires_at,omitempty"`
+	EnvironmentID string    `json:"environment_id,omitempty"`
+	UserID        string    `json:"user_id"`
+	AppID         string    `json:"app_id"`
+	Principal     string    `json:"principal,omitempty"`
+	ExpiresAt     time.Time `json:"expires_at,omitempty"`
+}
+
+type sseStreamDispatcher interface {
+	HandleSSE(*fiber.Ctx, string, ...sse.ClientIdentity) error
 }
 
 // SSEHandler handles Server-Sent Events connections and streaming.
 type SSEHandler struct {
-	broadcaster    *sse.Broadcaster
+	broadcaster    sseStreamDispatcher
 	appService     usecases.ApplicationService
 	notifService   notification.Service
 	userRepo       user.Repository
@@ -60,8 +67,12 @@ func NewSSEHandler(
 	redisClient *redis.Client,
 	logger *zap.Logger,
 ) *SSEHandler {
+	var dispatcher sseStreamDispatcher
+	if broadcaster != nil {
+		dispatcher = broadcaster
+	}
 	return &SSEHandler{
-		broadcaster:    broadcaster,
+		broadcaster:    dispatcher,
 		appService:     appService,
 		notifService:   notifService,
 		userRepo:       userRepo,
@@ -80,6 +91,95 @@ func (h *SSEHandler) SetHMACEnforced(enforced bool) {
 // createTokenRequest is the JSON body for POST /v1/sse/tokens.
 type createTokenRequest struct {
 	UserID string `json:"user_id" validate:"required"` // external_id or internal UUID
+}
+
+// resolveSSESubscriber verifies the canonical recipient before granting access.
+// A UUID is an identifier, never proof that the caller owns that recipient.
+func (h *SSEHandler) resolveSSESubscriber(ctx context.Context, appID, identifier string) (*user.User, *errors.AppError) {
+	// Custom internal IDs are supported too. Prefer that exact identity over
+	// another subscriber's external alias, and only fall back on a typed miss.
+	if h.userRepo == nil {
+		return nil, errors.NewUnavailableError("subscriber lookup")
+	}
+	recipient, lookupErr := h.userRepo.GetByID(ctx, identifier)
+	if appErr, typed := errors.AsAppError(lookupErr); typed && appErr.Category == errors.CategoryNotFound {
+		if _, err := uuid.Parse(identifier); err != nil {
+			recipient, lookupErr = h.userRepo.GetByExternalID(ctx, appID, identifier)
+			return validateSSESubscriberLookup(ctx, appID, identifier, recipient, lookupErr)
+		}
+	}
+	verified, scopeErr := validateSSESubscriberLookup(ctx, appID, identifier, recipient, lookupErr)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
+	if verified.UserID != identifier {
+		return nil, errors.NewUnavailableError("subscriber lookup")
+	}
+	return verified, nil
+}
+
+// Stored token bindings are canonical internal IDs, including non-UUID IDs.
+// They must never be interpreted as another recipient's external alias.
+func (h *SSEHandler) resolveSSESubscriberByID(ctx context.Context, appID, identifier string) (*user.User, *errors.AppError) {
+	if h.userRepo == nil {
+		return nil, errors.NewUnavailableError("subscriber lookup")
+	}
+	recipient, lookupErr := h.userRepo.GetByID(ctx, identifier)
+	verified, scopeErr := validateSSESubscriberLookup(ctx, appID, identifier, recipient, lookupErr)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
+	if verified.UserID != identifier {
+		return nil, errors.NewUnavailableError("subscriber lookup")
+	}
+	return verified, nil
+}
+
+func validateSSESubscriberLookup(ctx context.Context, appID, identifier string, recipient *user.User, lookupErr error) (*user.User, *errors.AppError) {
+	if lookupErr != nil {
+		if appErr, typed := errors.AsAppError(lookupErr); typed && appErr.Category == errors.CategoryNotFound {
+			return nil, errors.NotFound("subscriber", identifier)
+		}
+		return nil, errors.NewUnavailableError("subscriber lookup")
+	}
+	if recipient == nil || recipient.UserID == "" {
+		return nil, errors.NewUnavailableError("subscriber lookup")
+	}
+	if recipient.AppID != appID || !channelconnection.MatchesEnvironment(ctx, recipient.EnvironmentID) {
+		return nil, errors.NotFound("subscriber", identifier)
+	}
+	return recipient, nil
+}
+
+// The legacy playground URL is an ephemeral capability issued by the admin
+// endpoint. Its namespace alone never authorizes a real subscriber connection.
+func (h *SSEHandler) resolveSSEPlayground(ctx context.Context, id string) (sse.ClientIdentity, *errors.AppError) {
+	denied := errors.Unauthorized("valid subscriber credentials are required")
+	if len(id) != 12 || !strings.HasPrefix(id, "sse-") {
+		return sse.ClientIdentity{}, denied
+	}
+	if _, err := hex.DecodeString(id[4:]); err != nil {
+		return sse.ClientIdentity{}, denied
+	}
+	if h.redisClient == nil {
+		return sse.ClientIdentity{}, errors.NewUnavailableError("SSE playground authentication")
+	}
+	key := "playground:sse:" + id
+	value, err := h.redisClient.Get(ctx, key).Result()
+	if err == redis.Nil {
+		return sse.ClientIdentity{}, denied
+	}
+	if err != nil {
+		return sse.ClientIdentity{}, errors.NewUnavailableError("SSE playground authentication")
+	}
+	ttl, err := h.redisClient.TTL(ctx, key).Result()
+	if err != nil {
+		return sse.ClientIdentity{}, errors.NewUnavailableError("SSE playground authentication")
+	}
+	if value != "active" || ttl <= 0 {
+		return sse.ClientIdentity{}, denied
+	}
+	return sse.ClientIdentity{Playground: true, ExpiresAt: time.Now().UTC().Add(ttl)}, nil
 }
 
 // CreateToken issues a short-lived, user-scoped SSE token.
@@ -125,20 +225,11 @@ func (h *SSEHandler) CreateToken(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "application not authenticated"})
 	}
 
-	// ── Resolve external_id → internal UUID ──
-	userID := req.UserID
-	if _, err := uuid.Parse(userID); err != nil && h.userRepo != nil {
-		u, lookupErr := h.userRepo.GetByExternalID(c.Context(), appID, userID)
-		if lookupErr != nil {
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-				"error": fmt.Sprintf("user with external_id %q not found in this application", userID),
-			})
-		}
-		h.logger.Info("SSE token: resolved external_id to internal user_id",
-			zap.String("external_id", userID),
-			zap.String("user_id", u.UserID))
-		userID = u.UserID
+	recipient, scopeErr := h.resolveSSESubscriber(resourceContext(c), appID, req.UserID)
+	if scopeErr != nil {
+		return c.Status(scopeErr.GetHTTPStatus()).JSON(fiber.Map{"error": scopeErr.Message})
 	}
+	userID := recipient.UserID
 
 	// ── Generate cryptographically random token ──
 	rawBytes := make([]byte, 32)
@@ -149,7 +240,7 @@ func (h *SSEHandler) CreateToken(c *fiber.Ctx) error {
 	tokenValue := "sset_" + hex.EncodeToString(rawBytes)
 
 	// ── Store in Redis with TTL ──
-	tokenData := sseTokenData{UserID: userID, AppID: appID}
+	tokenData := sseTokenData{UserID: userID, AppID: appID, EnvironmentID: resourceEnvironment(c)}
 	payload, _ := json.Marshal(tokenData)
 
 	redisKey := sseTokenPrefix + tokenValue
@@ -184,9 +275,14 @@ func (h *SSEHandler) CreateToken(c *fiber.Ctx) error {
 //
 //	GET /v1/sse?sse_token=sset_abc123
 //
+// Real subscribers require a valid scoped SSE token or authenticated legacy
+// API-key connection; user_id/app_id alone never authorize them. The tokenless
+// playground URL is accepted only for its active server-issued Redis session.
+//
 // Legacy flow (still supported for backward compatibility):
 //
 //	GET /v1/sse?user_id=user002&token=frn_xxx
+//
 // @Summary Connect
 // @Description Connect with a short-lived sse_token issued by POST /v1/sse/tokens. Named notification events; reconnect with a fresh token after expiry.
 // @Tags SSE
@@ -215,8 +311,11 @@ func (h *SSEHandler) Connect(c *fiber.Ctx) error {
 
 		redisKey := sseTokenPrefix + sseToken
 		val, err := h.redisClient.Get(c.Context(), redisKey).Result()
-		if err != nil {
+		if err == redis.Nil {
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "invalid or expired sse_token"})
+		}
+		if err != nil {
+			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "SSE authentication unavailable"})
 		}
 
 		var td sseTokenData
@@ -225,11 +324,37 @@ func (h *SSEHandler) Connect(c *fiber.Ctx) error {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "token data corrupt"})
 		}
 
-		// Override user_id and app_id from the token (authoritative).
+		// Token bindings are authoritative, but recipient ownership is checked
+		// again so previously issued inconsistent capabilities cannot survive.
 		userID = td.UserID
 		appID = td.AppID
-		if td.Principal == "dashboard" && td.AppID == "dashboard" && td.ExpiresAt.After(time.Now()) {
+		if td.Principal == "dashboard" {
+			if appID != "dashboard" || userID == "" || !td.ExpiresAt.After(time.Now()) {
+				return c.Status(401).JSON(fiber.Map{"error": "invalid or expired dashboard identity"})
+			}
 			identity = sse.ClientIdentity{Dashboard: true, ExpiresAt: td.ExpiresAt}
+		} else {
+			if td.Principal != "" || appID == "" || appID == "dashboard" || userID == "" {
+				return c.Status(401).JSON(fiber.Map{"error": "invalid subscriber identity"})
+			}
+			identity.EnvironmentID = td.EnvironmentID
+			recipient, scopeErr := h.resolveSSESubscriberByID(channelconnection.WithEnvironment(c.Context(), td.EnvironmentID), appID, userID)
+			if scopeErr != nil {
+				return c.Status(scopeErr.GetHTTPStatus()).JSON(fiber.Map{"error": scopeErr.Message})
+			}
+			userID = recipient.UserID
+			identity.AppID = appID
+		}
+		ttl, err := h.redisClient.TTL(c.Context(), redisKey).Result()
+		if err != nil {
+			return c.Status(503).JSON(fiber.Map{"error": "SSE authentication unavailable"})
+		}
+		if ttl <= 0 {
+			return c.Status(401).JSON(fiber.Map{"error": "invalid or expired sse_token"})
+		}
+		expires := time.Now().UTC().Add(ttl)
+		if identity.ExpiresAt.IsZero() || expires.Before(identity.ExpiresAt) {
+			identity.ExpiresAt = expires
 		}
 
 		h.logger.Info("SSE connection via sse_token",
@@ -237,63 +362,75 @@ func (h *SSEHandler) Connect(c *fiber.Ctx) error {
 			zap.String("app_id", appID))
 
 	} else {
-		// ── 2. Legacy path: raw token / no auth ──
+		// ── 2. Authenticated legacy subscriber or issued playground ──
 		if userID == "" {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 				"error": "user_id or sse_token query parameter is required",
 			})
 		}
 
-		if token != "" {
+		if token == "" {
+			if appID != "" {
+				return c.Status(401).JSON(fiber.Map{"error": "valid subscriber credentials are required"})
+			}
+			playground, scopeErr := h.resolveSSEPlayground(c.Context(), userID)
+			if scopeErr != nil {
+				return c.Status(scopeErr.GetHTTPStatus()).JSON(fiber.Map{"error": scopeErr.Message})
+			}
+			identity = playground
+		} else {
+			if h.appService == nil {
+				return c.Status(503).JSON(fiber.Map{"error": "SSE authentication unavailable"})
+			}
 			app, err := h.appService.ValidateAPIKey(c.Context(), token)
-			if err != nil {
+			if err != nil || app == nil || app.AppID == "" {
 				return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "invalid token"})
 			}
 			if appID != "" && app.AppID != appID {
 				return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "token does not match app_id"})
 			}
 			appID = app.AppID
-		} else if appID != "" {
-			if _, err := h.appService.GetByID(c.Context(), appID); err != nil {
-				return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "invalid app_id"})
+			recipient, scopeErr := h.resolveSSESubscriber(c.Context(), appID, userID)
+			if scopeErr != nil {
+				return c.Status(scopeErr.GetHTTPStatus()).JSON(fiber.Map{"error": scopeErr.Message})
 			}
-		}
+			userID = recipient.UserID
+			identity.AppID = appID
 
-		// Resolve external_id → internal UUID
-		if _, err := uuid.Parse(userID); err != nil && appID != "" && h.userRepo != nil {
-			u, lookupErr := h.userRepo.GetByExternalID(c.Context(), appID, userID)
-			if lookupErr == nil {
-				h.logger.Info("SSE: resolved external_id to internal user_id",
-					zap.String("external_id", userID),
-					zap.String("user_id", u.UserID))
-				userID = u.UserID
-			}
-		}
-
-		// HMAC subscriber authentication (feature-gated, legacy path only)
-		if h.hmacEnforced && token != "" {
-			subscriberHash := c.Query("subscriber_hash")
-			if subscriberHash == "" {
-				return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-					"error": "subscriber_hash query parameter is required when HMAC enforcement is enabled",
-				})
-			}
-			if !utils.ValidateSubscriberHash(userID, token, subscriberHash) {
-				return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-					"error": "invalid subscriber_hash",
-				})
+			// Preserve the configured HMAC requirement for raw-key clients.
+			if h.hmacEnforced {
+				subscriberHash := c.Query("subscriber_hash")
+				if subscriberHash == "" {
+					return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+						"error": "subscriber_hash query parameter is required when HMAC enforcement is enabled",
+					})
+				}
+				if !utils.ValidateSubscriberHash(userID, token, subscriberHash) {
+					return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+						"error": "invalid subscriber_hash",
+					})
+				}
 			}
 		}
 	}
 
+	if !identity.Dashboard && !identity.Playground {
+		if err := h.checkStreamOrigin(c, identity.AppID, sseToken != ""); err != nil {
+			return err
+		}
+	}
+	if h.broadcaster == nil {
+		return c.Status(503).JSON(fiber.Map{"error": "SSE streaming unavailable"})
+	}
 	h.logger.Info("SSE connection established",
 		zap.String("user_id", userID),
 		zap.String("app_id", appID))
 
 	// ── 3. Flush any queued notifications for instant delivery ──
-	if h.notifService != nil {
+	if h.notifService != nil && !identity.Dashboard && !identity.Playground {
+		scope := channelconnection.WithSubscriberScope(context.Background(), identity.AppID, identity.EnvironmentID)
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(scope, 10*time.Second)
 			defer cancel()
 			if err := h.notifService.FlushQueued(ctx, userID); err != nil {
 				h.logger.Error("Failed to flush queued notifications", zap.Error(err))

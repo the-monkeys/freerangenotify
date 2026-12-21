@@ -208,7 +208,7 @@ func (r *exampleEnvironments) ListByApp(_ context.Context, app string) ([]enviro
 	return out, nil
 }
 
-func lifecycleRoutes(app *fiber.App, ah *handlers.ApplicationHandler, th *handlers.TemplateHandler, nh *handlers.NotificationHandler, tr *exampleTemplates, logger *zap.Logger) func(fiber.Router) {
+func lifecycleRoutes(app *fiber.App, ah *handlers.ApplicationHandler, th *handlers.TemplateHandler, nh *handlers.NotificationHandler, tr *exampleTemplates, users *exampleUsers, logger *zap.Logger) func(fiber.Router) {
 	er := &exampleEnvironments{environments: map[string]*environment.Environment{}}
 	eh := handlers.NewEnvironmentHandler(usecases.NewEnvironmentService(er, tr, nil, logger), validator.New(), logger)
 	eh.SetAppHandler(ah)
@@ -216,8 +216,9 @@ func lifecycleRoutes(app *fiber.App, ah *handlers.ApplicationHandler, th *handle
 	app.Post("/v1/apps/:id/environments/promote", middleware.JWTAuth(&exampleAuth{}, logger), eh.Promote)
 	topics := &exampleTopics{topics: map[string]*topic.Topic{}, subscribers: map[string][]string{}}
 	topicHandler := handlers.NewTopicHandler(services.NewTopicService(topics, logger), validator.New(), logger)
+	topicHandler.SetUserRepo(users)
 	wr := &exampleWorkflows{workflows: map[string]*workflow.Workflow{}, executions: map[string]*workflow.WorkflowExecution{}}
-	wh := handlers.NewWorkflowHandler(services.NewWorkflowService(wr, &exampleWorkflowQueue{}, logger), validator.New(), logger)
+	wh := handlers.NewWorkflowHandler(services.NewWorkflowService(wr, &exampleWorkflowQueue{}, logger), users, validator.New(), logger)
 	return func(v1 fiber.Router) {
 		v1.Put("/templates/:id", th.UpdateTemplate)
 		v1.Post("/templates/:id/render", th.RenderTemplate)

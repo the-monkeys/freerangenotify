@@ -9,6 +9,8 @@ import (
 	"github.com/elastic/go-elasticsearch/v8"
 	"go.uber.org/zap"
 
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
+	"github.com/the-monkeys/freerangenotify/internal/infrastructure/esfilter"
 	domainfile "github.com/the-monkeys/freerangenotify/internal/domain/file"
 	pkgerrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 )
@@ -19,7 +21,7 @@ const fileIndexName = "files"
 
 // FileRepository implements file.Repository on top of Elasticsearch.
 //
-// Tenant safety: every read/write filters on (app_id, file_id). GetByID
+// Tenant safety: every read/write filters on (app_id, environment_id, file_id). GetByID
 // returns ErrFileNotFound for cross-tenant hits so the API never leaks the
 // existence of another tenant's file.
 type FileRepository struct {
@@ -61,7 +63,7 @@ func (r *FileRepository) GetByID(ctx context.Context, appID, fileID string) (*do
 	if err := mapToStruct(doc, &f); err != nil {
 		return nil, fmt.Errorf("file repo: decode: %w", err)
 	}
-	if f.AppID != appID {
+	if f.AppID != appID || !channelconnection.MatchesEnvironment(ctx, f.EnvironmentID) {
 		// Tenant mismatch — opaque "not found".
 		return nil, domainfile.ErrFileNotFound
 	}
@@ -99,6 +101,7 @@ func (r *FileRepository) List(ctx context.Context, appID string, limit, offset i
 					// and never matches — list returned empty for every
 					// tenant. Querying the keyword sub-field is exact.
 					{"term": map[string]interface{}{"app_id.keyword": appID}},
+					esfilter.Environment(channelconnection.EnvironmentID(ctx)),
 				},
 			},
 		},
@@ -108,7 +111,9 @@ func (r *FileRepository) List(ctx context.Context, appID string, limit, offset i
 		"from": offset,
 		"size": limit,
 	}
-	result, err := r.BaseRepository.Search(ctx, query)
+	// Metadata is indexed lazily by the first upload. A new installation has
+	// no files index yet, which is an empty list rather than a storage failure.
+	result, err := r.BaseRepository.search(ctx, query, true)
 	if err != nil {
 		return nil, 0, fmt.Errorf("file repo: list: %w", err)
 	}

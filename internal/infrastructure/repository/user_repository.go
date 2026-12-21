@@ -1,14 +1,19 @@
 package repository
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/elastic/go-elasticsearch/v8"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
+	"github.com/the-monkeys/freerangenotify/internal/infrastructure/esfilter"
 	apperrors "github.com/the-monkeys/freerangenotify/pkg/errors"
 	"go.uber.org/zap"
 )
@@ -64,6 +69,22 @@ func (r *UserRepository) GetByIDs(ctx context.Context, ids []string) (map[string
 // UserRepository implements the user domain repository interface
 type UserRepository struct {
 	*BaseRepository
+	billingWriteGuard        UserBillingWriteGuard
+	billingBalanceAuthorizer func(context.Context, *user.User) error
+}
+
+// UserBillingWriteGuard fences customer writes during reviewed cutover. The
+// boolean marks an upgraded app whose monetary scalar is a read-only mirror.
+type UserBillingWriteGuard func(context.Context, string) (bool, func(), error)
+
+func (r *UserRepository) SetBillingWriteGuard(guard UserBillingWriteGuard) {
+	r.billingWriteGuard = guard
+}
+func (r *UserRepository) beginBillingWrite(ctx context.Context, appID string) (bool, func(), error) {
+	if r.billingWriteGuard == nil {
+		return false, func() {}, nil
+	}
+	return r.billingWriteGuard(ctx, appID)
 }
 
 // NewUserRepository creates a new user repository
@@ -75,9 +96,38 @@ func NewUserRepository(client *elasticsearch.Client, logger *zap.Logger) user.Re
 
 // Create creates a new user
 func (r *UserRepository) Create(ctx context.Context, u *user.User) error {
+	upgraded, done, err := r.beginBillingWrite(ctx, u.AppID)
+	if err != nil {
+		return err
+	}
+	defer done()
+	if upgraded && (u.BalancePaisa != 0 || u.BizBalanceSequence != 0 || u.BizBalanceCurrency != "") {
+		if r.billingBalanceAuthorizer == nil {
+			return apperrors.Conflict("Initialize this customer's credit through the business billing balance API")
+		}
+		if err = r.billingBalanceAuthorizer(ctx, u); err != nil {
+			return err
+		}
+	}
 	u.CreatedAt = time.Now()
 	u.UpdatedAt = time.Now()
-	return r.BaseRepository.Create(ctx, u.UserID, u)
+	data, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	res, err := r.client.Index("users", bytes.NewReader(data), r.client.Index.WithDocumentID(u.UserID), r.client.Index.WithOpType("create"), r.client.Index.WithRefresh(string(r.defaultRefresh)), r.client.Index.WithContext(ctx))
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	_, _ = io.Copy(io.Discard, res.Body)
+	if res.StatusCode == 409 {
+		return apperrors.Conflict("User already exists")
+	}
+	if res.IsError() {
+		return fmt.Errorf("customer creation HTTP %d", res.StatusCode)
+	}
+	return nil
 }
 
 // GetByID retrieves a user by ID
@@ -101,6 +151,7 @@ func (r *UserRepository) GetByEmail(ctx context.Context, appID, email string) (*
 		"query": map[string]interface{}{
 			"bool": map[string]interface{}{
 				"must": []map[string]interface{}{
+					esfilter.Environment(channelconnection.EnvironmentID(ctx)),
 					{
 						"term": map[string]interface{}{
 							"app_id": appID,
@@ -139,6 +190,7 @@ func (r *UserRepository) GetByExternalID(ctx context.Context, appID, externalID 
 		"query": map[string]interface{}{
 			"bool": map[string]interface{}{
 				"must": []map[string]interface{}{
+					esfilter.Environment(channelconnection.EnvironmentID(ctx)),
 					{
 						"term": map[string]interface{}{
 							"app_id": appID,
@@ -173,8 +225,85 @@ func (r *UserRepository) GetByExternalID(ctx context.Context, appID, externalID 
 
 // Update updates an existing user
 func (r *UserRepository) Update(ctx context.Context, u *user.User) error {
+	upgraded, done, err := r.beginBillingWrite(ctx, u.AppID)
+	if err != nil {
+		return err
+	}
+	defer done()
 	u.UpdatedAt = time.Now()
-	return r.BaseRepository.Update(ctx, u.UserID, u)
+	data, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err = json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	// Only the payment credit CAS may append these readonly receipts.
+	delete(fields, "legacy_payment_credits")
+	// An explicit zero must clear the previous stored credit.
+	fields["balance_paisa"], err = json.Marshal(u.BalancePaisa)
+	if err != nil {
+		return err
+	}
+	if upgraded {
+		delete(fields, "balance_paisa")
+		delete(fields, "biz_balance_sequence")
+		delete(fields, "biz_balance_currency")
+		return r.BaseRepository.Update(ctx, u.UserID, fields)
+	}
+	return r.updateLegacyProfile(ctx, u, fields)
+}
+
+// Profile edits and payment credits share a document. Checking the observed
+// receipt list and document revision prevents a stale profile from overwriting
+// newer credit. Keep Elasticsearch's original recursive partial-doc merge.
+func (r *UserRepository) updateLegacyProfile(ctx context.Context, u *user.User, fields map[string]json.RawMessage) error {
+	current, err := r.client.Get(r.indexName, u.UserID, r.client.Get.WithContext(ctx), r.client.Get.WithSourceIncludes("legacy_payment_credits"))
+	if err != nil {
+		return err
+	}
+	if current.IsError() {
+		current.Body.Close()
+		return fmt.Errorf("user credit lookup HTTP %d", current.StatusCode)
+	}
+	var version struct {
+		SeqNo       int64     `json:"_seq_no"`
+		PrimaryTerm int64     `json:"_primary_term"`
+		Source      user.User `json:"_source"`
+	}
+	err = json.NewDecoder(current.Body).Decode(&version)
+	current.Body.Close()
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(version.Source.LegacyCreditIDs, u.LegacyCreditIDs) {
+		return apperrors.Conflict("This customer's credit changed. Refresh the customer before saving.")
+	}
+	seq, term := int(version.SeqNo), int(version.PrimaryTerm)
+	if int64(seq) != version.SeqNo || int64(term) != version.PrimaryTerm || seq < 0 || term < 1 {
+		return fmt.Errorf("invalid user document revision")
+	}
+	body, err := json.Marshal(map[string]any{"doc": fields})
+	if err != nil {
+		return err
+	}
+	res, err := r.client.Update(r.indexName, u.UserID, bytes.NewReader(body), r.client.Update.WithContext(ctx), r.client.Update.WithRefresh(string(r.defaultRefresh)), r.client.Update.WithIfSeqNo(seq), r.client.Update.WithIfPrimaryTerm(term))
+	if err != nil {
+		return fmt.Errorf("user update outcome unknown: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode == 404 {
+		return apperrors.NotFound("User", u.UserID)
+	}
+	if res.StatusCode == 409 {
+		return apperrors.Conflict("This customer's credit changed. Refresh the customer before saving.")
+	}
+	if res.IsError() {
+		return fmt.Errorf("user update HTTP %d", res.StatusCode)
+	}
+	_, _ = io.Copy(io.Discard, res.Body)
+	return nil
 }
 
 // Delete deletes a user
@@ -228,11 +357,57 @@ func (r *UserRepository) BulkCreate(ctx context.Context, users []*user.User) err
 	return nil
 }
 func (r *UserRepository) BulkCreateResults(ctx context.Context, users []*user.User) ([]error, error) {
-	docs := make([]BulkDocument, len(users))
-	for i, u := range users {
-		docs[i] = BulkDocument{ID: u.UserID, Document: u}
+	type admission struct {
+		upgraded bool
+		err      error
 	}
-	return r.BaseRepository.BulkCreateResults(ctx, docs)
+	admissions := map[string]admission{}
+	for _, u := range users {
+		if _, known := admissions[u.AppID]; known {
+			continue
+		}
+		upgraded, done, err := r.beginBillingWrite(ctx, u.AppID)
+		if err == nil {
+			defer done()
+		}
+		admissions[u.AppID] = admission{upgraded, err}
+	}
+	docs := make([]BulkDocument, 0, len(users))
+	positions := make([]int, 0, len(users))
+	outcomes := make([]error, len(users))
+	for i, u := range users {
+		admission := admissions[u.AppID]
+		if admission.err != nil {
+			outcomes[i] = admission.err
+			continue
+		}
+		if admission.upgraded && (u.BalancePaisa != 0 || u.BizBalanceSequence != 0 || u.BizBalanceCurrency != "") {
+			if r.billingBalanceAuthorizer == nil {
+				outcomes[i] = apperrors.Conflict("Initialize customer credit through the business billing balance API")
+				continue
+			}
+			if err := r.billingBalanceAuthorizer(ctx, u); err != nil {
+				outcomes[i] = err
+				continue
+			}
+		}
+		docs = append(docs, BulkDocument{ID: u.UserID, Document: u, CreateOnly: true})
+		positions = append(positions, i)
+	}
+	if len(docs) == 0 {
+		return outcomes, nil
+	}
+	results, err := r.BaseRepository.BulkCreateResults(ctx, docs)
+	if err != nil {
+		return nil, err
+	}
+	if len(results) != len(positions) {
+		return nil, fmt.Errorf("incomplete customer bulk result")
+	}
+	for i, position := range positions {
+		outcomes[position] = results[i]
+	}
+	return outcomes, nil
 }
 
 // LookupEmails batches exact, app-scoped identities without changing email case policy.
@@ -242,9 +417,7 @@ func (r *UserRepository) LookupEmails(ctx context.Context, appID, environmentID 
 		return found, nil
 	}
 	filters := []map[string]any{{"term": map[string]any{"app_id": appID}}, {"terms": map[string]any{"email": emails}}}
-	if environmentID != "" && environmentID != "default" {
-		filters = append(filters, map[string]any{"term": map[string]any{"environment_id": environmentID}})
-	}
+	filters = append(filters, esfilter.Environment(environmentID))
 	for offset := 0; ; {
 		result, err := r.Search(ctx, map[string]any{"query": map[string]any{"bool": map[string]any{"filter": filters}}, "size": 1000, "from": offset, "sort": []any{map[string]any{"user_id": "asc"}}})
 		if err != nil {
@@ -372,14 +545,9 @@ func (r *UserRepository) buildUserQuery(filter user.UserFilter) map[string]inter
 		})
 	}
 
-	if filter.EnvironmentID != "" && filter.EnvironmentID != "default" {
-		filters = append(filters, map[string]interface{}{
-			"term": map[string]interface{}{
-				"environment_id": filter.EnvironmentID,
-			},
-		})
+	if filter.AppID != "" || filter.EnvironmentID != "" {
+		filters = append(filters, esfilter.Environment(filter.EnvironmentID))
 	}
-
 	if filter.Email != "" {
 		filters = append(filters, map[string]interface{}{
 			"term": map[string]interface{}{
@@ -444,32 +612,6 @@ func (r *UserRepository) buildUserQuery(filter user.UserFilter) map[string]inter
 	return query
 }
 
-// buildUserSearchClause matches partial text across common user identifier fields.
-func buildUserSearchClause(search string) map[string]interface{} {
-	pattern := "*" + escapeElasticsearchWildcard(search) + "*"
-	searchFields := []string{"email", "full_name", "user_id", "external_id", "phone"}
-	should := make([]map[string]interface{}, 0, len(searchFields))
-	for _, field := range searchFields {
-		should = append(should, map[string]interface{}{
-			"wildcard": map[string]interface{}{
-				field: map[string]interface{}{
-					"value":            pattern,
-					"case_insensitive": true,
-				},
-			},
-		})
-	}
-	return map[string]interface{}{
-		"bool": map[string]interface{}{
-			"should":               should,
-			"minimum_should_match": 1,
-		},
-	}
-}
-
-func escapeElasticsearchWildcard(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `*`, `\*`)
-	s = strings.ReplaceAll(s, `?`, `\?`)
-	return s
+func (r *UserRepository) SetBillingBalanceAuthorizer(authorize func(context.Context, *user.User) error) {
+	r.billingBalanceAuthorizer = authorize
 }

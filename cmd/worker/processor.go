@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"strings"
 	"sync"
 	stdtemplate "text/template"
@@ -20,6 +21,7 @@ import (
 	"github.com/the-monkeys/freerangenotify/internal/domain/license"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/otp"
+	"github.com/the-monkeys/freerangenotify/internal/domain/resourcelink"
 	"github.com/the-monkeys/freerangenotify/internal/domain/template"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/domain/whatsapp"
@@ -61,6 +63,7 @@ type NotificationProcessor struct {
 	userRepo              user.Repository
 	appRepo               application.Repository
 	templateRepo          template.Repository
+	templateLinks         resourcelink.Repository
 	authService           auth.Service
 	licensingChecker      license.Checker
 	providerManager       *providers.Manager
@@ -80,7 +83,7 @@ type NotificationProcessor struct {
 
 	// fileDownloadURL generates signed download URLs for file_id attachments.
 	// Used by channels that can't accept binary uploads (Slack, Teams).
-	fileDownloadURL providers.FileDownloadURLFunc
+	fileDownloadURL func(context.Context, string, string) string
 
 	wg       sync.WaitGroup
 	stopChan chan struct{}
@@ -120,7 +123,7 @@ func (p *NotificationProcessor) SetAttachmentResolver(r *services.AttachmentReso
 }
 
 // SetFileDownloadURL injects the signed-URL generator for file_id attachments.
-func (p *NotificationProcessor) SetFileDownloadURL(fn providers.FileDownloadURLFunc) {
+func (p *NotificationProcessor) SetFileDownloadURL(fn func(context.Context, string, string) string) {
 	p.fileDownloadURL = fn
 }
 
@@ -133,13 +136,20 @@ func (p *NotificationProcessor) withAttachmentResolver(ctx context.Context, noti
 	if p.attachmentResolver == nil || notif == nil || len(notif.Content.Attachments) == 0 {
 		return ctx
 	}
-	appID := notif.AppID
+	appID, env := notif.AppID, notif.EnvironmentID
 	fn := providers.AttachmentResolveFunc(func(c context.Context, atts []notification.Attachment) ([]*attachment.Resolved, error) {
-		return p.attachmentResolver.ResolveAll(c, appID, atts)
+		return p.attachmentResolver.ResolveAll(channelconnection.WithEnvironment(c, env), appID, atts)
 	})
 	ctx = context.WithValue(ctx, providers.AttachmentResolverKey, fn)
 	if p.fileDownloadURL != nil {
-		ctx = context.WithValue(ctx, providers.FileDownloadURLKey, p.fileDownloadURL)
+		scoped := channelconnection.WithEnvironment(ctx, env)
+		sign := providers.FileDownloadURLFunc(func(app, fileID string) string {
+			if app != appID {
+				return ""
+			}
+			return p.fileDownloadURL(scoped, appID, fileID)
+		})
+		ctx = context.WithValue(ctx, providers.FileDownloadURLKey, sign)
 	}
 	return ctx
 }
@@ -346,8 +356,20 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 		span.SetStatus(codes.Error, "failed_to_get_notification")
 		return
 	}
+	// Quarantine legacy messaging before claims, status changes, billing,
+	// conversation projections or provider selection. Keep the item recoverable.
+	if err := channelconnection.CheckStoredAdmission(notif); err != nil {
+		switch notif.Status {
+		case notification.StatusCancelled, notification.StatusSent, notification.StatusDelivered, notification.StatusRead:
+			return
+		}
+		retainNotificationProcessingItem(ctx)
+		logger.Warn("Messaging delivery requires reconciliation", zap.Error(err))
+		return
+	}
+	skipConversationRepair := false
 	defer func() {
-		if p.channelInbox == nil || notif.Channel != notification.ChannelWhatsApp {
+		if skipConversationRepair || p.channelInbox == nil || notif.Channel != notification.ChannelWhatsApp {
 			return
 		}
 		repairCtx, cancel := notificationAccountingContext(ctx)
@@ -403,6 +425,65 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 			return
 		}
 		// snoozed_until has passed — treat as ready, fall through to process
+	}
+
+	var tmpl *template.Template
+	var templateErr error
+	linkedSource, linked := notif.Metadata[templateutil.LinkedSourceKey]
+	// Fetch template details if template_id is set to enrich content only (avoid duplicating metadata)
+	if linked || (notif.TemplateID != "" && notif.Metadata["channel_content_prepared"] != true) {
+
+		templateCtx := channelconnection.WithEnvironment(ctx, notif.EnvironmentID)
+		// Try by UUID first; if that fails and it's not a valid UUID, resolve by name
+		if _, parseErr := uuid.Parse(notif.TemplateID); parseErr == nil {
+			tmpl, templateErr = p.templateRepo.GetByID(ctx, notif.TemplateID)
+		} else {
+			// template_id is a name, not a UUID — resolve via app+name
+			tmpl, templateErr = p.templateRepo.GetByAppAndName(templateCtx, notif.AppID, notif.TemplateID, "en")
+			if templateErr != nil {
+				// Fallback: try with empty locale
+				tmpl, templateErr = p.templateRepo.GetByAppAndName(templateCtx, notif.AppID, notif.TemplateID, "")
+			}
+		}
+
+		ownerMismatch := tmpl != nil && (tmpl.AppID != notif.AppID || !channelconnection.MatchesEnvironment(templateCtx, tmpl.EnvironmentID))
+		if linked {
+			source, valid := linkedSource.(string)
+			digestKey, _ := notif.Metadata["digest_key"].(string)
+			// Digest events copy the content without retaining the grant for delivery.
+			ownerMismatch = !valid || templateErr != nil || tmpl == nil || tmpl.ID != notif.TemplateID ||
+				tmpl.AppID != source || string(notif.Channel) != tmpl.Channel || digestKey != "" ||
+				templateutil.CheckTemplateLink(ctx, p.templateLinks, tmpl, notif.AppID, notif.EnvironmentID) != nil
+		}
+		if ownerMismatch {
+			skipConversationRepair = true
+			retainNotificationProcessingItem(ctx)
+			logger.Warn("Template ownership requires reconciliation", zap.String("template_id", notif.TemplateID))
+			return
+		}
+	}
+
+	// Establish subscriber ownership before digesting, claiming or changing
+	// delivery history. Keep actual lookup errors on the existing retry path.
+	var usr *user.User
+	var userLookupErr error
+	replyPhone, inboxReply := services.InboxReplyRecipient(notif)
+	if inboxReply {
+		usr = &user.User{UserID: notif.UserID, AppID: notif.AppID, Phone: replyPhone}
+	} else if notif.UserID != "" {
+		lookupCtx := ctx
+		var cancelLookup context.CancelFunc = func() {}
+		if deadline, ok := notificationDeliveryDeadline(notif); ok {
+			lookupCtx, cancelLookup = context.WithDeadline(ctx, deadline)
+		}
+		usr, userLookupErr = p.userRepo.GetByID(lookupCtx, notif.UserID)
+		cancelLookup()
+		if userLookupErr == nil && (usr == nil || usr.AppID != notif.AppID || !channelconnection.MatchesEnvironment(channelconnection.WithEnvironment(ctx, notif.EnvironmentID), usr.EnvironmentID)) {
+			skipConversationRepair = true
+			retainNotificationProcessingItem(ctx)
+			logger.Warn("Recipient ownership requires reconciliation", zap.String("user_id", notif.UserID))
+			return
+		}
 	}
 
 	// ── Phase 1: Digest check (nil-guarded for backward compat) ──
@@ -481,17 +562,15 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 	}
 	p.publishActivity(ctx, notif.NotificationID, notif.AppID, string(notif.Channel), "processing")
 
-	// Get user details (only if UserID is present)
-	var usr *user.User
-	if phone, reply := services.InboxReplyRecipient(notif); reply {
-		usr = &user.User{UserID: notif.UserID, AppID: notif.AppID, Phone: phone}
+	// Apply preferences to the profile checked before processing side effects.
+	if inboxReply {
+		// Inbox replies already have their server-bound contact above.
 	} else if notif.UserID != "" {
-		usr, err = p.userRepo.GetByID(ctx, notif.UserID)
-		if err != nil {
-			logger.Error("Failed to get user", zap.Error(err))
-			span.RecordError(err)
+		if userLookupErr != nil {
+			logger.Error("Failed to get user", zap.Error(userLookupErr))
+			span.RecordError(userLookupErr)
 			span.SetStatus(codes.Error, "user_not_found")
-			p.handleFailure(ctx, notif, item, err, "user not found")
+			p.handleFailure(ctx, notif, item, userLookupErr, "user not found")
 			return
 		}
 
@@ -527,26 +606,12 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 		return
 	}
 
-	var tmpl *template.Template
-	// Fetch template details if template_id is set to enrich content only (avoid duplicating metadata)
+	// Enrich only from the template checked before processing side effects.
 	if notif.TemplateID != "" && notif.Metadata["channel_content_prepared"] != true {
-
-		// Try by UUID first; if that fails and it's not a valid UUID, resolve by name
-		if _, parseErr := uuid.Parse(notif.TemplateID); parseErr == nil {
-			tmpl, err = p.templateRepo.GetByID(ctx, notif.TemplateID)
-		} else {
-			// template_id is a name, not a UUID — resolve via app+name
-			tmpl, err = p.templateRepo.GetByAppAndName(ctx, notif.AppID, notif.TemplateID, "en")
-			if err != nil {
-				// Fallback: try with empty locale
-				tmpl, err = p.templateRepo.GetByAppAndName(ctx, notif.AppID, notif.TemplateID, "")
-			}
-		}
-
-		if err != nil {
+		if templateErr != nil {
 			logger.Warn("Failed to fetch template, continuing without template details",
 				zap.String("template_id", notif.TemplateID),
-				zap.Error(err))
+				zap.Error(templateErr))
 		} else {
 			// Keep template context inside content; do not mirror it into metadata to avoid redundant storage
 			if tmpl != nil {
@@ -629,8 +694,7 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 						notif.Metadata["webhook_url"] = url
 						logger.Info("Resolved webhook target from application webhooks map",
 							zap.String("notification_id", notif.NotificationID),
-							zap.String("target_name", target),
-							zap.String("url", url))
+							zap.String("target_name", target))
 						resolved = true
 					}
 				}
@@ -656,8 +720,7 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 						notif.Metadata["custom_provider_name"] = cp.Name
 						logger.Info("Resolved webhook target from custom provider",
 							zap.String("notification_id", notif.NotificationID),
-							zap.String("target_name", target),
-							zap.String("url", cp.WebhookURL))
+							zap.String("target_name", target))
 						resolved = true
 						break
 					}
@@ -765,8 +828,12 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 			p.handleCreditBlocked(ctx, notif, e.Error())
 			return
 		}
-		if prepared.Snapshot.Provider == "exotel" {
-			_, units, unitErr := billing.SMSUnits(notif.Content.Body)
+		if prepared.Snapshot.Provider == "exotel" || prepared.Snapshot.Provider == "msg91" {
+			body := notif.Content.Body
+			if prepared.MSG91 != nil {
+				body = prepared.MSG91.Body
+			}
+			_, units, unitErr := billing.SMSUnits(body)
 			if unitErr != nil {
 				p.handleCreditBlocked(ctx, notif, unitErr.Error())
 				return
@@ -899,6 +966,11 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 
 	err = p.sendNotification(ctx, notif, usr)
 	if err != nil {
+		var waiting *services.DeliveryBudgetDeferredError
+		if errors.As(err, &waiting) {
+			p.deferUnsentChannelBudget(ctx, notif, item, reservation, waiting)
+			return
+		}
 		message := annotateNotificationFailure(notif, err, err.Error())
 		accountingCtx, cancelAccounting := notificationAccountingContext(ctx)
 		defer cancelAccounting()
@@ -983,7 +1055,7 @@ func (p *NotificationProcessor) processNotification(ctx context.Context, item *q
 
 	// Handle Recurrence
 	if notif.Recurrence != nil {
-		p.handleRecurrence(ctx, notif)
+		p.handleRecurrence(ctx, notif, target)
 	}
 }
 
@@ -1057,6 +1129,9 @@ func (p *NotificationProcessor) sendNotification(ctx context.Context, notif *not
 		}
 		return nil
 	}
+	if notif.Channel == notification.ChannelSMS || notif.Channel == notification.ChannelWhatsApp {
+		return channelconnection.ErrAdmissionReconciliation
+	}
 	// Use provider manager to route and send
 	if p.providerManager == nil {
 		// Fallback: simulate sending if no provider manager (for testing)
@@ -1097,78 +1172,6 @@ func (p *NotificationProcessor) sendNotification(ctx context.Context, notif *not
 		}
 	}
 
-	// If it's WhatsApp, inject app-specific credentials (Twilio or Meta) when configured.
-	if notif.Channel == notification.ChannelWhatsApp {
-		app, err := p.appRepo.GetByID(ctx, notif.AppID)
-		isByoc := false
-		if err == nil && app != nil && app.Settings.WhatsApp != nil {
-			waCfg := app.Settings.WhatsApp
-			// Twilio BYOC: has AccountSID + AuthToken
-			if waCfg.AccountSID != "" && waCfg.AuthToken != "" {
-				ctx = context.WithValue(ctx, providers.WhatsAppConfigKey, waCfg)
-				p.logger.Debug("Using app WhatsApp config (Twilio BYOC)",
-					zap.String("app_id", notif.AppID))
-				isByoc = true
-			}
-			// Meta BYOC: provider explicitly set to "meta" with Meta credentials
-			if !isByoc && waCfg.Provider == "meta" && waCfg.MetaPhoneNumberID != "" && waCfg.MetaAccessToken != "" {
-				ctx = context.WithValue(ctx, providers.WhatsAppConfigKey, waCfg)
-				p.logger.Debug("Using app WhatsApp config (Meta BYOC)",
-					zap.String("app_id", notif.AppID),
-					zap.String("phone_number_id", waCfg.MetaPhoneNumberID))
-				isByoc = true
-			}
-		}
-
-		// Phone verification gate for system credentials (non-BYOC only)
-		if !isByoc && app != nil {
-			adminUser, err := p.authService.GetCurrentUser(ctx, app.AdminUserID)
-			if err != nil {
-				p.logger.Error("Failed to fetch admin user for WhatsApp phone verification check",
-					zap.String("admin_id", app.AdminUserID), zap.Error(err))
-				return fmt.Errorf("phone verification check failed")
-			}
-			if !adminUser.PhoneVerified {
-				p.logger.Warn("Blocked system WhatsApp send due to unverified phone",
-					zap.String("app_id", app.AppID),
-					zap.String("admin_id", app.AdminUserID))
-				return fmt.Errorf("phone_verification_required")
-			}
-		}
-	}
-
-	// If it's SMS, inject app-specific Twilio credentials when configured.
-	if notif.Channel == notification.ChannelSMS {
-		app, err := p.appRepo.GetByID(ctx, notif.AppID)
-		isByoc := false
-		if err == nil && app != nil && app.Settings.SMS != nil {
-			smsCfg := app.Settings.SMS
-			if smsCfg.AccountSID != "" && smsCfg.AuthToken != "" {
-				ctx = context.WithValue(ctx, providers.SMSConfigKey, smsCfg)
-				p.logger.Debug("Using app SMS config",
-					zap.String("app_id", notif.AppID))
-				isByoc = true
-			}
-		}
-
-		// Phase 3 block for SMS: Phone verification gate for system credentials
-		if !isByoc && app != nil {
-			adminUser, err := p.authService.GetCurrentUser(ctx, app.AdminUserID)
-			if err != nil {
-				p.logger.Error("Failed to fetch admin user for SMS phone verification check",
-					zap.String("admin_id", app.AdminUserID), zap.Error(err))
-				return fmt.Errorf("phone verification check failed")
-			}
-			if !adminUser.PhoneVerified {
-				p.logger.Warn("Blocked system SMS send due to unverified phone",
-					zap.String("app_id", app.AppID),
-					zap.String("admin_id", app.AdminUserID))
-				return fmt.Errorf("phone_verification_required")
-			}
-		}
-	}
-
-	// Check for provider fallback chains
 	app, err := p.appRepo.GetByID(ctx, notif.AppID)
 	if err == nil && app != nil {
 		// Checkout and usage APIs fund the owner's personal wallet;
@@ -1254,64 +1257,6 @@ func (p *NotificationProcessor) sendNotification(ctx context.Context, notif *not
 				return nil
 			}
 		}
-	}
-
-	// Explicit WhatsApp provider routing: the provider-manager default is map-iteration-order
-	// dependent (see local/TWILIO_META_PRODUCTION_PLAN.md). Route deterministically based on
-	// payload shape and app BYOC configuration:
-	//   1. content_sid in data => Twilio Content API (Twilio-only concept) - force "whatsapp"
-	//   2. app.Settings.WhatsApp.Provider == "meta" => "meta_whatsapp"
-	//   3. otherwise => Twilio "whatsapp" (system credentials or Twilio BYOC)
-	if notif.Channel == notification.ChannelWhatsApp {
-		// Resolve FRN rich-template runtime payload BEFORE provider routing.
-		// When whatsapp_rich.template_id is present, expand it into the
-		// provider-specific wire shape so the chosen provider's renderer
-		// has everything it needs. See WHATSAPP_RICH_INTERACTIVE_PLAN §4.2.
-		if p.richTplService != nil {
-			p.resolveWhatsAppRich(ctx, notif, app)
-		}
-		waProviderChain := []string{"whatsapp", "meta_whatsapp"}
-		if notif.Content.Data != nil {
-			if sid, _ := notif.Content.Data["content_sid"].(string); sid != "" {
-				waProviderChain = []string{"whatsapp"}
-				p.logger.Info("Forcing Twilio WhatsApp provider (content_sid present)",
-					zap.String("notification_id", notif.NotificationID),
-					zap.String("content_sid", sid))
-				// Strip any Meta BYOC config that was injected earlier; content_sid requires Twilio.
-				ctx = context.WithValue(ctx, providers.WhatsAppConfigKey, nil)
-			} else if _, hasMetaTemplate := notif.Content.Data["whatsapp_template"]; hasMetaTemplate {
-				waProviderChain = []string{"meta_whatsapp"}
-				p.logger.Info("Forcing Meta WhatsApp provider (whatsapp_template present)",
-					zap.String("notification_id", notif.NotificationID))
-			}
-		}
-		if len(waProviderChain) > 1 && app != nil && app.Settings.WhatsApp != nil {
-			if app.Settings.WhatsApp.Provider == "meta" {
-				waProviderChain = []string{"meta_whatsapp", "whatsapp"}
-			}
-		}
-		result, waErr := p.providerManager.SendWithFallback(ctx, notif, usr, waProviderChain)
-		if waErr != nil {
-			p.logger.Error("WhatsApp provider send failed",
-				zap.String("notification_id", notif.NotificationID),
-				zap.Strings("chain", waProviderChain),
-				zap.Error(waErr))
-			return fmt.Errorf("whatsapp send failed: %w", waErr)
-		}
-		if result == nil || !result.Success {
-			errType := ""
-			if result != nil {
-				errType = result.ErrorType
-			}
-			return fmt.Errorf("whatsapp delivery failed: %s", errType)
-		}
-		if result.ProviderMessageID != "" {
-			if notif.Metadata == nil {
-				notif.Metadata = make(map[string]interface{})
-			}
-			notif.Metadata["provider_message_id"] = result.ProviderMessageID
-		}
-		return nil
 	}
 
 	// Phase 3 silent-fallback fix:
@@ -1680,7 +1625,20 @@ func (p *NotificationProcessor) metricsUpdater(ctx context.Context) {
 }
 
 // handleRecurrence schedules the next instance of a recurring notification
-func (p *NotificationProcessor) handleRecurrence(ctx context.Context, notif *notification.Notification) {
+func (p *NotificationProcessor) handleRecurrence(ctx context.Context, notif *notification.Notification, webhookTarget string) {
+	// CurrentCount is the zero-based occurrence index. The initial delivery
+	// already consumes one of Count's maximum total occurrences.
+	if notif.Recurrence.Count > 0 && notif.Recurrence.CurrentCount >= notif.Recurrence.Count-1 {
+		return
+	}
+	if err := channelconnection.CheckStoredAdmission(notif); err != nil {
+		p.logger.Warn("Recurring messaging requires reconciliation", zap.Error(err))
+		return
+	}
+	if (notif.Channel == notification.ChannelSMS || notif.Channel == notification.ChannelWhatsApp) && p.channelDispatch == nil {
+		p.logger.Warn("Recurring messaging dispatcher unavailable")
+		return
+	}
 	// Calculate next run time
 	lastRun := time.Now()
 	if notif.ScheduledAt != nil {
@@ -1720,6 +1678,13 @@ func (p *NotificationProcessor) handleRecurrence(ctx context.Context, notif *not
 		UpdatedAt:      time.Now(),
 		RetryCount:     0,
 	}
+	// An explicit raw URL is routing intent, unlike provider receipts or quotes.
+	// Named targets remain in data/template context and resolve again per run.
+	if notification.IsWebhookLikeChannel(notif.Channel) && webhookTarget == "" {
+		if url, ok := notif.Metadata["webhook_url"].(string); ok && strings.TrimSpace(url) != "" {
+			newNotif.Metadata = map[string]interface{}{"webhook_url": url}
+		}
+	}
 
 	// New occurrence receives its own quote and connection, never the previous hold.
 	raw, e := json.Marshal(newNotif.Content)
@@ -1733,7 +1698,7 @@ func (p *NotificationProcessor) handleRecurrence(ctx context.Context, notif *not
 			p.logger.Error("Cannot admit recurring recipient")
 			return
 		}
-		if _, e = p.channelDispatch.PrepareChannelDelivery(ctx, newNotif, usr); e != nil {
+		if _, e = p.channelDispatch.PrepareRecurringChannelDelivery(ctx, notif, newNotif, usr); e != nil {
 			p.logger.Error("Cannot admit recurring message", zap.Error(e))
 			return
 		}
@@ -1796,8 +1761,7 @@ func (p *NotificationProcessor) renderTemplate(tmplStr string, data map[string]i
 //
 //   - Meta path: replaces "whatsapp_rich" with a resolved interactive/template
 //     payload that meta_whatsapp_provider.buildRichMessage understands.
-//   - Twilio path: lifts content_sid + content_variables into Content.Data
-//     and removes "whatsapp_rich" so the existing Twilio code path renders.
+//   - Other providers are unavailable; legacy payloads are never rerouted.
 //
 // This runs once per notification, just before WhatsApp provider chain
 // selection. Errors are logged but non-fatal: the provider will surface a
@@ -1853,22 +1817,7 @@ func (p *NotificationProcessor) resolveWhatsAppRich(ctx context.Context, notif *
 		}
 		notif.Content.Data["whatsapp_rich"] = resolved
 	default:
-		// Twilio (or system) — flatten to content_sid + content_variables.
-		resolved, err := p.richTplService.ResolveTwilioSendPayload(ctx, notif.AppID, notif.NotificationID, payload)
-		if err != nil {
-			p.logger.Error("whatsapp_rich: twilio resolution failed",
-				zap.String("notification_id", notif.NotificationID),
-				zap.String("template_id", payload.TemplateID),
-				zap.Error(err))
-			return
-		}
-		if sid, ok := resolved["content_sid"].(string); ok && sid != "" {
-			notif.Content.Data["content_sid"] = sid
-		}
-		if vars, ok := resolved["content_variables"]; ok {
-			notif.Content.Data["content_variables"] = vars
-		}
-		delete(notif.Content.Data, "whatsapp_rich")
+		p.logger.Warn("Rich template requires a supported admitted provider")
 	}
 }
 
@@ -2088,4 +2037,33 @@ func (p *NotificationProcessor) deferForChannelBudget(ctx context.Context, n *no
 	if e := p.queue.EnqueueScheduled(ctx, *item, resume); e != nil {
 		retainNotificationProcessingItem(ctx)
 	}
+}
+
+// A typed budget deferral is returned before any HTTP provider request. Release
+// its wallet hold and replace the dispatch claim durably before requeueing it.
+func (p *NotificationProcessor) deferUnsentChannelBudget(ctx context.Context, n *notification.Notification, item *queue.NotificationQueueItem, reservation *billing.CreditReservation, waiting *services.DeliveryBudgetDeferredError) {
+	accountingCtx, cancel := notificationAccountingContext(ctx)
+	defer cancel()
+	if reservation != nil {
+		if p.creditService == nil {
+			retainNotificationProcessingItem(ctx)
+			return
+		}
+		if err := p.creditService.RecordReservationDeliveryFailure(accountingCtx, reservation.ID); err != nil {
+			retainNotificationProcessingItem(ctx)
+			p.logger.Error("Unsent budget-wait evidence persistence deferred", zap.Error(err))
+			return
+		}
+		if err := p.creditService.ReleaseOnFailure(accountingCtx, reservation.ID, "sender budget deferred before provider request"); err != nil {
+			retainNotificationProcessingItem(ctx)
+			p.logger.Error("Unsent budget-wait hold release deferred", zap.Error(err))
+			return
+		}
+	}
+	if n.Metadata == nil {
+		n.Metadata = map[string]interface{}{}
+	}
+	n.Metadata["delivery_attempt_state"] = "failed"
+	n.ErrorMessage = ""
+	p.deferForChannelBudget(accountingCtx, n, item, waiting)
 }

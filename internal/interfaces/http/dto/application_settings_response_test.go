@@ -43,3 +43,36 @@ func TestChannelSettingsNestedSMTPAndHeaders(t *testing.T) {
 		t.Fatal("nested SMTP/header patch lost existing configuration")
 	}
 }
+
+func TestInboundEventMappingPatch(t *testing.T) {
+	old := application.Settings{InboundWebhookConfig: &application.InboundWebhookConfig{Secret: "retained", EventMapping: map[string]string{"reading.reserved": "remind", "reading.updated": "confirm"}}}
+	for _, tc := range []struct {
+		name, raw string
+		want      map[string]string
+	}{
+		{"unrelated", `{"enable_analytics":true}`, old.InboundWebhookConfig.EventMapping},
+		{"legacy merge", `{"inbound_webhook_config":{"event_mapping":{"reading.updated":"new"}}}`, map[string]string{"reading.reserved": "remind", "reading.updated": "new"}},
+		{"legacy empty", `{"inbound_webhook_config":{"event_mapping":{}}}`, old.InboundWebhookConfig.EventMapping},
+		{"remove one", `{"inbound_webhook_config":{"event_mapping":{"reading.updated":null}}}`, map[string]string{"reading.reserved": "remind"}},
+		{"remove all", `{"inbound_webhook_config":{"secret":"","event_mapping":{"reading.reserved":null,"reading.updated":null}}}`, map[string]string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			next, err := MergeSettingsPatch(old, []byte(tc.raw), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := next.InboundWebhookConfig
+			if cfg == nil || cfg.Secret != "retained" || len(cfg.EventMapping) != len(tc.want) {
+				t.Fatal("unexpected mapping count or secret changed")
+			}
+			for key, trigger := range tc.want {
+				if cfg.EventMapping[key] != trigger {
+					t.Fatalf("lost mapping %q", key)
+				}
+			}
+			if len(old.InboundWebhookConfig.EventMapping) != 2 {
+				t.Fatal("mutated input")
+			}
+		})
+	}
+}

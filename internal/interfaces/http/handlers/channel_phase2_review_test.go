@@ -7,9 +7,9 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
 	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
-	"github.com/the-monkeys/freerangenotify/internal/domain/whatsapp"
+
 	"github.com/the-monkeys/freerangenotify/internal/interfaces/http/middleware"
-	"github.com/the-monkeys/freerangenotify/internal/usecases/services"
+
 	"go.uber.org/zap"
 	"io"
 	"net/http"
@@ -84,14 +84,7 @@ func TestChannelPhase2ReviewLegacyOnboardingCAS(t *testing.T) {
 }
 
 func TestChannelPhase2ReviewLegacyContentReference(t *testing.T) {
-	apps := &channelAppRepo{apps: []*application.Application{{AppID: "a", Settings: application.Settings{WhatsApp: &application.WhatsAppAppConfig{AccountSID: "ACcustomer", AuthToken: "fixture-customer"}}}}}
-	h := NewTwilioContentStatusHandler(nil, zap.NewNop())
-	h.Connections = &services.ChannelConnectionService{Repo: &onboardingConnections{}}
-	h.SetVerifier(apps, onboardingTemplateFinder{tpl: &whatsapp.RichTemplate{AppID: "a", ConnectionID: "legacy-id", ConnectionRevision: 0, ProviderAccountID: "ACcustomer"}}, "wrong", "fixture-wrong", "https://example.test")
-	token, _, err := h.resolveSigning(context.Background(), "HXfixture", "ACcustomer")
-	if err != nil || token != "fixture-customer" {
-		t.Fatal("legacy revision zero required nonexistent cipher", err)
-	}
+	assertRetiredCallback(t, (&TwilioContentStatusHandler{}).Handle)
 }
 
 func TestChannelPhase2ReviewSignupSelectedAssets(t *testing.T) {

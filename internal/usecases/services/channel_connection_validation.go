@@ -101,10 +101,23 @@ func (v *ConnectionValidator) MetaPhones(ctx context.Context, waba, token string
 	return nil, fmt.Errorf("provider phone list exceeds safe limit")
 }
 func (v *ConnectionValidator) Validate(ctx context.Context, snap *channelconnection.Snapshot) (string, map[string]string, error) {
+	if channelconnection.IsRetiredProvider(snap.Provider) {
+		return "retired", nil, channelconnection.ErrProviderRetired
+	}
 	if snap.Provider == "meta" && v.MetaEnabled != nil && !*v.MetaEnabled {
 		return "disabled", nil, fmt.Errorf("Meta onboarding is disabled")
 	}
 	facts := map[string]string{"account_access": "unknown", "sender_owned": "unknown", "sender_registered": "unknown", "callback_subscription": "unknown", "billing_status": "not_exposed"}
+	if snap.Provider == "msg91" {
+		facts["delivery"] = "not_verified"
+		if snap.Channel != notification.ChannelSMS || !channelconnection.ValidMSG91AuthKey(snap.Credentials["authkey"]) || snap.AccountID != channelconnection.MSG91AccountID(snap.Credentials["authkey"]) || snap.SenderID == "" || snap.MSG91 == nil || snap.MSG91.Validate() != nil {
+			facts["reason"] = "MSG91 credentials, sender, registered template bindings and spend policy are required"
+			return "invalid", facts, nil
+		}
+		facts["configuration"] = "valid"
+		facts["reason"] = "Configuration checked locally; provider account ownership, template approval and live delivery are not verified"
+		return "ready", facts, nil
+	}
 	if snap.AccountID == "" || snap.Provider != "meta" && snap.SenderID == "" {
 		facts["reason"] = "Account and sender are required"
 		return "invalid", facts, nil
@@ -260,101 +273,5 @@ func (v *ConnectionValidator) Validate(ctx context.Context, snap *channelconnect
 		facts["reason"] = "Account and historical sender verified; DLT approval and current prices remain the account owner confirmation"
 		return "ready", facts, nil
 	}
-	if snap.Provider != "twilio" {
-		return "invalid", facts, fmt.Errorf("unsupported validation provider")
-	}
-	token := snap.Credentials["auth_token"]
-	if token == "" {
-		return "invalid", facts, nil
-	}
-	var account struct {
-		SID    string `json:"sid"`
-		Status string `json:"status"`
-		Type   string `json:"type"`
-	}
-	if err := v.get(ctx, "https://api.twilio.com/2010-04-01/Accounts/"+url.PathEscape(snap.AccountID)+".json", token, snap.AccountID, &account); err != nil {
-		return "invalid", facts, err
-	}
-	if account.SID != snap.AccountID || account.Status != "active" {
-		return "invalid", facts, nil
-	}
-	facts["account_access"] = "yes"
-	facts["account_type"] = account.Type
-	if snap.Channel == "sms" {
-		var numbers struct {
-			Numbers []struct {
-				PhoneNumber  string `json:"phone_number"`
-				Capabilities struct {
-					SMS bool `json:"sms"`
-				} `json:"capabilities"`
-			} `json:"incoming_phone_numbers"`
-		}
-		if err := v.get(ctx, "https://api.twilio.com/2010-04-01/Accounts/"+url.PathEscape(snap.AccountID)+"/IncomingPhoneNumbers.json?PhoneNumber="+url.QueryEscape(snap.SenderID), token, snap.AccountID, &numbers); err != nil {
-			return "pending", facts, err
-		}
-		for _, n := range numbers.Numbers {
-			if n.PhoneNumber == snap.SenderID {
-				facts["sender_owned"] = "yes"
-				if n.Capabilities.SMS {
-					facts["sender_registered"] = "yes"
-					return "ready", facts, nil
-				}
-			}
-		}
-		return "invalid", facts, nil
-	}
-	var senders struct {
-		Meta struct {
-			NextPageURL string `json:"next_page_url"`
-		} `json:"meta"`
-		Senders []struct {
-			SenderID string `json:"sender_id"`
-			Status   string `json:"status"`
-			Webhook  struct {
-				CallbackURL string `json:"callback_url"`
-			} `json:"webhook"`
-		} `json:"senders"`
-	}
-	endpoint := "https://messaging.twilio.com/v2/Channels/Senders?Channel=whatsapp&PageSize=1000"
-	for page := 0; page < 100; page++ {
-		if err := v.get(ctx, endpoint, token, snap.AccountID, &senders); err != nil {
-			return "pending", facts, err
-		}
-		for _, sender := range senders.Senders {
-			if strings.TrimPrefix(sender.SenderID, "whatsapp:") == strings.TrimPrefix(snap.SenderID, "whatsapp:") {
-				senders.Meta.NextPageURL = ""
-				break
-			}
-		}
-		if senders.Meta.NextPageURL == "" {
-			break
-		}
-		next, err := url.Parse(senders.Meta.NextPageURL)
-		if err != nil || next.Scheme != "https" || next.Host != "messaging.twilio.com" || next.Path != "/v2/Channels/Senders" || next.User != nil {
-			return "pending", facts, fmt.Errorf("invalid Twilio pagination")
-		}
-		if page == 99 {
-			return "pending", facts, fmt.Errorf("Twilio sender list exceeds safe limit")
-		}
-		endpoint = next.String()
-		senders.Senders = nil
-		senders.Meta.NextPageURL = ""
-	}
-	for _, sender := range senders.Senders {
-		if strings.TrimPrefix(sender.SenderID, "whatsapp:") != strings.TrimPrefix(snap.SenderID, "whatsapp:") {
-			continue
-		}
-		facts["sender_owned"] = "yes"
-		if sender.Status == "ONLINE" {
-			facts["sender_registered"] = "yes"
-		}
-		if v.PublicURL != "" && sender.Webhook.CallbackURL == strings.TrimRight(v.PublicURL, "/")+"/v1/webhooks/twilio/whatsapp" {
-			facts["callback_subscription"] = "yes"
-		}
-		if facts["sender_registered"] == "yes" && facts["callback_subscription"] == "yes" {
-			return "ready", facts, nil
-		}
-		return "pending", facts, nil
-	}
-	return "invalid", facts, nil
+	return "invalid", facts, fmt.Errorf("unsupported validation provider")
 }

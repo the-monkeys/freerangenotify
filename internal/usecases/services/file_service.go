@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	domainfile "github.com/the-monkeys/freerangenotify/internal/domain/file"
 )
 
@@ -141,13 +143,19 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*domainfile.F
 	if strings.TrimSpace(in.Name) == "" {
 		return nil, domainfile.ErrInvalidFileName
 	}
-	mime := strings.ToLower(strings.TrimSpace(in.MIMEType))
-	if mime == "" {
+	contentType := strings.TrimSpace(in.MIMEType)
+	if contentType == "" {
 		return nil, domainfile.ErrInvalidMIMEType
 	}
-	if !s.mimeAllowed(mime) {
+	mediaType, params, err := mime.ParseMediaType(contentType)
+	if err != nil {
 		return nil, domainfile.ErrUnsupportedMIMEType
 	}
+	_, explicitlyAllowed := s.allowed[strings.ToLower(contentType)]
+	if !explicitlyAllowed && !s.mimeAllowed(mediaType) {
+		return nil, domainfile.ErrUnsupportedMIMEType
+	}
+	storedType := mime.FormatMediaType(mediaType, params)
 	if in.DeclaredSize <= 0 {
 		return nil, domainfile.ErrInvalidSize
 	}
@@ -185,7 +193,7 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*domainfile.F
 	}
 
 	if s.cfg.VirusScanner != nil && avBuf != nil {
-		if err := s.cfg.VirusScanner.Scan(ctx, in.Name, mime, avBuf); err != nil {
+		if err := s.cfg.VirusScanner.Scan(ctx, in.Name, storedType, avBuf); err != nil {
 			// Cleanup on AV failure.
 			_ = s.store.Delete(ctx, in.AppID, fileID)
 			return nil, fmt.Errorf("file service: scan: %w", err)
@@ -199,14 +207,15 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*domainfile.F
 	}
 
 	obj := &domainfile.FileObject{
-		FileID:    fileID,
-		AppID:     in.AppID,
-		Name:      in.Name,
-		Size:      in.DeclaredSize,
-		MIMEType:  mime,
-		SHA256:    hex.EncodeToString(hasher.Sum(nil)),
-		ExpiresAt: expires,
-		CreatedAt: now,
+		FileID:        fileID,
+		AppID:         in.AppID,
+		EnvironmentID: channelconnection.EnvironmentID(ctx),
+		Name:          in.Name,
+		Size:          in.DeclaredSize,
+		MIMEType:      storedType,
+		SHA256:        hex.EncodeToString(hasher.Sum(nil)),
+		ExpiresAt:     expires,
+		CreatedAt:     now,
 	}
 
 	if err := s.repo.Create(ctx, obj); err != nil {
@@ -217,7 +226,7 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*domainfile.F
 	s.logger.Info("file uploaded",
 		zap.String("app_id", in.AppID),
 		zap.String("file_id", fileID),
-		zap.String("mime", mime),
+		zap.String("mime", storedType),
 		zap.Int64("size", in.DeclaredSize),
 	)
 	return obj, nil
@@ -226,13 +235,20 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*domainfile.F
 // Get returns metadata for (appID, fileID). Returns ErrFileNotFound for
 // missing or cross-tenant requests.
 func (s *FileService) Get(ctx context.Context, appID, fileID string) (*domainfile.FileObject, error) {
-	return s.repo.GetByID(ctx, appID, fileID)
+	obj, err := s.repo.GetByID(ctx, appID, fileID)
+	if err != nil {
+		return nil, err
+	}
+	if obj == nil || obj.AppID != appID || !channelconnection.MatchesEnvironment(ctx, obj.EnvironmentID) {
+		return nil, domainfile.ErrFileNotFound
+	}
+	return obj, nil
 }
 
 // OpenContent returns the file's metadata and a reader over its bytes. The
 // caller MUST Close the reader. Cross-tenant requests return ErrFileNotFound.
 func (s *FileService) OpenContent(ctx context.Context, appID, fileID string) (*domainfile.FileObject, io.ReadCloser, error) {
-	obj, err := s.repo.GetByID(ctx, appID, fileID)
+	obj, err := s.Get(ctx, appID, fileID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -253,6 +269,9 @@ func (s *FileService) SetCleanupEnqueuer(c CleanupEnqueuer) { s.cleanup = c }
 // ErrFileNotFound. If the metadata delete succeeds but the bytes delete fails,
 // the file_id is enqueued for async cleanup by the worker.
 func (s *FileService) Delete(ctx context.Context, appID, fileID string) error {
+	if _, err := s.Get(ctx, appID, fileID); err != nil {
+		return err
+	}
 	if err := s.repo.Delete(ctx, appID, fileID); err != nil {
 		return err
 	}

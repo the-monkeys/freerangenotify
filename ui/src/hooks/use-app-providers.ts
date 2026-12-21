@@ -18,38 +18,47 @@ import { useApiQuery } from './use-api-query';
  * the matching `mutateApiQueryCache` call from anywhere in the app will
  * propagate to all subscribers.
  */
-export function useAppProviders(appId: string | undefined) {
+export function useAppProviders(
+    appId: string | undefined,
+    view: 'providers' | 'templates' | 'notifications' | null = 'providers',
+) {
+    // An idle shell can receive cache updates after edits without making a request.
+    // Changing consumers revalidates the same scoped cache once per tab entry.
+    const enabled = !!appId && view !== null;
     const fetcher = useCallback(
-        () => (appId ? providersAPI.list(appId) : Promise.resolve<CustomProvider[]>([])),
+        async () => ({ appId, providers: appId ? await providersAPI.list(appId) : [] }),
         [appId],
     );
 
-    const query = useApiQuery<CustomProvider[]>(
+    const query = useApiQuery<{ appId: string | undefined; providers: CustomProvider[] }>(
         fetcher,
-        [appId],
+        [appId, view],
         {
-            enabled: !!appId,
+            enabled,
             cacheKey: appId ? `app-providers-${appId}` : undefined,
         },
     );
+    // useApiQuery can retain previous data while a new key loads. Bind rows to
+    // the application that fetched them before exposing names or destinations.
+    const providers = query.data && appId && query.data.appId === appId ? query.data.providers : undefined;
 
     // Derived map keyed by provider name → URL. Used by Quick Send /
     // Templates dropdowns. Recomputed only when `providers` changes, so
     // consumers don't re-render on unrelated state churn.
     const webhooks = useMemo<Record<string, string>>(() => {
-        const map: Record<string, string> = {};
-        for (const p of query.data ?? []) {
+        const map: Record<string, string> = Object.create(null);
+        for (const p of providers ?? []) {
             if (p.channel === 'webhook' && p.active) {
                 map[p.name] = p.webhook_url;
             }
         }
         return map;
-    }, [query.data]);
+    }, [providers]);
 
     return {
-        providers: query.data,
+        providers,
         webhooks,
-        loading: query.loading,
+        loading: enabled && (query.loading || (query.data?.appId !== appId && !query.error)),
         error: query.error,
         refetch: query.refetch,
     };

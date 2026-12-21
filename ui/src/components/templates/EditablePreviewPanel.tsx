@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { SlidePanel } from '../ui/slide-panel';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -6,6 +6,8 @@ import { Label } from '../ui/label';
 import { Separator } from '../ui/separator';
 import { Camera, Mic, MoreVertical, Paperclip, Phone, Smile, Video } from 'lucide-react';
 import type { Template } from '../../types';
+import { EmailPreviewViewport } from './EmailPreviewViewport';
+import { sanitizeInlinePreview } from '../../lib/templatePreviewSecurity';
 
 interface EditablePreviewPanelProps {
     slidePreview: { templateId: string; templateName: string; channel: string } | null;
@@ -13,47 +15,13 @@ interface EditablePreviewPanelProps {
     activePreviews: Record<string, { data: string; rendered: string; loading: boolean }>;
     savingDefaults: Record<string, boolean>;
     showDefaultActions?: boolean;
+    audience?: string;
     onClose: () => void;
     onRenderPreview: (templateId: string) => void;
     onSaveDefaults: (template: Template) => void;
     onResetDefaults: (template: Template) => void;
     onVariableEdit: (templateId: string, variable: string, value: string) => void;
 }
-
-/** CSS injected into the preview iframe to style contenteditable variable spans. */
-const EDITABLE_STYLE = `<style>
-.frn-editable {
-    outline: none;
-    transition: outline 0.15s, background-color 0.15s;
-    cursor: text;
-    border-radius: 2px;
-    min-width: 1ch;
-    display: inline;
-}
-.frn-editable:hover {
-    outline: 2px dashed #3b82f6;
-    background-color: rgba(59, 130, 246, 0.05);
-}
-.frn-editable:focus {
-    outline: 2px solid #3b82f6;
-    background-color: rgba(59, 130, 246, 0.08);
-}
-</style>`;
-
-/** Script injected into the preview iframe to relay contenteditable changes back to the parent. */
-const EDITABLE_SCRIPT = `<script>
-document.addEventListener('DOMContentLoaded', function() {
-    document.querySelectorAll('[data-frn-var]').forEach(function(el) {
-        el.addEventListener('input', function() {
-            window.parent.postMessage({
-                type: 'frn-var-edit',
-                variable: el.getAttribute('data-frn-var'),
-                value: el.textContent || ''
-            }, '*');
-        });
-    });
-});
-<\/script>`;
 
 /**
  * Sorts template variables by the order they first appear in the template body.
@@ -78,30 +46,6 @@ function inferVariableType(name: string): 'image' | 'url' | 'text' {
     if (/image|img|logo|photo|avatar|thumbnail|banner|picture/.test(n)) return 'image';
     if (/url|link|href|src|uri|website/.test(n)) return 'url';
     return 'text';
-}
-
-/**
- * Injects editable CSS and communication script into the rendered HTML
- * so that contenteditable variable spans are styled and report changes.
- */
-function injectEditableSupport(html: string): string {
-    let result = html;
-
-    // Inject style into <head> or prepend
-    if (result.includes('</head>')) {
-        result = result.replace('</head>', EDITABLE_STYLE + '</head>');
-    } else {
-        result = EDITABLE_STYLE + result;
-    }
-
-    // Inject script before </body> or append
-    if (result.includes('</body>')) {
-        result = result.replace('</body>', EDITABLE_SCRIPT + '</body>');
-    } else {
-        result = result + EDITABLE_SCRIPT;
-    }
-
-    return result;
 }
 
 function extractWhatsAppBody(rendered: string): string {
@@ -175,7 +119,7 @@ const WhatsAppMobilePreview: React.FC<{ rendered: string; mediaUrl?: string }> =
                         {hasHtml ? (
                             <div
                                 className="[&_a]:text-emerald-600 [&_a]:underline [&_strong]:font-semibold [&_p]:my-0"
-                                dangerouslySetInnerHTML={{ __html: bubbleHtml }}
+                                dangerouslySetInnerHTML={{ __html: sanitizeInlinePreview(bubbleHtml) }}
                             />
                         ) : (
                             <p className="whitespace-pre-wrap">{bubbleHtml || 'No WhatsApp content rendered.'}</p>
@@ -208,6 +152,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
     activePreviews,
     savingDefaults,
     showDefaultActions = true,
+    audience,
     onClose,
     onRenderPreview,
     onSaveDefaults,
@@ -243,26 +188,6 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
     const [showVariables, setShowVariables] = useState(false);
     const genericPreviewRef = useRef<HTMLDivElement>(null);
 
-    // Listen for inline-edit messages from the preview iframe.
-    const handleMessage = useCallback(
-        (e: MessageEvent) => {
-            if (
-                slidePreview &&
-                e.data?.type === 'frn-var-edit' &&
-                typeof e.data.variable === 'string'
-            ) {
-                onVariableEdit(slidePreview.templateId, e.data.variable, e.data.value ?? '');
-            }
-        },
-        [slidePreview?.templateId, onVariableEdit],
-    );
-
-    useEffect(() => {
-        if (!slidePreview) return;
-        window.addEventListener('message', handleMessage);
-        return () => window.removeEventListener('message', handleMessage);
-    }, [slidePreview, handleMessage]);
-
     // Attach input listeners on frn-editable spans in the generic (non-iframe) preview.
     useEffect(() => {
         const container = genericPreviewRef.current;
@@ -294,8 +219,13 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
         >
             {slidePreview ? (
                 <div className="flex flex-col h-full -m-5">
+                    {audience && (
+                        <p aria-label="Preview audience" className="whitespace-pre-line shrink-0 max-h-24 overflow-y-auto border-b border-border px-4 py-2 text-sm font-medium [overflow-wrap:anywhere]">
+                            {audience}
+                        </p>
+                    )}
                     {/* Compact toolbar */}
-                    <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border bg-muted/30 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-border bg-muted/30 shrink-0">
                         {!hasVariables && (
                             <p className="text-xs text-muted-foreground flex-1">
                                 Click any <span className="text-blue-500 font-medium">highlighted</span> text in the preview to edit it directly.
@@ -304,9 +234,12 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                         {hasVariables && (
                             <button
                                 onClick={() => setShowVariables((v) => !v)}
-                                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors flex-1 text-left"
+                                aria-label={showVariables ? 'Hide Variables' : 'Show Variables'}
+                                aria-expanded={showVariables}
+                                className="flex min-h-11 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors flex-1 text-left"
                             >
                                 <span
+                                    aria-hidden="true"
                                     className={`inline-block transition-transform duration-200 ${showVariables ? 'rotate-0' : '-rotate-90'}`}
                                 >
                                     ▾
@@ -316,7 +249,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                         )}
                         <Button
                             size="sm"
-                            className="text-xs h-7"
+                            className="min-h-11 text-xs"
                             onClick={() => onRenderPreview(slidePreview.templateId)}
                             disabled={!!currentPreview?.loading}
                         >
@@ -326,7 +259,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                             <Button
                                 size="sm"
                                 variant="outline"
-                                className="text-xs h-7"
+                                className="min-h-11 text-xs"
                                 onClick={() => onSaveDefaults(currentTemplate)}
                                 disabled={!!savingDefaults[currentTemplate.id]}
                             >
@@ -337,7 +270,7 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                             <Button
                                 size="sm"
                                 variant="ghost"
-                                className="text-xs h-7 text-muted-foreground"
+                                className="min-h-11 text-xs text-muted-foreground"
                                 onClick={() => onResetDefaults(currentTemplate)}
                                 disabled={!!savingDefaults[currentTemplate.id]}
                             >
@@ -347,11 +280,11 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                     </div>
 
                     {/* Body: optional variables sidebar + preview */}
-                    <div className="flex flex-1 min-h-0 overflow-hidden">
+                    <div className="flex flex-1 min-h-0 flex-col overflow-hidden sm:flex-row">
                         {/* Variables sidebar */}
                         {hasVariables && showVariables && (
                             <>
-                                <div className="w-72 shrink-0 flex flex-col overflow-y-auto border-r border-border bg-muted/10">
+                                <div className="max-h-[40%] w-full shrink-0 flex flex-col overflow-y-auto border-b border-border bg-muted/10 sm:max-h-none sm:w-72 sm:border-b-0 sm:border-r">
                                     <div className="px-4 py-3 shrink-0">
                                         <p className="text-xs font-semibold text-foreground uppercase tracking-wide">Variables</p>
                                         <p className="text-xs text-muted-foreground mt-0.5">
@@ -365,19 +298,20 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                                             const value = parsedVariables[varName] ?? '';
                                             return (
                                                 <div key={varName} className="flex flex-col gap-1.5">
-                                                    <Label className="text-xs font-medium text-foreground capitalize">
+                                                    <Label htmlFor={`preview-${slidePreview.templateId}-${varName}`} className="text-xs font-medium text-foreground capitalize">
                                                         {varName.replace(/_/g, ' ')}
                                                     </Label>
                                                     {type === 'image' ? (
                                                         <div className="flex flex-col gap-1">
                                                             <Input
+                                                                id={`preview-${slidePreview.templateId}-${varName}`}
                                                                 type="url"
                                                                 value={value}
                                                                 onChange={(e) =>
                                                                     onVariableEdit(slidePreview.templateId, varName, e.target.value)
                                                                 }
                                                                 placeholder="https://..."
-                                                                className="h-7 text-xs"
+                                                                className="min-h-11 text-base sm:text-xs"
                                                             />
                                                             {value && (
                                                                 <img
@@ -392,22 +326,24 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                                                         </div>
                                                     ) : type === 'url' ? (
                                                         <Input
+                                                            id={`preview-${slidePreview.templateId}-${varName}`}
                                                             type="url"
                                                             value={value}
                                                             onChange={(e) =>
                                                                 onVariableEdit(slidePreview.templateId, varName, e.target.value)
                                                             }
                                                             placeholder="https://..."
-                                                            className="h-7 text-xs"
+                                                            className="min-h-11 text-base sm:text-xs"
                                                         />
                                                     ) : (
                                                         <Input
+                                                            id={`preview-${slidePreview.templateId}-${varName}`}
                                                             value={value}
                                                             onChange={(e) =>
                                                                 onVariableEdit(slidePreview.templateId, varName, e.target.value)
                                                             }
                                                             placeholder={varName}
-                                                            className="h-7 text-xs"
+                                                            className="min-h-11 text-base sm:text-xs"
                                                         />
                                                     )}
                                                 </div>
@@ -422,19 +358,15 @@ const EditablePreviewPanel: React.FC<EditablePreviewPanelProps> = ({
                         <div className="flex-1 min-h-0 min-w-0">
                             {currentPreview?.rendered ? (
                                 slidePreview.channel === 'email' ? (
-                                    <iframe
-                                        srcDoc={injectEditableSupport(currentPreview.rendered)}
-                                        sandbox="allow-scripts"
-                                        className="w-full h-full border-0 bg-white"
-                                        title="Editable Rendered Preview"
-                                    />
+                                    <EmailPreviewViewport html={currentPreview.rendered} variables={rawVariables}
+                                        onVariableEdit={(variable, value) => onVariableEdit(slidePreview.templateId, variable, value)} />
                                 ) : slidePreview.channel === 'whatsapp' ? (
                                     <WhatsAppMobilePreview rendered={currentPreview.rendered} mediaUrl={whatsappMediaUrl} />
                                 ) : (
                                     <div
                                         ref={genericPreviewRef}
                                         className="h-full p-4 overflow-y-auto text-sm text-foreground whitespace-pre-wrap [&_.frn-editable]:outline-none [&_.frn-editable]:transition-all [&_.frn-editable]:duration-150 [&_.frn-editable]:cursor-text [&_.frn-editable]:rounded-sm [&_.frn-editable]:min-w-[1ch] [&_.frn-editable:hover]:outline-dashed [&_.frn-editable:hover]:outline-2 [&_.frn-editable:hover]:outline-blue-500 [&_.frn-editable:hover]:bg-blue-500/5 [&_.frn-editable:focus]:outline-solid [&_.frn-editable:focus]:outline-2 [&_.frn-editable:focus]:outline-blue-500 [&_.frn-editable:focus]:bg-blue-500/[0.08]"
-                                        dangerouslySetInnerHTML={{ __html: currentPreview.rendered }}
+                                        dangerouslySetInnerHTML={{ __html: sanitizeInlinePreview(currentPreview.rendered) }}
                                     />
                                 )
                             ) : (

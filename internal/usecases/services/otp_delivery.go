@@ -77,6 +77,9 @@ func (s *OTPService) resendOTP(ctx context.Context, id string) (*otp.SendResult,
 		if r.Verified {
 			return nil, otp.ErrAlreadyVerified
 		}
+		if r.Channel == otp.ChannelSMS && (r.Length > 9 || r.Length < 4 || r.Alphanumeric) {
+			return nil, otp.ErrUnsupportedSMSCode
+		}
 		if otpPending(r) {
 			return nil, otp.ErrOperationPending
 		}

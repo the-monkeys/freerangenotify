@@ -30,7 +30,7 @@ const PrivacyPolicy: React.FC = () => (
                 BUDDHICINTAKA PVT. LTD. (&quot;the Company&quot;, &quot;we&quot;, &quot;us&quot;, &quot;our&quot;) operates FreeRange Notify, a multi-channel notification infrastructure platform (&quot;the Service&quot;). This Privacy Policy explains how we collect, use, disclose, store, and protect your information when you use our Service, including communications delivered via WhatsApp, email, SMS, push notifications, webhooks, and other supported channels.
             </p>
             <p>
-                Our Service is designed for businesses, applications, and not-for-profit organizations that need to notify their users, customers, and stakeholders through multiple channels. FreeRange Notify is a notification delivery infrastructure — it is not a consumer messaging platform like WhatsApp, Telegram, or Signal.
+                Our Service is designed for businesses, applications, and not-for-profit organizations that need to notify their users, customers, and stakeholders through multiple channels. FreeRange Notify is a notification delivery infrastructure: it is not a consumer messaging platform like WhatsApp, Telegram, or Signal.
             </p>
             <p>
                 By using our Service, you acknowledge that you have read and understood this Privacy Policy. If you do not agree with the practices described herein, please do not use the Service.
@@ -68,9 +68,9 @@ const PrivacyPolicy: React.FC = () => (
                 When you use our Service to send notifications via WhatsApp, the following data is transmitted to <strong className="text-foreground">Meta Platforms, Inc.</strong> (&quot;Meta&quot;) through the WhatsApp Cloud API:
             </p>
             <ul className="list-disc pl-5 space-y-2">
-                <li><strong className="text-foreground">Recipient phone numbers</strong> — the WhatsApp-enabled mobile number of the intended recipient.</li>
-                <li><strong className="text-foreground">Message content</strong> — text, media, and template parameters included in the notification.</li>
-                <li><strong className="text-foreground">Message metadata</strong> — timestamps, message identifiers, delivery status updates (sent, delivered, read, failed).</li>
+                <li><strong className="text-foreground">Recipient phone numbers</strong>: the WhatsApp-enabled mobile number of the intended recipient.</li>
+                <li><strong className="text-foreground">Message content</strong>: text, media, and template parameters included in the notification.</li>
+                <li><strong className="text-foreground">Message metadata</strong>: timestamps, message identifiers, delivery status updates (sent, delivered, read, failed).</li>
             </ul>
             <p>
                 This data is processed by Meta in accordance with the <a href="https://www.whatsapp.com/legal/business-data-processing-terms" className="text-foreground underline underline-offset-2 hover:text-accent transition-colors" target="_blank" rel="noopener noreferrer">WhatsApp Business Data Processing Terms</a> and <a href="https://www.facebook.com/privacy/policy/" className="text-foreground underline underline-offset-2 hover:text-accent transition-colors" target="_blank" rel="noopener noreferrer">Meta Privacy Policy</a>. We do not control how Meta processes data after transmission and recommend reviewing their policies.
@@ -83,11 +83,11 @@ const PrivacyPolicy: React.FC = () => (
         <PolicySection id="third-party-providers" title="5. Third-Party Service Providers">
             <p>To deliver notifications across multiple channels, we share relevant data with the following categories of third-party service providers:</p>
             <ul className="list-disc pl-5 space-y-2">
-                <li><strong className="text-foreground">WhatsApp / Meta Platforms, Inc.</strong> — for WhatsApp message delivery via the WhatsApp Cloud API.</li>
-                <li><strong className="text-foreground">Email providers</strong> — SMTP servers, SendGrid, Mailgun, Postmark, Resend, Amazon SES for email delivery.</li>
-                <li><strong className="text-foreground">SMS providers</strong> — Twilio, Vonage for SMS and voice delivery.</li>
-                <li><strong className="text-foreground">Push notification services</strong> — Apple Push Notification service (APNs), Firebase Cloud Messaging (FCM).</li>
-                <li><strong className="text-foreground">Chat platforms</strong> — Slack, Discord, Microsoft Teams for chat-based notifications.</li>
+                <li><strong className="text-foreground">WhatsApp / Meta Platforms, Inc.</strong>: for WhatsApp message delivery via the WhatsApp Cloud API.</li>
+                <li><strong className="text-foreground">Email providers</strong>: SMTP servers, SendGrid, Mailgun, Postmark, Resend, Amazon SES for email delivery.</li>
+                <li><strong className="text-foreground">SMS providers</strong>: SMS and OTP delivery services and explicitly configured business connections.</li>
+                <li><strong className="text-foreground">Push notification services</strong>: Apple Push Notification service (APNs), Firebase Cloud Messaging (FCM).</li>
+                <li><strong className="text-foreground">Chat platforms</strong>: Slack, Discord, Microsoft Teams for chat-based notifications.</li>
             </ul>
             <p>
                 Each provider processes data according to their own privacy policies and data processing agreements. We transmit only the minimum data necessary for message delivery. <strong className="text-foreground">We do not sell, rent, or trade your personal data or your end users&apos; personal data to any third party.</strong>

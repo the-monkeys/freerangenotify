@@ -14,16 +14,16 @@ import (
 
 // Domain error sentinels — handlers/services map these to HTTP statuses.
 var (
-	ErrInvalidFileID         = errors.New("invalid file id")
-	ErrInvalidAppID          = errors.New("invalid app id")
-	ErrInvalidFileName       = errors.New("invalid file name")
-	ErrInvalidMIMEType       = errors.New("invalid mime type")
-	ErrInvalidSize           = errors.New("invalid file size")
-	ErrFileNotFound          = errors.New("file not found")
-	ErrFileExpired           = errors.New("file expired")
-	ErrUnsupportedMIMEType   = errors.New("mime type not in allowlist")
-	ErrFileTooLarge          = errors.New("file exceeds the maximum allowed size")
-	ErrCrossTenantAccess     = errors.New("file does not belong to the requesting tenant")
+	ErrInvalidFileID       = errors.New("invalid file id")
+	ErrInvalidAppID        = errors.New("invalid app id")
+	ErrInvalidFileName     = errors.New("invalid file name")
+	ErrInvalidMIMEType     = errors.New("invalid mime type")
+	ErrInvalidSize         = errors.New("invalid file size")
+	ErrFileNotFound        = errors.New("file not found")
+	ErrFileExpired         = errors.New("file expired")
+	ErrUnsupportedMIMEType = errors.New("mime type not in allowlist")
+	ErrFileTooLarge        = errors.New("file exceeds the maximum allowed size")
+	ErrCrossTenantAccess   = errors.New("file does not belong to the requesting tenant")
 )
 
 // FileObject is the persisted metadata record for an uploaded file.
@@ -32,14 +32,15 @@ var (
 // never exposes storage paths or backend-specific identifiers across the API
 // boundary.
 type FileObject struct {
-	FileID    string    `json:"file_id"            es:"file_id"`
-	AppID     string    `json:"app_id"             es:"app_id"`
-	Name      string    `json:"name"               es:"name"`
-	Size      int64     `json:"size"               es:"size"`
-	MIMEType  string    `json:"mime_type"          es:"mime_type"`
-	SHA256    string    `json:"sha256"             es:"sha256"`
-	ExpiresAt time.Time `json:"expires_at,omitempty" es:"expires_at"`
-	CreatedAt time.Time `json:"created_at"         es:"created_at"`
+	FileID        string    `json:"file_id"            es:"file_id"`
+	AppID         string    `json:"app_id"             es:"app_id"`
+	EnvironmentID string    `json:"environment_id,omitempty" es:"environment_id"`
+	Name          string    `json:"name"               es:"name"`
+	Size          int64     `json:"size"               es:"size"`
+	MIMEType      string    `json:"mime_type"          es:"mime_type"`
+	SHA256        string    `json:"sha256"             es:"sha256"`
+	ExpiresAt     time.Time `json:"expires_at,omitempty" es:"expires_at"`
+	CreatedAt     time.Time `json:"created_at"         es:"created_at"`
 }
 
 // Validate enforces the invariants required of every persisted FileObject.

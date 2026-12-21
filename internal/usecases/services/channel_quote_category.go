@@ -5,32 +5,14 @@ import (
 	"fmt"
 	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"net/url"
-	"regexp"
 	"strings"
 )
 
 func (s *ChannelQuoteService) lookupProviderCategory(ctx context.Context, d *channelconnection.PreparedDelivery) (string, error) {
 	snap := d.Snapshot
 	validator := &ConnectionValidator{Client: s.Client, GraphVersion: s.GraphVersion}
-	if snap.Provider == "twilio" {
-		sid, _ := d.Notification.Content.Data["content_sid"].(string)
-		if !regexp.MustCompile(`^HX[A-Za-z0-9]+$`).MatchString(sid) {
-			return "", fmt.Errorf("Content SID required for template price")
-		}
-		var out struct {
-			Account  string `json:"account_sid"`
-			WhatsApp struct {
-				Status   string `json:"status"`
-				Category string `json:"category"`
-			} `json:"whatsapp"`
-		}
-		if err := validator.get(ctx, "https://content.twilio.com/v1/Content/"+sid+"/ApprovalRequests", snap.Credentials["auth_token"], snap.AccountID, &out); err != nil {
-			return "", err
-		}
-		if out.Account != "" && out.Account != snap.AccountID || !strings.EqualFold(out.WhatsApp.Status, "approved") {
-			return "", fmt.Errorf("template approval unconfirmed")
-		}
-		return out.WhatsApp.Category, nil
+	if channelconnection.IsRetiredProvider(snap.Provider) {
+		return "", channelconnection.ErrProviderRetired
 	}
 	if snap.Provider != "meta" {
 		return "", fmt.Errorf("template category unavailable")

@@ -2,10 +2,7 @@
  * Timezone utilities using native Intl API (no external deps).
  */
 
-/**
- * Get the UTC offset in minutes for a given timezone at a specific date.
- * Positive = timezone is ahead of UTC (e.g. +330 for IST).
- */
+// Milliseconds to add to a wall-clock reading to convert it to UTC.
 function getTimezoneOffsetMs(date: Date, timeZone: string): number {
   const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone,
@@ -30,24 +27,27 @@ function getTimezoneOffsetMs(date: Date, timeZone: string): number {
  */
 export function localInTimezoneToISO(datetimeLocal: string, timeZone: string): string | undefined {
   if (!datetimeLocal || !timeZone) return undefined;
-  const withSeconds = datetimeLocal.length === 16 ? `${datetimeLocal}:00` : datetimeLocal;
-  const normalized = withSeconds.replace('T', ' ').trim();
-  const [datePart, timePart] = normalized.split(' ');
-  if (!datePart || !timePart) return undefined;
-  const [y, m, d] = datePart.split('-').map(Number);
-  const [hh, mm, ss = 0] = timePart.split(':').map(Number);
-  if (isNaN(y) || isNaN(m) || isNaN(d) || isNaN(hh) || isNaN(mm)) return undefined;
+  const parts = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(datetimeLocal.trim());
+  if (!parts) return undefined;
+  const [year, month, day, hour, minute, second = 0] = parts.slice(1).map(v => Number(v ?? 0));
+  const wall = Date.UTC(year, month - 1, day, hour, minute, second);
+  const normalized = parts[1] + '-' + parts[2] + '-' + parts[3] + 'T' + parts[4] + ':' + parts[5] + ':' + (parts[6] ?? '00');
+  if (new Date(wall).toISOString().slice(0, 19) !== normalized) return undefined;
 
   try {
-    // Use noon UTC on that day to get the offset (avoids DST edge at midnight)
-    const probe = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
-    const offsetMs = getTimezoneOffsetMs(probe, timeZone);
-    // Local time in TZ is offset behind UTC, so UTC = local + offset
-    const localAsUtc = Date.UTC(y, m - 1, d, hh, mm, ss || 0);
-    const utcMs = localAsUtc + offsetMs;
-    return new Date(utcMs).toISOString();
+    // Retain the old noon offset when valid, including for a repeated hour.
+    // Around a clock change the chosen instant may have a different offset.
+    let offset = getTimezoneOffsetMs(new Date(Date.UTC(year, month - 1, day, 12)), timeZone);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const instant = new Date(wall + offset);
+      const actual = getTimezoneOffsetMs(instant, timeZone);
+      if (actual === offset) return instant.toISOString();
+      offset = actual;
+    }
+    // The clock skipped this local time. Never silently move a notification.
+    return undefined;
   } catch {
-    return new Date(datetimeLocal).toISOString(); // fallback to browser local
+    return undefined;
   }
 }
 
@@ -73,7 +73,7 @@ export function formatInTimezone(utcDate: Date | string, timeZone: string): stri
       hour: '2-digit',
       minute: '2-digit',
       second: undefined,
-      hour12: false,
+      hourCycle: 'h23',
     });
     const parts = formatter.formatToParts(d);
     const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';

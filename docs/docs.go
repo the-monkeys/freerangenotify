@@ -467,6 +467,12 @@ const docTemplate = `{
         },
         "application.Settings": {
             "properties": {
+                "api_origins": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
                 "custom_providers": {
                     "description": "Phase 3",
                     "items": {
@@ -544,6 +550,12 @@ const docTemplate = `{
                         }
                     ],
                     "description": "Billing: per-app SMS creds"
+                },
+                "stream_origins": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
                 },
                 "subscriber_throttle": {
                     "additionalProperties": {
@@ -625,7 +637,7 @@ const docTemplate = `{
         "application.WhatsAppAppConfig": {
             "properties": {
                 "account_sid": {
-                    "description": "Twilio fields (used when Provider == \"\" or \"twilio\")",
+                    "description": "Retired Twilio fields are retained for historical reads, never new delivery.",
                     "type": "string"
                 },
                 "auth_token": {
@@ -662,7 +674,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "provider": {
-                    "description": "\"twilio\" (default) or \"meta\"",
+                    "description": "Legacy provider identity; Twilio is retired.",
                     "type": "string"
                 },
                 "quality_rating": {
@@ -769,6 +781,9 @@ const docTemplate = `{
                 "amount_paisa": {
                     "type": "integer"
                 },
+                "currency": {
+                    "type": "string"
+                },
                 "reason": {
                     "type": "string"
                 }
@@ -802,6 +817,14 @@ const docTemplate = `{
             "required": [
                 "code"
             ],
+            "type": "object"
+        },
+        "bizbilling.AuthorizeSubscriptionRequest": {
+            "properties": {
+                "mode": {
+                    "$ref": "#/definitions/bizbilling.GatewayMode"
+                }
+            },
             "type": "object"
         },
         "bizbilling.BillingCycle": {
@@ -853,6 +876,59 @@ const docTemplate = `{
                 "rules"
             ],
             "type": "object"
+        },
+        "bizbilling.ChangeCollectionRequest": {
+            "properties": {
+                "automatic_cycles": {
+                    "type": "integer"
+                },
+                "collection_mode": {
+                    "$ref": "#/definitions/bizbilling.CollectionMode"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.ChangePlanRequest": {
+            "properties": {
+                "change_timing": {
+                    "type": "string"
+                },
+                "plan_id": {
+                    "type": "string"
+                },
+                "quantity": {
+                    "type": "integer"
+                }
+            },
+            "required": [
+                "plan_id"
+            ],
+            "type": "object"
+        },
+        "bizbilling.CheckoutProof": {
+            "properties": {
+                "razorpay_order_id": {
+                    "type": "string"
+                },
+                "razorpay_payment_id": {
+                    "type": "string"
+                },
+                "razorpay_signature": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.CollectionMode": {
+            "enum": [
+                "invoice",
+                "automatic"
+            ],
+            "type": "string",
+            "x-enum-varnames": [
+                "CollectionInvoice",
+                "CollectionAutomatic"
+            ]
         },
         "bizbilling.CreateConnectorRequest": {
             "properties": {
@@ -956,6 +1032,9 @@ const docTemplate = `{
                 "amount_paisa": {
                     "type": "integer"
                 },
+                "currency": {
+                    "type": "string"
+                },
                 "invoice_id": {
                     "type": "string"
                 },
@@ -1021,6 +1100,9 @@ const docTemplate = `{
                 "category": {
                     "type": "string"
                 },
+                "currency": {
+                    "type": "string"
+                },
                 "date": {
                     "description": "defaults to now",
                     "type": "string"
@@ -1055,6 +1137,9 @@ const docTemplate = `{
             "properties": {
                 "currency": {
                     "type": "string"
+                },
+                "gateway_mode": {
+                    "$ref": "#/definitions/bizbilling.GatewayMode"
                 },
                 "line_items": {
                     "items": {
@@ -1212,6 +1297,9 @@ const docTemplate = `{
                 "amount_paisa": {
                     "type": "integer"
                 },
+                "currency": {
+                    "type": "string"
+                },
                 "notes": {
                     "type": "string"
                 },
@@ -1232,6 +1320,15 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "type": "array"
+                },
+                "automatic_cycles": {
+                    "type": "integer"
+                },
+                "collection_mode": {
+                    "$ref": "#/definitions/bizbilling.CollectionMode"
+                },
+                "gateway_mode": {
+                    "$ref": "#/definitions/bizbilling.GatewayMode"
                 },
                 "metadata": {
                     "additionalProperties": true,
@@ -1294,6 +1391,287 @@ const docTemplate = `{
                 "DiscountTypeFixed"
             ]
         },
+        "bizbilling.GatewayEffect": {
+            "properties": {
+                "attempted": {
+                    "type": "boolean"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "failure_code": {
+                    "type": "string"
+                },
+                "gateway": {
+                    "$ref": "#/definitions/bizbilling.GatewayRef"
+                },
+                "gateway_payment_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "next_effect_id": {
+                    "type": "string"
+                },
+                "order": {
+                    "$ref": "#/definitions/bizbilling.GatewayOrder"
+                },
+                "order_intent": {
+                    "$ref": "#/definitions/bizbilling.OrderIntent"
+                },
+                "plan_attempted": {
+                    "type": "boolean"
+                },
+                "provider_id": {
+                    "type": "string"
+                },
+                "recurring_intent": {
+                    "$ref": "#/definitions/bizbilling.RecurringIntent"
+                },
+                "recurring_plan": {
+                    "$ref": "#/definitions/bizbilling.GatewayRecurringPlan"
+                },
+                "recurring_subscription": {
+                    "$ref": "#/definitions/bizbilling.GatewaySubscription"
+                },
+                "refund": {
+                    "$ref": "#/definitions/bizbilling.GatewayRefund"
+                },
+                "refund_intent": {
+                    "$ref": "#/definitions/bizbilling.RefundIntent"
+                },
+                "refund_payment_id": {
+                    "type": "string"
+                },
+                "refund_request": {
+                    "$ref": "#/definitions/bizbilling.RefundPaymentRequest"
+                },
+                "request_hash": {
+                    "type": "string"
+                },
+                "result": {
+                    "$ref": "#/definitions/bizbilling.OperationResult"
+                },
+                "scope": {
+                    "$ref": "#/definitions/bizbilling.Scope"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "stop_requested": {
+                    "type": "boolean"
+                },
+                "subscription_action": {
+                    "$ref": "#/definitions/bizbilling.SubscriptionAction"
+                },
+                "subscription_generation": {
+                    "type": "integer"
+                },
+                "subscription_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.GatewayEventAcknowledgment": {
+            "properties": {
+                "header_conflict": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.GatewayEventData": {
+            "properties": {
+                "account_id": {
+                    "type": "string"
+                },
+                "amount_paisa": {
+                    "type": "integer"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "event": {
+                    "type": "string"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "order_id": {
+                    "type": "string"
+                },
+                "payment_id": {
+                    "type": "string"
+                },
+                "refund_id": {
+                    "type": "string"
+                },
+                "subscription_id": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.GatewayEventReceipt": {
+            "properties": {
+                "app_id": {
+                    "type": "string"
+                },
+                "body_digest": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "data": {
+                    "$ref": "#/definitions/bizbilling.GatewayEventData"
+                },
+                "failure_code": {
+                    "type": "string"
+                },
+                "gateway": {
+                    "$ref": "#/definitions/bizbilling.GatewayRef"
+                },
+                "header_conflict": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "result": {
+                    "$ref": "#/definitions/bizbilling.OperationResult"
+                },
+                "schema_version": {
+                    "type": "integer"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "verified_revision": {
+                    "type": "integer"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.GatewayMode": {
+            "enum": [
+                "test",
+                "live"
+            ],
+            "type": "string",
+            "x-enum-varnames": [
+                "GatewayTest",
+                "GatewayLive"
+            ]
+        },
+        "bizbilling.GatewayOrder": {
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "intent": {
+                    "$ref": "#/definitions/bizbilling.OrderIntent"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.GatewayRecurringPlan": {
+            "properties": {
+                "amount_paisa": {
+                    "type": "integer"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "interval": {
+                    "type": "integer"
+                },
+                "operation_id": {
+                    "type": "string"
+                },
+                "period": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.GatewayRef": {
+            "properties": {
+                "account_id": {
+                    "type": "string"
+                },
+                "connection_id": {
+                    "type": "string"
+                },
+                "credential_revision": {
+                    "type": "integer"
+                },
+                "mode": {
+                    "$ref": "#/definitions/bizbilling.GatewayMode"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.GatewayRefund": {
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "intent": {
+                    "$ref": "#/definitions/bizbilling.RefundIntent"
+                },
+                "status": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.GatewaySubscription": {
+            "properties": {
+                "current_end": {
+                    "type": "string"
+                },
+                "current_start": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "intent": {
+                    "$ref": "#/definitions/bizbilling.RecurringIntent"
+                },
+                "plan_id": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
         "bizbilling.InvoiceLineItem": {
             "properties": {
                 "amount_paisa": {
@@ -1312,13 +1690,255 @@ const docTemplate = `{
                 "quantity": {
                     "type": "integer"
                 },
+                "tax_exempt": {
+                    "type": "boolean"
+                },
                 "tax_rate": {
                     "description": "e.g., 18 for 18%",
+                    "type": "integer"
+                },
+                "tax_rate_override": {
                     "type": "integer"
                 },
                 "unit_price": {
                     "description": "in paisa",
                     "type": "integer"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.LegacyResolution": {
+            "properties": {
+                "actor_id": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "expected_source_hash": {
+                    "type": "string"
+                },
+                "issue_id": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "reference": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.MerchantSnapshot": {
+            "properties": {
+                "account_id": {
+                    "type": "string"
+                },
+                "account_verified": {
+                    "type": "boolean"
+                },
+                "api_authenticated": {
+                    "type": "boolean"
+                },
+                "app_id": {
+                    "type": "string"
+                },
+                "automatic_ready": {
+                    "type": "boolean"
+                },
+                "configured": {
+                    "type": "boolean"
+                },
+                "connection_id": {
+                    "type": "string"
+                },
+                "mode": {
+                    "$ref": "#/definitions/bizbilling.GatewayMode"
+                },
+                "readiness": {
+                    "type": "string"
+                },
+                "revision": {
+                    "type": "integer"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.MigrationIssue": {
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "index": {
+                    "type": "string"
+                },
+                "resource_id": {
+                    "type": "string"
+                },
+                "source_hash": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.MigrationOpening": {
+            "properties": {
+                "available_paisa": {
+                    "type": "integer"
+                },
+                "scope": {
+                    "$ref": "#/definitions/bizbilling.Scope"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.MigrationReport": {
+            "properties": {
+                "app_id": {
+                    "type": "string"
+                },
+                "checkpoint": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "issues": {
+                    "items": {
+                        "$ref": "#/definitions/bizbilling.MigrationIssue"
+                    },
+                    "type": "array"
+                },
+                "legacy_gateway_bindings": {
+                    "items": {
+                        "$ref": "#/definitions/bizbilling.ResourceRef"
+                    },
+                    "type": "array"
+                },
+                "opening_balances": {
+                    "items": {
+                        "$ref": "#/definitions/bizbilling.MigrationOpening"
+                    },
+                    "type": "array"
+                },
+                "primary_currency": {
+                    "type": "string"
+                },
+                "ready": {
+                    "type": "boolean"
+                },
+                "resolution_hash": {
+                    "type": "string"
+                },
+                "resource_counts": {
+                    "additionalProperties": {
+                        "format": "int64",
+                        "type": "integer"
+                    },
+                    "type": "object"
+                },
+                "source_hashes": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object"
+                },
+                "writer_permits": {
+                    "items": {
+                        "$ref": "#/definitions/bizbilling.MutationPermit"
+                    },
+                    "type": "array"
+                },
+                "writers_upgraded": {
+                    "type": "boolean"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.MutationPermit": {
+            "properties": {
+                "app_id": {
+                    "type": "string"
+                },
+                "epoch": {
+                    "type": "integer"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "operation_id": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "writer_id": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.OperationResult": {
+            "properties": {
+                "error_code": {
+                    "type": "string"
+                },
+                "operation_id": {
+                    "type": "string"
+                },
+                "resources": {
+                    "items": {
+                        "$ref": "#/definitions/bizbilling.ResourceRef"
+                    },
+                    "type": "array"
+                },
+                "state": {
+                    "$ref": "#/definitions/bizbilling.OperationState"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.OperationState": {
+            "enum": [
+                "accepted",
+                "prepared",
+                "completed",
+                "rejected"
+            ],
+            "type": "string",
+            "x-enum-varnames": [
+                "OperationAccepted",
+                "OperationPrepared",
+                "OperationCompleted",
+                "OperationRejected"
+            ]
+        },
+        "bizbilling.OrderIntent": {
+            "properties": {
+                "amount_paisa": {
+                    "type": "integer"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "gateway": {
+                    "$ref": "#/definitions/bizbilling.GatewayRef"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "operation_id": {
+                    "type": "string"
+                },
+                "receipt": {
+                    "type": "string"
+                },
+                "scope": {
+                    "$ref": "#/definitions/bizbilling.Scope"
                 }
             },
             "type": "object"
@@ -1383,6 +2003,9 @@ const docTemplate = `{
                 "notes": {
                     "type": "string"
                 },
+                "reference": {
+                    "type": "string"
+                },
                 "tds_paisa": {
                     "minimum": 0,
                     "type": "integer"
@@ -1391,6 +2014,85 @@ const docTemplate = `{
             "required": [
                 "method"
             ],
+            "type": "object"
+        },
+        "bizbilling.RecurringIntent": {
+            "properties": {
+                "amount_paisa": {
+                    "type": "integer"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "expire_by": {
+                    "type": "string"
+                },
+                "gateway": {
+                    "$ref": "#/definitions/bizbilling.GatewayRef"
+                },
+                "interval": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "operation_id": {
+                    "type": "string"
+                },
+                "period": {
+                    "type": "string"
+                },
+                "plan_id": {
+                    "type": "string"
+                },
+                "price": {
+                    "$ref": "#/definitions/bizbilling.SubscriptionPriceSnapshot"
+                },
+                "scope": {
+                    "$ref": "#/definitions/bizbilling.Scope"
+                },
+                "start_at": {
+                    "type": "string"
+                },
+                "start_on_authorization": {
+                    "type": "boolean"
+                },
+                "subscription_id": {
+                    "type": "string"
+                },
+                "total_count": {
+                    "type": "integer"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.RefundIntent": {
+            "properties": {
+                "amount_paisa": {
+                    "type": "integer"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "gateway": {
+                    "$ref": "#/definitions/bizbilling.GatewayRef"
+                },
+                "operation_id": {
+                    "type": "string"
+                },
+                "payment_id": {
+                    "type": "string"
+                },
+                "receipt": {
+                    "type": "string"
+                },
+                "reservation_id": {
+                    "type": "string"
+                },
+                "scope": {
+                    "$ref": "#/definitions/bizbilling.Scope"
+                }
+            },
             "type": "object"
         },
         "bizbilling.RefundPaymentRequest": {
@@ -1445,6 +2147,124 @@ const docTemplate = `{
             "required": [
                 "events"
             ],
+            "type": "object"
+        },
+        "bizbilling.ResourceRef": {
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.Scope": {
+            "properties": {
+                "app_id": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "mode": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/bizbilling.GatewayMode"
+                        }
+                    ],
+                    "description": "Omitted means live and preserves every existing stream/document ID."
+                },
+                "user_id": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.SubscriptionAction": {
+            "enum": [
+                "cancel",
+                "pause",
+                "resume"
+            ],
+            "type": "string",
+            "x-enum-varnames": [
+                "SubscriptionCancel",
+                "SubscriptionPause",
+                "SubscriptionResume"
+            ]
+        },
+        "bizbilling.SubscriptionAuthorizationProof": {
+            "properties": {
+                "razorpay_payment_id": {
+                    "type": "string"
+                },
+                "razorpay_signature": {
+                    "type": "string"
+                },
+                "razorpay_subscription_id": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.SubscriptionPriceSnapshot": {
+            "properties": {
+                "billing_cycle": {
+                    "$ref": "#/definitions/bizbilling.BillingCycle"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "cycle_days": {
+                    "type": "integer"
+                },
+                "discount_paisa": {
+                    "type": "integer"
+                },
+                "line_items": {
+                    "items": {
+                        "$ref": "#/definitions/bizbilling.InvoiceLineItem"
+                    },
+                    "type": "array"
+                },
+                "payment_terms": {
+                    "type": "string"
+                },
+                "plan_id": {
+                    "type": "string"
+                },
+                "plan_name": {
+                    "type": "string"
+                },
+                "subtotal_paisa": {
+                    "type": "integer"
+                },
+                "tax_amount_paisa": {
+                    "type": "integer"
+                },
+                "tax_breakdown": {
+                    "$ref": "#/definitions/bizbilling.TaxBreakdown"
+                },
+                "total_paisa": {
+                    "type": "integer"
+                }
+            },
+            "type": "object"
+        },
+        "bizbilling.TaxBreakdown": {
+            "properties": {
+                "cgst_paisa": {
+                    "type": "integer"
+                },
+                "igst_paisa": {
+                    "type": "integer"
+                },
+                "sgst_paisa": {
+                    "type": "integer"
+                }
+            },
             "type": "object"
         },
         "bizbilling.UpdateConnectorRequest": {
@@ -1685,6 +2505,9 @@ const docTemplate = `{
                 "cancel_at_period_end": {
                     "type": "boolean"
                 },
+                "change_timing": {
+                    "type": "string"
+                },
                 "metadata": {
                     "additionalProperties": true,
                     "type": "object"
@@ -1775,6 +2598,43 @@ const docTemplate = `{
                 },
                 "verification_message_id": {
                     "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "channelconnection.MSG91ConnectionConfig": {
+            "properties": {
+                "limits": {
+                    "$ref": "#/definitions/channelconnection.DeliveryLimits"
+                },
+                "templates": {
+                    "items": {
+                        "$ref": "#/definitions/channelconnection.MSG91TemplateBinding"
+                    },
+                    "type": "array"
+                }
+            },
+            "type": "object"
+        },
+        "channelconnection.MSG91TemplateBinding": {
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "frn_template_id": {
+                    "type": "string"
+                },
+                "purpose": {
+                    "type": "string"
+                },
+                "template_id": {
+                    "type": "string"
+                },
+                "variables": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object"
                 }
             },
             "type": "object"
@@ -2201,6 +3061,9 @@ const docTemplate = `{
                     ],
                     "type": "string"
                 },
+                "recurrence": {
+                    "$ref": "#/definitions/dto.RecurrenceRequest"
+                },
                 "scheduled_at": {
                     "type": "string"
                 },
@@ -2334,36 +3197,6 @@ const docTemplate = `{
             },
             "required": [
                 "app_name"
-            ],
-            "type": "object"
-        },
-        "dto.CreateTwilioTemplateRequest": {
-            "properties": {
-                "friendly_name": {
-                    "maxLength": 100,
-                    "minLength": 3,
-                    "type": "string"
-                },
-                "language": {
-                    "maxLength": 5,
-                    "minLength": 2,
-                    "type": "string"
-                },
-                "types": {
-                    "additionalProperties": true,
-                    "type": "object"
-                },
-                "variables": {
-                    "additionalProperties": {
-                        "type": "string"
-                    },
-                    "type": "object"
-                }
-            },
-            "required": [
-                "friendly_name",
-                "language",
-                "types"
             ],
             "type": "object"
         },
@@ -2640,6 +3473,9 @@ const docTemplate = `{
                 "read_at": {
                     "type": "string"
                 },
+                "recurrence": {
+                    "$ref": "#/definitions/notification.Recurrence"
+                },
                 "retry_count": {
                     "type": "integer"
                 },
@@ -2821,20 +3657,6 @@ const docTemplate = `{
             "required": [
                 "otp_code",
                 "phone"
-            ],
-            "type": "object"
-        },
-        "dto.PreviewTwilioTemplateRequest": {
-            "properties": {
-                "variables": {
-                    "additionalProperties": {
-                        "type": "string"
-                    },
-                    "type": "object"
-                }
-            },
-            "required": [
-                "variables"
             ],
             "type": "object"
         },
@@ -3199,28 +4021,6 @@ const docTemplate = `{
             },
             "type": "object"
         },
-        "dto.SubmitTwilioApprovalRequest": {
-            "properties": {
-                "category": {
-                    "enum": [
-                        "UTILITY",
-                        "MARKETING",
-                        "AUTHENTICATION"
-                    ],
-                    "type": "string"
-                },
-                "name": {
-                    "maxLength": 512,
-                    "minLength": 1,
-                    "type": "string"
-                }
-            },
-            "required": [
-                "category",
-                "name"
-            ],
-            "type": "object"
-        },
         "dto.TokenPairResponse": {
             "properties": {
                 "access_token": {
@@ -3557,6 +4357,28 @@ const docTemplate = `{
             ],
             "type": "object"
         },
+        "handlers.BillingUpgradeActivateRequest": {
+            "properties": {
+                "report_id": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "handlers.BillingUpgradeReviewRequest": {
+            "properties": {
+                "dry_run": {
+                    "type": "boolean"
+                },
+                "expected_report_id": {
+                    "type": "string"
+                },
+                "primary_currency": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
         "handlers.ChannelConnectionUpdateRequest": {
             "properties": {
                 "account_id": {
@@ -3576,6 +4398,9 @@ const docTemplate = `{
                 },
                 "exotel": {
                     "$ref": "#/definitions/channelconnection.DomesticSMSConfig"
+                },
+                "msg91": {
+                    "$ref": "#/definitions/channelconnection.MSG91ConnectionConfig"
                 },
                 "provider": {
                     "type": "string"
@@ -3630,6 +4455,34 @@ const docTemplate = `{
                 "event",
                 "user_id"
             ],
+            "type": "object"
+        },
+        "handlers.MerchantConnectionRequest": {
+            "properties": {
+                "account_id": {
+                    "type": "string"
+                },
+                "expected_revision": {
+                    "type": "integer"
+                },
+                "key_id": {
+                    "type": "string"
+                },
+                "key_secret": {
+                    "type": "string"
+                },
+                "webhook_secret": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "handlers.MerchantDisconnectRequest": {
+            "properties": {
+                "expected_revision": {
+                    "type": "integer"
+                }
+            },
             "type": "object"
         },
         "handlers.MetaTemplateCreateRequestDoc": {
@@ -3923,6 +4776,24 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "label": {
+                    "type": "string"
+                }
+            },
+            "type": "object"
+        },
+        "notification.Recurrence": {
+            "properties": {
+                "count": {
+                    "description": "Max occurrences",
+                    "type": "integer"
+                },
+                "cron_expression": {
+                    "type": "string"
+                },
+                "current_count": {
+                    "type": "integer"
+                },
+                "end_date": {
                     "type": "string"
                 }
             },
@@ -5182,6 +6053,18 @@ const docTemplate = `{
                         "type": "string"
                     },
                     {
+                        "description": "Start date (YYYY-MM-DD in UTC) or RFC3339 timestamp, inclusive",
+                        "in": "query",
+                        "name": "from_date",
+                        "type": "string"
+                    },
+                    {
+                        "description": "End date (YYYY-MM-DD in UTC, whole day) or inclusive RFC3339 timestamp",
+                        "in": "query",
+                        "name": "to_date",
+                        "type": "string"
+                    },
+                    {
                         "default": 50,
                         "description": "Limit results",
                         "in": "query",
@@ -5202,6 +6085,13 @@ const docTemplate = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
@@ -7021,6 +7911,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/dto.CreateApplicationRequest"
                         }
+                    },
+                    {
+                        "description": "Optional creation retry key (1-256 characters). Reuse with the same body to return the same application; changed intent returns 409.",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "type": "string"
                     }
                 ],
                 "produces": [
@@ -7043,6 +7939,13 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
@@ -8169,6 +9072,13 @@ const docTemplate = `{
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
@@ -10059,6 +10969,9 @@ const docTemplate = `{
                 "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
             },
             "put": {
+                "consumes": [
+                    "application/json"
+                ],
                 "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
                 "parameters": [
                     {
@@ -10067,6 +10980,16 @@ const docTemplate = `{
                         "name": "config_type",
                         "required": true,
                         "type": "string"
+                    },
+                    {
+                        "description": "Flat fields for the selected configuration category; see the customer billing guide",
+                        "in": "body",
+                        "name": "body",
+                        "required": true,
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
                     }
                 ],
                 "produces": [
@@ -12184,6 +13107,393 @@ const docTemplate = `{
                 "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
             }
         },
+        "/v1/biz/gateway-connections/{mode}": {
+            "delete": {
+                "consumes": [
+                    "application/json"
+                ],
+                "description": "Stops using this slot for new collection. Retains encrypted revisions needed by existing orders and late events; does not cancel provider mandates or delete payment history.",
+                "parameters": [
+                    {
+                        "description": "test or live",
+                        "in": "path",
+                        "name": "mode",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Current slot revision",
+                        "in": "body",
+                        "name": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.MerchantDisconnectRequest"
+                        }
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Disconnect a business payment account",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            },
+            "get": {
+                "description": "Optional for manual cash/UPI billing. API authentication is separate from verified account linkage and automatic-collection capability. Secrets are never returned.",
+                "parameters": [
+                    {
+                        "description": "test or live",
+                        "in": "path",
+                        "name": "mode",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.MerchantSnapshot"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Get business payment account readiness",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            },
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "description": "Requires billing-write permission and the current slot revision. Credentials are write-only. A different account creates a new connection; old orders retain their original binding. Authentication uses a read-only provider API and does not enable automatic collection by itself.",
+                "parameters": [
+                    {
+                        "description": "test or live",
+                        "in": "path",
+                        "name": "mode",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Expected revision and write-only credentials",
+                        "in": "body",
+                        "name": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.MerchantConnectionRequest"
+                        }
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.MerchantSnapshot"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Connect or rotate a business payment account",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/gateway-effects/{id}": {
+            "get": {
+                "description": "A pending external attempt is not a paid invoice or a completed refund. Use the operation reference returned by checkout errors; scope is the authenticated application.",
+                "parameters": [
+                    {
+                        "description": "Gateway operation ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.GatewayEffect"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Get a business gateway operation",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/gateway-events": {
+            "get": {
+                "description": "Use state=unmatched or quarantined to investigate unresolved events. Cursor is the last returned receipt ID. Payment history is not deleted when events are retried.",
+                "parameters": [
+                    {
+                        "description": "Processing state",
+                        "in": "query",
+                        "name": "state",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Last receipt ID",
+                        "in": "query",
+                        "name": "cursor",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Page size 1-200 (default 50)",
+                        "in": "query",
+                        "name": "limit",
+                        "type": "integer"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "List business gateway events",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/gateway-events/{id}": {
+            "get": {
+                "description": "Processing status and reconciliation failure code; contains no raw customer/card payload or credentials. A durable receipt is distinct from payment or refund completion.",
+                "parameters": [
+                    {
+                        "description": "Gateway event receipt ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.GatewayEventReceipt"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Get a business gateway event",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
         "/v1/biz/invoices": {
             "get": {
                 "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
@@ -12278,6 +13588,64 @@ const docTemplate = `{
                     }
                 ],
                 "summary": "Create Invoice",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/invoices/preview": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "description": "Calculate the current customer's tax and line totals without creating an invoice or payment. Issue the saved draft separately.",
+                "parameters": [
+                    {
+                        "description": "Invoice details",
+                        "in": "body",
+                        "name": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.CreateInvoiceRequest"
+                        }
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Preview an invoice",
                 "tags": [
                     "BizBilling"
                 ],
@@ -12512,6 +13880,66 @@ const docTemplate = `{
                     }
                 ],
                 "summary": "Apply Credit",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/invoices/{id}/document": {
+            "get": {
+                "description": "Original issuer, customer, line and tax details stay fixed. Settlement and payment references reflect recorded payments. Historical invoices without an issued snapshot require review; their existing invoice endpoint remains available.",
+                "parameters": [
+                    {
+                        "description": "Invoice ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Get an issued invoice document",
                 "tags": [
                     "BizBilling"
                 ],
@@ -12848,6 +14276,560 @@ const docTemplate = `{
                 "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
             }
         },
+        "/v1/biz/lifecycle": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Check business billing lifecycle",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/lifecycle/activate": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "description": "Requires prior operator confirmation that older writers were drained. Unresolved sources, stale reports, active writers and unfinished billing features block activation.",
+                "parameters": [
+                    {
+                        "description": "Operator-attested review ID",
+                        "in": "body",
+                        "name": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BillingUpgradeActivateRequest"
+                        }
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Activate a reviewed billing upgrade",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/lifecycle/prepare": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "description": "Defaults to dry run. Set dry_run=false and expected_report_id to persist a review. Only an operator can attest the writer rollout; client input cannot enable it.",
+                "parameters": [
+                    {
+                        "description": "Review options; dry_run defaults to true",
+                        "in": "body",
+                        "name": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BillingUpgradeReviewRequest"
+                        }
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.MigrationReport"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Review an application billing upgrade",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/lifecycle/reviews": {
+            "get": {
+                "parameters": [
+                    {
+                        "description": "Exclusive report ID cursor",
+                        "in": "query",
+                        "name": "after",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Page size, at most 25",
+                        "in": "query",
+                        "name": "limit",
+                        "type": "integer"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "List billing upgrade reviews",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/lifecycle/reviews/{id}/resolve": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "description": "Requires the current source hash and a reason. The authenticated actor is recorded; original documents are retained.",
+                "parameters": [
+                    {
+                        "description": "Persisted review ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Reviewed decision",
+                        "in": "body",
+                        "name": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.LegacyResolution"
+                        }
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Resolve a historical billing currency",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/notification-deliveries": {
+            "get": {
+                "description": "Delivery progress is separate from payment completion. Accepted is not delivered. Failure codes contain no provider credentials or bearer links.",
+                "parameters": [
+                    {
+                        "description": "pending, accepted, delivered, failed or unknown",
+                        "in": "query",
+                        "name": "status",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Page size, maximum 100",
+                        "in": "query",
+                        "name": "limit",
+                        "type": "integer"
+                    },
+                    {
+                        "description": "Page offset, maximum 9900",
+                        "in": "query",
+                        "name": "offset",
+                        "type": "integer"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "List billing notification deliveries",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/notification-deliveries/{id}": {
+            "get": {
+                "parameters": [
+                    {
+                        "description": "Delivery ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Get billing notification delivery",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/notification-deliveries/{id}/retry": {
+            "post": {
+                "description": "Requires manage-billing permission for dashboard users. Never charges or refunds. Unknown, accepted, delivered and sandbox-suppressed items cannot be resent through this action.",
+                "parameters": [
+                    {
+                        "description": "Delivery ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Retry billing notification admission",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/operations/{id}": {
+            "get": {
+                "description": "Use the operation_id from a pending request. Results belong to the authenticated application and contain no payment credentials.",
+                "parameters": [
+                    {
+                        "description": "Billing operation ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Check a billing action",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/operations/{id}/resume": {
+            "post": {
+                "description": "Continues the saved action using its original details. A new request body cannot change the action. Pending work may need reconciliation before it can continue.",
+                "parameters": [
+                    {
+                        "description": "Billing operation ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Resume a saved billing action",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
         "/v1/biz/payments": {
             "get": {
                 "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
@@ -12950,13 +14932,19 @@ const docTemplate = `{
                 "consumes": [
                     "application/json"
                 ],
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
+                "description": "Record a refund already made offline, or request a real refund of a verified merchant-bound gateway payment. Gateway requests require Idempotency-Key. A pending provider outcome returns 503 and Operation-Id; inspect /v1/biz/gateway-effects/{id} and retry the identical request with the same key. Never create a second refund because a response timed out. Unbound historical gateway payments require review.",
                 "parameters": [
                     {
                         "description": "id",
                         "in": "path",
                         "name": "id",
                         "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Required for gateway refunds; reuse for an identical retry",
+                        "in": "header",
+                        "name": "Idempotency-Key",
                         "type": "string"
                     },
                     {
@@ -12989,6 +14977,20 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflicting request or historical payment needs review",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Provider outcome pending; includes operation_id when durably accepted",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
@@ -13447,6 +15449,44 @@ const docTemplate = `{
                     }
                 ],
                 "summary": "Remove Plan Addon",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/portal-tokens/{id}/revoke": {
+            "post": {
+                "parameters": [
+                    {
+                        "description": "Portal token ID returned when creating the link",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Revoke a customer portal link",
                 "tags": [
                     "BizBilling"
                 ],
@@ -14200,6 +16240,15 @@ const docTemplate = `{
                 "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
                 "parameters": [
                     {
+                        "description": "Plan change; omitted timing preserves immediate manual proration",
+                        "in": "body",
+                        "name": "request",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.ChangePlanRequest"
+                        }
+                    },
+                    {
                         "description": "id",
                         "in": "path",
                         "name": "id",
@@ -14242,6 +16291,92 @@ const docTemplate = `{
                     }
                 ],
                 "summary": "Change Plan",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            }
+        },
+        "/v1/biz/subscriptions/{id}/collection-mode": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "description": "Invoice collection supports cash, direct UPI and bank payments without a gateway. Automatic collection requires explicit customer authorization for future periods. Switching back waits for verified cancellation of future automatic debits. Retry an identical request with the same key after a pending outcome.",
+                "parameters": [
+                    {
+                        "description": "Subscription ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Stable key for this request",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Collection choice and explicit automatic cycle count",
+                        "in": "body",
+                        "name": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.ChangeCollectionRequest"
+                        }
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Choose subscription collection",
                 "tags": [
                     "BizBilling"
                 ],
@@ -14663,6 +16798,77 @@ const docTemplate = `{
             }
         },
         "/v1/biz/users/{user_id}/balance": {
+            "get": {
+                "description": "Returns available and reserved amounts in minor currency units. Omit currency to use the application's primary billing currency. Requires a reviewed business billing upgrade.",
+                "parameters": [
+                    {
+                        "description": "Customer user ID",
+                        "in": "path",
+                        "name": "user_id",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Currency code, such as INR",
+                        "in": "query",
+                        "name": "currency",
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "summary": "Get a customer's credit balance",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional biz feature and its configured service/provider."
+            },
             "post": {
                 "consumes": [
                     "application/json"
@@ -14789,6 +16995,12 @@ const docTemplate = `{
                         "in": "path",
                         "name": "user_id",
                         "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Currency code; defaults to the reviewed primary currency on upgraded applications",
+                        "in": "query",
+                        "name": "currency",
                         "type": "string"
                     }
                 ],
@@ -15293,6 +17505,12 @@ const docTemplate = `{
                         "type": "string"
                     },
                     {
+                        "description": "Signed file environment (default if absent)",
+                        "in": "query",
+                        "name": "environment_id",
+                        "type": "string"
+                    },
+                    {
                         "description": "Unix expiry timestamp embedded in the signed URL",
                         "in": "query",
                         "name": "exp",
@@ -15739,6 +17957,18 @@ const docTemplate = `{
                 "description": "Send a notification to a user",
                 "parameters": [
                     {
+                        "description": "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Alias; if both headers are supplied their values must match",
+                        "in": "header",
+                        "name": "X-Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
                         "description": "Send notification request",
                         "in": "body",
                         "name": "request",
@@ -15765,8 +17995,22 @@ const docTemplate = `{
                             "type": "object"
                         }
                     },
+                    "409": {
+                        "description": "Key conflict or pending outcome; reconcile before retrying",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Idempotency storage or receipt unavailable",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
@@ -15865,6 +18109,18 @@ const docTemplate = `{
                 "description": "Send multiple distinct notifications",
                 "parameters": [
                     {
+                        "description": "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Alias; if both headers are supplied their values must match",
+                        "in": "header",
+                        "name": "X-Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
                         "description": "Batch send request",
                         "in": "body",
                         "name": "request",
@@ -15891,8 +18147,22 @@ const docTemplate = `{
                             "type": "object"
                         }
                     },
+                    "409": {
+                        "description": "Key conflict or pending outcome; reconcile before retrying",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Idempotency storage or receipt unavailable",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
@@ -15937,6 +18207,18 @@ const docTemplate = `{
                 "description": "Send a notification to all users of an application",
                 "parameters": [
                     {
+                        "description": "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Alias; if both headers are supplied their values must match",
+                        "in": "header",
+                        "name": "X-Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
                         "description": "Broadcast notification request",
                         "in": "body",
                         "name": "request",
@@ -15963,8 +18245,22 @@ const docTemplate = `{
                             "type": "object"
                         }
                     },
+                    "409": {
+                        "description": "Key conflict or pending outcome; reconcile before retrying",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Idempotency storage or receipt unavailable",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
@@ -16007,6 +18303,18 @@ const docTemplate = `{
                 "description": "Send notifications to multiple users",
                 "parameters": [
                     {
+                        "description": "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Alias; if both headers are supplied their values must match",
+                        "in": "header",
+                        "name": "X-Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
                         "description": "Bulk send request",
                         "in": "body",
                         "name": "request",
@@ -16033,8 +18341,22 @@ const docTemplate = `{
                             "type": "object"
                         }
                     },
+                    "409": {
+                        "description": "Key conflict or pending outcome; reconcile before retrying",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Idempotency storage or receipt unavailable",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
@@ -17398,6 +19720,43 @@ const docTemplate = `{
                 "x-feature-prerequisites": "Requires this deployment's optional portal feature and its configured service/provider."
             }
         },
+        "/v1/portal/{token}/invoices/{id}/document": {
+            "get": {
+                "parameters": [
+                    {
+                        "description": "Customer portal token",
+                        "in": "path",
+                        "name": "token",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Invoice ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "summary": "Get issued customer invoice document",
+                "tags": [
+                    "BizPortal"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional portal feature and its configured service/provider."
+            }
+        },
         "/v1/portal/{token}/invoices/{id}/pay": {
             "post": {
                 "description": "Public endpoint with its route-specific token, signature or authentication flow.",
@@ -17450,6 +19809,157 @@ const docTemplate = `{
                 "x-feature-prerequisites": "Requires this deployment's optional portal feature and its configured service/provider."
             }
         },
+        "/v1/portal/{token}/invoices/{id}/verify-payment": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "description": "Scoped by the portal token and the stored business payment account. Browser success alone never marks an invoice paid. Uncertain outcomes remain pending and can recover through signed callbacks.",
+                "parameters": [
+                    {
+                        "description": "Customer portal token",
+                        "in": "path",
+                        "name": "token",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Invoice ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Razorpay checkout result",
+                        "in": "body",
+                        "name": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.CheckoutProof"
+                        }
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.OperationResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "summary": "Verify a customer invoice payment",
+                "tags": [
+                    "BizPortal"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional portal feature and its configured service/provider."
+            }
+        },
+        "/v1/portal/{token}/operations/{id}": {
+            "get": {
+                "parameters": [
+                    {
+                        "description": "Customer portal token",
+                        "in": "path",
+                        "name": "token",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Operation ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "summary": "Check a customer payment or authorization action",
+                "tags": [
+                    "BizPortal"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional portal feature and its configured service/provider."
+            }
+        },
+        "/v1/portal/{token}/payments/{id}/receipt": {
+            "get": {
+                "parameters": [
+                    {
+                        "description": "Customer portal token",
+                        "in": "path",
+                        "name": "token",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Payment ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "summary": "Get a customer payment receipt",
+                "tags": [
+                    "BizPortal"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional portal feature and its configured service/provider."
+            }
+        },
         "/v1/portal/{token}/statement": {
             "get": {
                 "description": "Public endpoint with its route-specific token, signature or authentication flow.",
@@ -17489,6 +19999,249 @@ const docTemplate = `{
                     }
                 },
                 "summary": "Get Statement",
+                "tags": [
+                    "BizPortal"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional portal feature and its configured service/provider."
+            }
+        },
+        "/v1/portal/{token}/subscriptions": {
+            "get": {
+                "parameters": [
+                    {
+                        "description": "Customer portal token",
+                        "in": "path",
+                        "name": "token",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Page offset",
+                        "in": "query",
+                        "name": "offset",
+                        "type": "integer"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "summary": "List customer subscriptions",
+                "tags": [
+                    "BizPortal"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional portal feature and its configured service/provider."
+            }
+        },
+        "/v1/portal/{token}/subscriptions/{id}": {
+            "get": {
+                "parameters": [
+                    {
+                        "description": "Customer portal token",
+                        "in": "path",
+                        "name": "token",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Subscription ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "summary": "Get customer subscription",
+                "tags": [
+                    "BizPortal"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional portal feature and its configured service/provider."
+            }
+        },
+        "/v1/portal/{token}/subscriptions/{id}/authorize": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "description": "The portal token must belong to this subscription's customer. Returns public Razorpay SDK parameters after the business explicitly selected automatic collection. Existing arrears are not charged. Authorization is not an invoice payment; the server verifies provider state and account linkage.",
+                "parameters": [
+                    {
+                        "description": "Customer portal token",
+                        "in": "path",
+                        "name": "token",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Subscription ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Reuse this key when retrying authorization",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Test or live mode matching the subscription",
+                        "in": "body",
+                        "name": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.AuthorizeSubscriptionRequest"
+                        }
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "summary": "Authorize future subscription payments",
+                "tags": [
+                    "BizPortal"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional portal feature and its configured service/provider."
+            }
+        },
+        "/v1/portal/{token}/subscriptions/{id}/verify-authorization": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "description": "Verify the Razorpay checkout signature against the saved subscription and its original business key, then fetch provider state. Authorization never records an invoice payment.",
+                "parameters": [
+                    {
+                        "description": "Customer portal token",
+                        "in": "path",
+                        "name": "token",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Subscription ID",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Razorpay authorization result",
+                        "in": "body",
+                        "name": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.SubscriptionAuthorizationProof"
+                        }
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "summary": "Verify subscription authorization",
                 "tags": [
                     "BizPortal"
                 ],
@@ -17683,6 +20436,18 @@ const docTemplate = `{
                 "description": "Send a notification using a simplified one-step payload (auto-creates user if needed)",
                 "parameters": [
                     {
+                        "description": "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Alias; if both headers are supplied their values must match",
+                        "in": "header",
+                        "name": "X-Idempotency-Key",
+                        "type": "string"
+                    },
+                    {
                         "description": "Quick send request",
                         "in": "body",
                         "name": "body",
@@ -17717,8 +20482,22 @@ const docTemplate = `{
                             "type": "object"
                         }
                     },
+                    "409": {
+                        "description": "Key conflict or pending outcome; reconcile before retrying",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Idempotency storage or receipt unavailable",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"
@@ -17946,6 +20725,12 @@ const docTemplate = `{
                         "description": "To date (RFC3339)",
                         "in": "query",
                         "name": "to_date",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Literal case-insensitive substring of a template name (max 128 characters)",
+                        "in": "query",
+                        "name": "search",
                         "type": "string"
                     }
                 ],
@@ -19778,6 +22563,12 @@ const docTemplate = `{
                         "in": "query",
                         "name": "offset",
                         "type": "integer"
+                    },
+                    {
+                        "description": "Exclude linked topics",
+                        "in": "query",
+                        "name": "owned_only",
+                        "type": "boolean"
                     }
                 ],
                 "produces": [
@@ -20322,497 +23113,6 @@ const docTemplate = `{
                     "Topics"
                 ],
                 "x-feature-prerequisites": "Requires this deployment's optional topics feature and its configured service/provider."
-            }
-        },
-        "/v1/twilio/templates": {
-            "get": {
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "List Templates",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            },
-            "post": {
-                "consumes": [
-                    "application/json"
-                ],
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "Request",
-                        "in": "body",
-                        "name": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/dto.CreateTwilioTemplateRequest"
-                        }
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "201": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Create Template",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            }
-        },
-        "/v1/twilio/templates/{content_sid}": {
-            "delete": {
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Delete Template",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            },
-            "get": {
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Get Template",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            },
-            "put": {
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Update Template",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            }
-        },
-        "/v1/twilio/templates/{content_sid}/approval": {
-            "get": {
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Get Approval Status",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            }
-        },
-        "/v1/twilio/templates/{content_sid}/approve": {
-            "post": {
-                "consumes": [
-                    "application/json"
-                ],
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    },
-                    {
-                        "description": "Request",
-                        "in": "body",
-                        "name": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/dto.SubmitTwilioApprovalRequest"
-                        }
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "201": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Submit Approval",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            }
-        },
-        "/v1/twilio/templates/{content_sid}/preview": {
-            "post": {
-                "consumes": [
-                    "application/json"
-                ],
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    },
-                    {
-                        "description": "Request",
-                        "in": "body",
-                        "name": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/dto.PreviewTwilioTemplateRequest"
-                        }
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Preview Template",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
-            }
-        },
-        "/v1/twilio/templates/{content_sid}/sync": {
-            "post": {
-                "description": "Use an application API key on your backend. Feature and provider configuration must be enabled for this operation.",
-                "parameters": [
-                    {
-                        "description": "content_sid",
-                        "in": "path",
-                        "name": "content_sid",
-                        "required": true,
-                        "type": "string"
-                    }
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    },
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "summary": "Sync Template",
-                "tags": [
-                    "TwilioTemplate"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional twilio feature and its configured service/provider."
             }
         },
         "/v1/users": {
@@ -21777,6 +24077,73 @@ const docTemplate = `{
                 "x-feature-prerequisites": "Requires this deployment's optional webhooks feature and its configured service/provider."
             }
         },
+        "/v1/webhooks/biz/razorpay/{connection_id}": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "description": "Dedicated business-account inbox; separate from platform credit purchases. Requires a valid HMAC-SHA256 over the exact raw body. A 202 means durable receipt, not that the invoice or refund is complete. Unsigned event headers never determine financial idempotency.",
+                "parameters": [
+                    {
+                        "description": "Business merchant connection ID",
+                        "in": "path",
+                        "name": "connection_id",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Raw-body webhook signature",
+                        "in": "header",
+                        "name": "X-Razorpay-Signature",
+                        "required": true,
+                        "type": "string"
+                    },
+                    {
+                        "description": "Provider event reference",
+                        "in": "header",
+                        "name": "X-Razorpay-Event-Id",
+                        "type": "string"
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/bizbilling.GatewayEventAcknowledgment"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    }
+                },
+                "summary": "Accept a signed business Razorpay callback",
+                "tags": [
+                    "BizBilling"
+                ],
+                "x-feature-prerequisites": "Requires this deployment's optional webhooks feature and its configured service/provider."
+            }
+        },
         "/v1/webhooks/exotel/sms/{id}": {
             "post": {
                 "description": "Inbound provider callback. Requires the configured provider signature or handshake verification; application API keys are not callback credentials.",
@@ -21946,78 +24313,6 @@ const docTemplate = `{
                 "summary": "Handle Webhook",
                 "tags": [
                     "MetaWebhook"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional webhooks feature and its configured service/provider."
-            }
-        },
-        "/v1/webhooks/twilio/content-status": {
-            "post": {
-                "description": "Inbound provider callback. Requires the configured provider signature or handshake verification; application API keys are not callback credentials.",
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "summary": "Handle",
-                "tags": [
-                    "TwilioContentStatus"
-                ],
-                "x-feature-prerequisites": "Requires this deployment's optional webhooks feature and its configured service/provider."
-            }
-        },
-        "/v1/webhooks/twilio/whatsapp": {
-            "post": {
-                "description": "Inbound provider callback. Requires the configured provider signature or handshake verification; application API keys are not callback credentials.",
-                "produces": [
-                    "application/json"
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Response; see the operation guide for the resource envelope",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "additionalProperties": true,
-                            "type": "object"
-                        }
-                    }
-                },
-                "summary": "Handle",
-                "tags": [
-                    "TwilioInboundWebhook"
                 ],
                 "x-feature-prerequisites": "Requires this deployment's optional webhooks feature and its configured service/provider."
             }
@@ -23142,12 +25437,25 @@ const docTemplate = `{
         },
         "/v1/workflows/executions": {
             "get": {
-                "description": "List workflow execution history with optional workflow_id filter",
+                "description": "List workflow execution history with optional workflow and status filters",
                 "parameters": [
                     {
                         "description": "Filter by workflow ID",
                         "in": "query",
                         "name": "workflow_id",
+                        "type": "string"
+                    },
+                    {
+                        "description": "Filter by execution status",
+                        "enum": [
+                            "running",
+                            "paused",
+                            "completed",
+                            "failed",
+                            "cancelled"
+                        ],
+                        "in": "query",
+                        "name": "status",
                         "type": "string"
                     },
                     {
@@ -23171,6 +25479,13 @@ const docTemplate = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "additionalProperties": true,
+                            "type": "object"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
                             "additionalProperties": true,
                             "type": "object"

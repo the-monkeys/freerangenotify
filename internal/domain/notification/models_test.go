@@ -574,3 +574,19 @@ func TestSendRequestValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestSendRequestValidateWorkflowTiming(t *testing.T) {
+	req := SendRequest{AppID: "lark", UserID: "maya", Channel: ChannelEmail, TemplateID: "invite", WorkflowTriggerID: "print"}
+	if err := req.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(time.Hour)
+	req.ScheduledAt = &future
+	if err := req.Validate(); err == nil || !IsValidationError(err) {
+		t.Fatalf("scheduled sends must not start a workflow immediately, got %v", err)
+	}
+	req.WorkflowTriggerID = ""
+	if err := req.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}

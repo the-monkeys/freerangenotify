@@ -50,6 +50,16 @@ func (s *BizConfigService) GetConfig(ctx context.Context, appID string, configTy
 		}, nil
 	}
 
+	if configType == bizbilling.ConfigTypePreferences {
+		copy := *cfg
+		copy.Data = s.defaultData(configType)
+		for key, value := range cfg.Data {
+			if key != "supported_currencies" {
+				copy.Data[key] = value
+			}
+		}
+		cfg = &copy
+	}
 	return cfg, nil
 }
 
@@ -111,8 +121,20 @@ func (s *BizConfigService) decodeConfig(ctx context.Context, appID string, confi
 // TaxConfig returns the app's typed tax configuration.
 func (s *BizConfigService) TaxConfig(ctx context.Context, appID string) (bizbilling.TaxConfig, error) {
 	var tc bizbilling.TaxConfig
-	err := s.decodeConfig(ctx, appID, bizbilling.ConfigTypeTax, &tc)
-	return tc, err
+	cfg, err := s.GetConfig(ctx, appID, bizbilling.ConfigTypeTax)
+	if err != nil {
+		return tc, err
+	}
+	b, err := json.Marshal(cfg.Data)
+	if err != nil {
+		return tc, err
+	}
+	if err = json.Unmarshal(b, &tc); err != nil {
+		return tc, err
+	}
+	value, present := cfg.Data["default_tax_rate"]
+	tc.DefaultTaxRateSet = present && value != nil
+	return tc, nil
 }
 
 // DunningConfig returns the app's typed dunning configuration.
@@ -159,6 +181,20 @@ const (
 // document kind and returns a formatted number like "INV-000042".
 // Counter state lives in the numbering config document.
 func (s *BizConfigService) NextNumber(ctx context.Context, appID string, kind NumberKind) (string, error) {
+	return s.NextNumberAtLeast(ctx, appID, kind, 1)
+}
+
+// NextNumberAtLeast also honors reviewed historical floors during v2 cutover.
+func (s *BizConfigService) NextNumberAtLeast(ctx context.Context, appID string, kind NumberKind, minimum int64) (string, error) {
+	if atomic, ok := s.repo.(interface {
+		AllocateNumber(context.Context, string, string, int64) (string, int64, error)
+	}); ok {
+		prefix, next, err := atomic.AllocateNumber(ctx, appID, string(kind), minimum)
+		if err != nil {
+			return "", err
+		}
+		return FormatDocNumber(prefix, next), nil
+	}
 	var nc bizbilling.NumberingConfig
 	if err := s.decodeConfig(ctx, appID, bizbilling.ConfigTypeNumbering, &nc); err != nil {
 		return "", err
@@ -222,6 +258,17 @@ func orDefaultN(v int64) int64 {
 // validateConfigData performs type-specific validation.
 func (s *BizConfigService) validateConfigData(configType bizbilling.ConfigType, data map[string]interface{}) error {
 	switch configType {
+	case bizbilling.ConfigTypePreferences:
+		currency, ok := data["default_currency"].(string)
+		if !ok {
+			return errors.BadRequest("default_currency must be a supported currency code")
+		}
+		for _, supported := range bizbilling.BillingDefaultCurrencies() {
+			if currency == supported {
+				return nil
+			}
+		}
+		return errors.BadRequest("default_currency must be INR, USD, EUR or GBP")
 	case bizbilling.ConfigTypeTax:
 		return s.validateTaxConfig(data)
 	case bizbilling.ConfigTypeLateFees:
@@ -270,6 +317,8 @@ func (s *BizConfigService) validateLateFeeConfig(data map[string]interface{}) er
 // defaultData returns sensible defaults for each config type.
 func (s *BizConfigService) defaultData(configType bizbilling.ConfigType) map[string]interface{} {
 	switch configType {
+	case bizbilling.ConfigTypePreferences:
+		return map[string]interface{}{"default_currency": "INR", "supported_currencies": bizbilling.BillingDefaultCurrencies()}
 	case bizbilling.ConfigTypeTax:
 		return map[string]interface{}{
 			"default_tax_rate":  18,

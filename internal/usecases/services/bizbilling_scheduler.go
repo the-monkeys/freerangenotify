@@ -85,7 +85,13 @@ func (s *BizBillingScheduler) RunOnce(ctx context.Context) {
 // processRenewals advances period-ended active subscriptions: cancel those
 // flagged for period-end cancellation, expire non-renewing ones, and generate
 // the next invoice for the rest.
-func (s *BizBillingScheduler) processRenewals(ctx context.Context) {
+func (s *BizBillingScheduler) processRenewals(ctx context.Context) { s.processRenewalsForApp(ctx, "") }
+func (s *BizBillingScheduler) processRenewalsForApp(ctx context.Context, app string) {
+	if s.lifecycleSvc.periods != nil {
+		if _, err := s.lifecycleSvc.periods.RunDueForApp(ctx, app, 100); err != nil {
+			s.logger.Warn("billing renewal recovery pending", zap.String("failure_code", "period_recovery_pending"))
+		}
+	}
 	now := time.Now().UTC()
 	subs, _, err := s.stores.Subscriptions.Find(ctx, map[string]interface{}{
 		"query": map[string]interface{}{
@@ -104,6 +110,15 @@ func (s *BizBillingScheduler) processRenewals(ctx context.Context) {
 	}
 
 	for _, sub := range subs {
+		if app != "" && sub.AppID != app {
+			continue
+		}
+		if s.lifecycleSvc.gate != nil {
+			state, err := s.lifecycleSvc.gate.State(ctx, sub.AppID)
+			if err != nil || state.LifecycleVersion != 1 {
+				continue
+			}
+		}
 		if sub.CancelAtPeriodEnd || sub.NonRenewing {
 			if _, err := s.lifecycleSvc.CancelSubscription(ctx, sub.AppID, sub.ID, false); err != nil {
 				s.logger.Warn("bizbilling: period-end cancellation failed",
@@ -141,6 +156,12 @@ func (s *BizBillingScheduler) processTrials(ctx context.Context) {
 	}
 
 	for _, sub := range subs {
+		if s.lifecycleSvc.gate != nil {
+			state, err := s.lifecycleSvc.gate.State(ctx, sub.AppID)
+			if err != nil || state.LifecycleVersion != 1 {
+				continue
+			}
+		}
 		if sub.TrialEnd == nil {
 			continue
 		}
@@ -176,61 +197,80 @@ func (s *BizBillingScheduler) processTrials(ctx context.Context) {
 // (pause/cancel) once the configured overdue age is reached.
 func (s *BizBillingScheduler) processOverdueInvoices(ctx context.Context) {
 	now := time.Now().UTC()
-	invoices, _, err := s.stores.Invoices.Find(ctx, map[string]interface{}{
-		"query": map[string]interface{}{
-			"bool": map[string]interface{}{
-				"must": []map[string]interface{}{
-					{"terms": map[string]interface{}{"status": []string{
-						string(bizbilling.InvoiceStatusOpen),
-						string(bizbilling.InvoiceStatusPartiallyPaid),
-						string(bizbilling.InvoiceStatusOverdue),
-					}}},
-					{"range": map[string]interface{}{"due_date": map[string]interface{}{"lt": now}}},
+	dunningByApp := map[string]bizbilling.DunningConfig{}
+	after := ""
+	for ctx.Err() == nil {
+		body := map[string]interface{}{
+			"query": map[string]interface{}{
+				"bool": map[string]interface{}{
+					"must": []map[string]interface{}{
+						{"terms": map[string]interface{}{"status": []string{
+							string(bizbilling.InvoiceStatusOpen),
+							string(bizbilling.InvoiceStatusPartiallyPaid),
+							string(bizbilling.InvoiceStatusOverdue),
+						}}},
+						{"range": map[string]interface{}{"due_date": map[string]interface{}{"lt": now}}},
+					},
 				},
 			},
-		},
-		"size": 200,
-	})
-	if err != nil {
-		s.logger.Error("bizbilling: overdue scan failed", zap.Error(err))
-		return
-	}
+			"size": 200,
+			"sort": []any{map[string]any{"id": "asc"}},
+		}
+		if after != "" {
+			body["search_after"] = []any{after}
+		}
+		invoices, _, err := s.stores.Invoices.Find(ctx, body)
+		if err != nil {
+			s.logger.Error("bizbilling: overdue scan failed", zap.Error(err))
+			return
+		}
 
-	dunningByApp := map[string]bizbilling.DunningConfig{}
-	for _, inv := range invoices {
-		// 1. Mark overdue.
-		if inv.Status != bizbilling.InvoiceStatusOverdue {
-			updated, err := s.lifecycleSvc.MarkOverdue(ctx, inv)
-			if err != nil {
+		if len(invoices) == 0 {
+			return
+		}
+		for _, inv := range invoices {
+			if inv.ID == "" || inv.ID <= after {
+				s.logger.Error("bizbilling: invalid overdue scan cursor")
+				return
+			}
+			after = inv.ID
+			if err := s.lifecycleSvc.requireLegacyInvoiceCreation(ctx, inv); err != nil {
 				continue
 			}
-			inv = updated
-		}
+			// 1. Mark overdue.
+			if inv.Status != bizbilling.InvoiceStatusOverdue {
+				updated, err := s.lifecycleSvc.MarkOverdue(ctx, inv)
+				if err != nil {
+					continue
+				}
+				inv = updated
+			}
 
-		// 2. Dunning sequence per app config.
-		cfg, ok := dunningByApp[inv.AppID]
-		if !ok {
-			c, err := s.configSvc.DunningConfig(ctx, inv.AppID)
-			if err != nil {
+			// 2. Dunning sequence per app config.
+			cfg, ok := dunningByApp[inv.AppID]
+			if !ok {
+				c, err := s.configSvc.DunningConfig(ctx, inv.AppID)
+				if err != nil {
+					continue
+				}
+				cfg = c
+				dunningByApp[inv.AppID] = cfg
+			}
+			if !cfg.Enabled || inv.DueDate == nil {
 				continue
 			}
-			cfg = c
-			dunningByApp[inv.AppID] = cfg
-		}
-		if !cfg.Enabled || inv.DueDate == nil {
-			continue
-		}
 
-		daysOverdue := int(now.Sub(*inv.DueDate).Hours() / 24)
-		s.runDunningSteps(ctx, inv, &cfg, daysOverdue)
+			daysOverdue := int(now.Sub(*inv.DueDate).Hours() / 24)
+			s.runDunningSteps(ctx, inv, &cfg, daysOverdue)
 
-		// 3. Auto-action once the invoice is old enough.
-		autoDay := cfg.AutoActionDay
-		if autoDay <= 0 {
-			autoDay = 10
-		}
-		if daysOverdue >= autoDay && cfg.AutoAction != "" && cfg.AutoAction != "none" && inv.SubscriptionID != "" {
-			s.applyAutoAction(ctx, inv, cfg.AutoAction)
+			// 3. Auto-action once the invoice is old enough.
+			autoDay := cfg.AutoActionDay
+			if autoDay <= 0 {
+				autoDay = 10
+			}
+			if daysOverdue >= autoDay && cfg.AutoAction != "" && cfg.AutoAction != "none" && inv.SubscriptionID != "" {
+				s.applyAutoAction(ctx, inv, cfg.AutoAction)
+			}
 		}
 	}
 }
@@ -238,6 +278,9 @@ func (s *BizBillingScheduler) processOverdueInvoices(ctx context.Context) {
 // runDunningSteps sends every due-but-unsent reminder for the invoice.
 // Sent steps are tracked in invoice metadata to keep the job idempotent.
 func (s *BizBillingScheduler) runDunningSteps(ctx context.Context, inv *bizbilling.BizInvoice, cfg *bizbilling.DunningConfig, daysOverdue int) {
+	if s.tryFinancialDunning(ctx, inv, cfg, daysOverdue) {
+		return
+	}
 	lastSent := -1
 	if inv.Metadata != nil {
 		if v, ok := inv.Metadata["dunning_last_step"].(float64); ok {

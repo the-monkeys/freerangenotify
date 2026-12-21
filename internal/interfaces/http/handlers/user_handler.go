@@ -9,6 +9,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/resourcelink"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/interfaces/http/dto"
@@ -21,11 +22,13 @@ import (
 
 // UserHandler handles user-related HTTP requests
 type UserHandler struct {
-	service   usecases.UserService
-	validator *validator.Validator
-	logger    *zap.Logger
-	linkRepo  resourcelink.Repository
-	userRepo  user.Repository
+	service              usecases.UserService
+	validator            *validator.Validator
+	logger               *zap.Logger
+	linkRepo             resourcelink.Repository
+	userRepo             user.Repository
+	billingBalanceWriter UserBillingBalanceWriter
+	billingBalanceReader func(context.Context, *user.User) (int64, bool, error)
 }
 
 // NewUserHandler creates a new UserHandler
@@ -39,6 +42,33 @@ func NewUserHandler(service usecases.UserService, v *validator.Validator, logger
 
 func (h *UserHandler) SetLinkRepo(repo resourcelink.Repository) { h.linkRepo = repo }
 func (h *UserHandler) SetUserRepo(repo user.Repository)         { h.userRepo = repo }
+
+// SetBillingBalanceReader adds authoritative billing reads without adding work
+// to notification recipient lookups or changing legacy UserService adapters.
+func (h *UserHandler) SetBillingBalanceReader(reader func(context.Context, *user.User) (int64, bool, error)) {
+	h.billingBalanceReader = reader
+}
+
+func (h *UserHandler) billingUserResponse(c *fiber.Ctx, profile *user.User) (dto.UserResponse, error) {
+	response := dto.ToUserResponse(profile)
+	// A linked profile belongs to its source app. Do not disclose that app's
+	// financial balance through another app's subscriber listing.
+	appID, _ := c.Locals("app_id").(string)
+	if profile.AppID != appID {
+		response.BalancePaisa = 0
+		return response, nil
+	}
+	if h.billingBalanceReader != nil {
+		balance, upgraded, err := h.billingBalanceReader(c.UserContext(), profile)
+		if err != nil {
+			return response, errors.New(errors.ErrCodeServiceUnavailable, "Customer balance is being reconciled; retry shortly")
+		}
+		if upgraded {
+			response.BalancePaisa = balance
+		}
+	}
+	return response, nil
+}
 
 // getAppID extracts the authenticated app_id from Fiber context.
 func (h *UserHandler) getAppID(c *fiber.Ctx) (string, error) {
@@ -60,8 +90,8 @@ func (h *UserHandler) verifyUserOwnership(c *fiber.Ctx, userID string) (*user.Us
 	// Try direct lookup first (UUID). If not a valid UUID, resolve via external_id.
 	if _, parseErr := uuid.Parse(userID); parseErr != nil {
 		h.logger.Debug("verifyUserOwnership: resolving external_id", zap.String("external_id", userID), zap.String("app_id", appID))
-		u, lookupErr := h.service.GetByExternalID(c.Context(), appID, userID)
-		if lookupErr != nil {
+		u, lookupErr := h.service.GetByExternalID(resourceContext(c), appID, userID)
+		if lookupErr != nil || u == nil || u.AppID != appID || !channelconnection.MatchesEnvironment(resourceContext(c), u.EnvironmentID) {
 			h.logger.Debug("verifyUserOwnership: external_id resolution failed", zap.String("external_id", userID), zap.Error(lookupErr))
 			return nil, errors.NotFound("user", userID)
 		}
@@ -73,9 +103,12 @@ func (h *UserHandler) verifyUserOwnership(c *fiber.Ctx, userID string) (*user.Us
 	if err != nil {
 		return nil, err
 	}
+	if u == nil || !channelconnection.MatchesEnvironment(resourceContext(c), u.EnvironmentID) {
+		return nil, errors.NotFound("user", userID)
+	}
 	if u.AppID != appID {
 		// Fallback: check if this user is linked (imported) to the requesting app
-		if h.linkRepo != nil {
+		if resourceEnvironment(c) == "default" && h.linkRepo != nil {
 			if linked, _ := h.linkRepo.Exists(c.Context(), appID, resourcelink.TypeUser, userID); linked {
 				return u, nil
 			}
@@ -139,7 +172,27 @@ func (h *UserHandler) Create(c *fiber.Ctx) error {
 		u.Preferences = *req.Preferences
 	}
 
-	if err := h.service.Create(c.Context(), u); err != nil {
+	mutationCtx := channelconnection.WithEnvironment(c.UserContext(), resourceEnvironment(c))
+	var receipt *user.BillingBalanceReceipt
+	if req.BalancePaisa != 0 && h.billingBalanceWriter != nil {
+		assignBillingCustomerID(c, u, "")
+		if err := h.checkBillingCustomerIdentity(c, u); err != nil {
+			return err
+		}
+		var err error
+		mutationCtx, receipt, err = h.prepareUserBalance(c, u, req.BalancePaisa, "customer opening balance", req)
+		if err != nil {
+			return h.userBillingError(c, err)
+		}
+	}
+	if err := h.service.Create(mutationCtx, u); err != nil {
+		if receipt != nil && userBillingRequestKey(c) != "" {
+			if existing, lookupErr := h.service.GetByID(mutationCtx, u.UserID); lookupErr == nil && existing != nil && existing.AppID == appID && channelconnection.MatchesEnvironment(resourceContext(c), existing.EnvironmentID) {
+				response := dto.ToUserResponse(existing)
+				response.BalancePaisa = receipt.BalancePaisa
+				return c.Status(fiber.StatusCreated).JSON(fiber.Map{"success": true, "data": response})
+			}
+		}
 		return err
 	}
 
@@ -173,9 +226,13 @@ func (h *UserHandler) GetByID(c *fiber.Ctx) error {
 		return err
 	}
 
+	response, err := h.billingUserResponse(c, u)
+	if err != nil {
+		return err
+	}
 	return c.JSON(fiber.Map{
 		"success": true,
-		"data":    dto.ToUserResponse(u),
+		"data":    response,
 	})
 }
 
@@ -203,14 +260,18 @@ func (h *UserHandler) GetByExternalID(c *fiber.Ctx) error {
 		return errors.BadRequest("external_id is required")
 	}
 
-	u, err := h.service.GetByExternalID(c.Context(), appID, externalID)
+	u, err := h.service.GetByExternalID(resourceContext(c), appID, externalID)
 	if err != nil {
 		return err
 	}
 
+	response, err := h.billingUserResponse(c, u)
+	if err != nil {
+		return err
+	}
 	return c.JSON(fiber.Map{
 		"success": true,
-		"data":    dto.ToUserResponse(u),
+		"data":    response,
 	})
 }
 
@@ -288,7 +349,15 @@ func (h *UserHandler) Update(c *fiber.Ctx) error {
 		u.BillingMeta = req.BillingMeta
 	}
 
-	if err := h.service.Update(c.Context(), u); err != nil {
+	mutationCtx := channelconnection.WithEnvironment(c.UserContext(), resourceEnvironment(c))
+	if req.BalancePaisa != nil && h.billingBalanceWriter != nil {
+		var err error
+		mutationCtx, _, err = h.prepareUserBalance(c, u, *req.BalancePaisa, "profile balance set", req)
+		if err != nil {
+			return h.userBillingError(c, err)
+		}
+	}
+	if err := h.service.Update(mutationCtx, u); err != nil {
 		return err
 	}
 
@@ -333,7 +402,19 @@ func (h *UserHandler) UpdateByExternalID(c *fiber.Ctx) error {
 		return errors.Validation("Validation failed", validator.FormatValidationErrors(err))
 	}
 
-	u, err := h.service.UpdateByExternalID(c.Context(), appID, externalID, func(u *user.User) {
+	mutationCtx := channelconnection.WithEnvironment(c.UserContext(), resourceEnvironment(c))
+	var receipt *user.BillingBalanceReceipt
+	if req.BalancePaisa != nil && h.billingBalanceWriter != nil {
+		profile, err := h.service.GetByExternalID(mutationCtx, appID, externalID)
+		if err != nil {
+			return err
+		}
+		mutationCtx, receipt, err = h.prepareUserBalance(c, profile, *req.BalancePaisa, "profile balance set", req)
+		if err != nil {
+			return h.userBillingError(c, err)
+		}
+	}
+	u, err := h.service.UpdateByExternalID(channelconnection.WithEnvironment(mutationCtx, resourceEnvironment(c)), appID, externalID, func(u *user.User) {
 		if req.ExternalID != "" {
 			u.ExternalID = req.ExternalID
 		}
@@ -373,6 +454,10 @@ func (h *UserHandler) UpdateByExternalID(c *fiber.Ctx) error {
 	})
 	if err != nil {
 		return err
+	}
+
+	if receipt != nil {
+		u.BalancePaisa = receipt.BalancePaisa
 	}
 
 	return c.JSON(fiber.Map{
@@ -418,7 +503,7 @@ func (h *UserHandler) Delete(c *fiber.Ctx) error {
 	}
 	if err != nil {
 		// If ownership check fails, the user may be linked (imported) from another app.
-		if h.linkRepo != nil {
+		if resourceEnvironment(c) == "default" && h.linkRepo != nil {
 			appID, _ := h.getAppID(c)
 			exists, _ := h.linkRepo.Exists(c.Context(), appID, resourcelink.TypeUser, userID)
 			if exists {
@@ -446,7 +531,7 @@ func (h *UserHandler) Delete(c *fiber.Ctx) error {
 
 	// Before deleting, check if other apps have imported this resource.
 	// If so, transfer ownership to the first consumer instead of destroying it.
-	if h.linkRepo != nil && h.userRepo != nil {
+	if resourceEnvironment(c) == "default" && h.linkRepo != nil && h.userRepo != nil {
 		consumers, _ := h.linkRepo.ListBySourceAndResource(c.Context(), u.AppID, resourcelink.TypeUser, u.UserID)
 		if len(consumers) > 0 {
 			newOwner := consumers[0].TargetAppID
@@ -536,7 +621,7 @@ func (h *UserHandler) List(c *fiber.Ctx) error {
 	}
 
 	// Include linked users from other apps (cross-app resource linking)
-	if h.linkRepo != nil {
+	if resourceEnvironment(c) == "default" && h.linkRepo != nil {
 		linkedIDs, _ := h.linkRepo.GetAllLinkedResourceIDs(c.Context(), appID, resourcelink.TypeUser)
 		if len(linkedIDs) > 0 {
 			filter.LinkedUserIDs = linkedIDs
@@ -550,7 +635,11 @@ func (h *UserHandler) List(c *fiber.Ctx) error {
 
 	userResponses := make([]dto.UserResponse, len(users))
 	for i, u := range users {
-		userResponses[i] = dto.ToUserResponse(u)
+		response, err := h.billingUserResponse(c, u)
+		if err != nil {
+			return err
+		}
+		userResponses[i] = response
 	}
 
 	return c.JSON(fiber.Map{
@@ -826,11 +915,11 @@ func (h *UserHandler) BulkCreate(c *fiber.Ctx) error {
 				if row.Email == "" {
 					continue
 				}
-				existing, err := h.service.GetByEmail(c.Context(), appID, row.Email)
+				existing, err := h.service.GetByEmail(resourceContext(c), appID, row.Email)
 				if err != nil && !errors.IsNotFound(err) {
 					return errors.DatabaseError("lookup import user", err)
 				}
-				if existing != nil && (environmentID == "" || environmentID == "default" || existing.EnvironmentID == environmentID) {
+				if existing != nil && channelconnection.MatchesEnvironment(resourceContext(c), existing.EnvironmentID) {
 					cached[row.Email] = existing
 				}
 			}
@@ -918,11 +1007,20 @@ func (h *UserHandler) BulkCreate(c *fiber.Ctx) error {
 				if u.BillingMeta != nil {
 					existing.BillingMeta = u.BillingMeta
 				}
+				mutationCtx := channelconnection.WithEnvironment(c.UserContext(), resourceEnvironment(c))
+				if ur.BalancePaisa != 0 && h.billingBalanceWriter != nil {
+					var err error
+					mutationCtx, _, err = h.prepareUserBalance(c, existing, ur.BalancePaisa, "profile balance set", ur)
+					if err != nil {
+						bulkErrors = append(bulkErrors, dto.BulkUserError{Index: i, Email: ur.Email, Message: "credit initialization pending or rejected; check this row before retrying"})
+						continue
+					}
+				}
 				if err := func() error {
 					if pending[existing] {
 						return nil
 					}
-					return h.service.Update(c.Context(), existing)
+					return h.service.Update(mutationCtx, existing)
 				}(); err != nil {
 					bulkErrors = append(bulkErrors, dto.BulkUserError{
 						Index:   i,
@@ -936,6 +1034,18 @@ func (h *UserHandler) BulkCreate(c *fiber.Ctx) error {
 						updatedUsers = append(updatedUsers, existing)
 					}
 				}
+				continue
+			}
+		}
+
+		if ur.BalancePaisa != 0 && h.billingBalanceWriter != nil {
+			assignBillingCustomerID(c, u, ur.Email+":"+ur.ExternalID)
+			if err := h.checkBillingCustomerIdentity(c, u); err != nil {
+				bulkErrors = append(bulkErrors, dto.BulkUserError{Index: i, Email: ur.Email, Message: "customer identity conflicts with this credit request"})
+				continue
+			}
+			if _, _, err := h.prepareUserBalance(c, u, ur.BalancePaisa, "customer opening balance", ur); err != nil {
+				bulkErrors = append(bulkErrors, dto.BulkUserError{Index: i, Email: ur.Email, Message: "credit initialization pending or rejected; check this row before retrying"})
 				continue
 			}
 		}
@@ -1018,8 +1128,8 @@ func (h *UserHandler) GetSubscriberHash(c *fiber.Ctx) error {
 
 	// Resolve external_id → internal UUID (same pattern as SSE token creation)
 	if _, parseErr := uuid.Parse(userID); parseErr != nil {
-		u, lookupErr := h.service.GetByExternalID(c.Context(), appID, userID)
-		if lookupErr != nil {
+		u, lookupErr := h.service.GetByExternalID(resourceContext(c), appID, userID)
+		if lookupErr != nil || u == nil || u.AppID != appID || !channelconnection.MatchesEnvironment(resourceContext(c), u.EnvironmentID) {
 			return errors.NotFound("user", userID)
 		}
 		userID = u.UserID

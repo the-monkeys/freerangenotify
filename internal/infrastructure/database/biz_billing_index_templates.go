@@ -147,6 +147,7 @@ func (it *IndexTemplates) GetBizSubscriptionsTemplate() map[string]interface{} {
 		"settings": map[string]interface{}{"number_of_shards": 1, "number_of_replicas": 0},
 		"mappings": map[string]interface{}{
 			"properties": map[string]interface{}{
+				"legacy_creation":      map[string]interface{}{"type": "object", "enabled": false},
 				"id":                   map[string]interface{}{"type": "keyword"},
 				"app_id":               map[string]interface{}{"type": "keyword"},
 				"user_id":              map[string]interface{}{"type": "keyword"},

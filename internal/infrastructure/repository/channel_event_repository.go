@@ -7,6 +7,7 @@ import (
 	"github.com/elastic/go-elasticsearch/v8"
 	"github.com/elastic/go-elasticsearch/v8/esapi"
 	"github.com/google/uuid"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/whatsapp"
 	"strings"
 	"time"
@@ -87,6 +88,9 @@ func (r *ChannelEventRepository) ClaimEvent(ctx context.Context, id string, now 
 	if event.State == "done" || event.State == "unknown" || event.State == "dead_letter" || event.LeaseUntil.After(now) || event.NextAttempt.After(now) {
 		return nil, nil
 	}
+	if channelconnection.IsRetiredProvider(event.Event.Binding.Provider) {
+		return nil, channelconnection.ErrProviderRetired
+	}
 	for _, state := range event.Steps {
 		if state == "dispatching" {
 			event.State = "unknown"
@@ -114,9 +118,11 @@ func (r *ChannelEventRepository) pendingEvents(ctx context.Context, now time.Tim
 	var query map[string]interface{}
 	_ = json.Unmarshal(body, &query)
 	b := query["query"].(map[string]interface{})["bool"].(map[string]interface{})
+	retired := map[string]interface{}{"terms": map[string]interface{}{"event.binding.provider.keyword": []string{"twilio", "whatsapp"}}}
+	b["must_not"] = []interface{}{retired}
 	term := map[string]interface{}{"term": map[string]interface{}{"event.kind.keyword": "exotel_status"}}
 	if kind == "" {
-		b["must_not"] = []interface{}{term}
+		b["must_not"] = []interface{}{retired, term}
 	} else {
 		b["filter"] = append(b["filter"].([]interface{}), map[string]interface{}{"term": map[string]interface{}{"event.kind.keyword": kind}})
 	}

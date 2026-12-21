@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/elastic/go-elasticsearch/v8"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
+	"github.com/the-monkeys/freerangenotify/internal/infrastructure/esfilter"
 	"go.uber.org/zap"
 )
 
@@ -92,6 +94,9 @@ func (r *NotificationRepository) Delete(ctx context.Context, notificationID stri
 
 // List lists notifications with pagination and filtering
 func (r *NotificationRepository) List(ctx context.Context, filter *notification.NotificationFilter) ([]*notification.Notification, error) {
+	if filter != nil && filter.DigestKey != "" && filter.AppID == "" && len(filter.AppIDs) == 0 {
+		return nil, fmt.Errorf("digest lookup requires application scope")
+	}
 	if filter != nil && filter.ProviderMessageID != "" && filter.AppID == "" && len(filter.AppIDs) == 0 {
 		return nil, fmt.Errorf("provider lookup requires application scope")
 	}
@@ -282,6 +287,9 @@ func (r *NotificationRepository) BulkUpdateStatus(ctx context.Context, notificat
 		documents[id] = updateDoc
 	}
 
+	if status == notification.StatusRead {
+		return r.BaseRepository.BulkUpdateWithRefresh(ctx, documents, RefreshWaitFor)
+	}
 	return r.BaseRepository.BulkUpdate(ctx, documents)
 }
 
@@ -298,8 +306,8 @@ func (r *NotificationRepository) buildNotificationQuery(filter *notification.Not
 	} else if len(filter.AppIDs) > 0 {
 		qb.Terms("app_id", filter.AppIDs)
 	}
-	if filter.EnvironmentID != "" && filter.EnvironmentID != "default" {
-		qb.Term("environment_id", filter.EnvironmentID)
+	if filter.AppID != "" || filter.EnvironmentID != "" {
+		qb.filters = append(qb.filters, esfilter.Environment(filter.EnvironmentID))
 	}
 	if filter.UserID != "" {
 		qb.Term("user_id", filter.UserID)
@@ -320,7 +328,7 @@ func (r *NotificationRepository) buildNotificationQuery(filter *notification.Not
 		qb.Term("category", filter.Category)
 	}
 	if filter.DigestKey != "" {
-		qb.Term("metadata.digest_key", filter.DigestKey)
+		qb.Term("frn_digest_key", filter.DigestKey)
 	}
 	if filter.ProviderMessageID != "" {
 		qb.filters = append(qb.filters, map[string]interface{}{"bool": map[string]interface{}{"minimum_should_match": 1, "should": []interface{}{map[string]interface{}{"term": map[string]interface{}{"provider_message_id": filter.ProviderMessageID}}, map[string]interface{}{"term": map[string]interface{}{"provider_message_id.keyword": filter.ProviderMessageID}}, map[string]interface{}{"term": map[string]interface{}{"metadata.provider_message_id": filter.ProviderMessageID}}}}})
@@ -354,11 +362,20 @@ func (r *NotificationRepository) buildNotificationQuery(filter *notification.Not
 		}
 	}
 
-	return qb.Build()
+	query := qb.Build()
+	if filter.DigestKey != "" {
+		// Metadata is deliberately unindexed. Read retained source values without
+		// changing the mapping or rewriting old notification documents.
+		addNotificationRuntimeKeyword(query, "frn_digest_key", `def metadata=params._source['metadata'];if(metadata!=null){def key=metadata['digest_key'];if(key instanceof String){emit(key);}}`)
+	}
+	return query
 }
 
 // Count returns the number of notifications matching a filter
 func (r *NotificationRepository) Count(ctx context.Context, filter *notification.NotificationFilter) (int64, error) {
+	if filter != nil && filter.DigestKey != "" && filter.AppID == "" && len(filter.AppIDs) == 0 {
+		return 0, fmt.Errorf("digest lookup requires application scope")
+	}
 	query := r.buildNotificationQuery(filter)
 	if filter != nil && filter.ProviderMessageID != "" {
 		if filter.AppID == "" && len(filter.AppIDs) == 0 {
@@ -370,9 +387,9 @@ func (r *NotificationRepository) Count(ctx context.Context, filter *notification
 	delete(query, "from")
 	delete(query, "size")
 	delete(query, "sort")
-	if filter != nil && filter.ProviderMessageID != "" {
+	if _, hasRuntimeFields := query["runtime_mappings"]; hasRuntimeFields {
 		// The Count API does not accept runtime_mappings. Search with size zero
-		// preserves the legacy source lookup and returns an exact total.
+		// preserves source lookups and returns an exact total.
 		query["size"] = 0
 		query["track_total_hits"] = true
 		result, e := r.BaseRepository.Search(ctx, query)
@@ -396,6 +413,10 @@ func (r *NotificationRepository) UpdateSnooze(ctx context.Context, id string, st
 		updateDoc["snoozed_until"] = *snoozedUntil
 	} else {
 		updateDoc["snoozed_until"] = nil
+	}
+	if status == notification.StatusSnoozed {
+		// History searches immediately after the snooze request succeeds.
+		return r.BaseRepository.updateWithRefresh(ctx, id, updateDoc, RefreshWaitFor)
 	}
 	return r.BaseRepository.Update(ctx, id, updateDoc)
 }
@@ -426,6 +447,7 @@ func (r *NotificationRepository) MarkAllRead(ctx context.Context, userID, appID,
 			string(notification.StatusDelivered),
 		}}},
 	}
+	filters = append(filters, esfilter.Environment(channelconnection.EnvironmentID(ctx)))
 	if category != "" {
 		filters = append(filters, map[string]interface{}{
 			"term": map[string]interface{}{"category": category},
@@ -511,8 +533,17 @@ func (r *NotificationRepository) legacyProviderQuery(filter *notification.Notifi
 	scoped := *filter
 	scoped.ProviderMessageID = ""
 	query := r.buildNotificationQuery(&scoped)
-	query["runtime_mappings"] = map[string]interface{}{"frn_legacy_provider_id": map[string]interface{}{"type": "keyword", "script": map[string]interface{}{"source": `def id=params._source['provider_message_id'];if(id==null || id==''){def metadata=params._source['metadata'];if(metadata!=null){id=metadata['provider_message_id'];}}if(id instanceof String){emit(id);}`}}}
+	addNotificationRuntimeKeyword(query, "frn_legacy_provider_id", `def id=params._source['provider_message_id'];if(id==null || id==''){def metadata=params._source['metadata'];if(metadata!=null){id=metadata['provider_message_id'];}}if(id instanceof String){emit(id);}`)
 	b := query["query"].(map[string]interface{})["bool"].(map[string]interface{})
 	b["filter"] = append(b["filter"].([]map[string]interface{}), map[string]interface{}{"term": map[string]interface{}{"frn_legacy_provider_id": filter.ProviderMessageID}})
 	return query
+}
+
+func addNotificationRuntimeKeyword(query map[string]interface{}, name, source string) {
+	fields, _ := query["runtime_mappings"].(map[string]interface{})
+	if fields == nil {
+		fields = make(map[string]interface{})
+		query["runtime_mappings"] = fields
+	}
+	fields[name] = map[string]interface{}{"type": "keyword", "script": map[string]interface{}{"source": source}}
 }

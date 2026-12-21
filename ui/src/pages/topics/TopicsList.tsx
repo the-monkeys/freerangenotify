@@ -1,7 +1,11 @@
-import React, { useState, useCallback } from 'react';
-import { topicsAPI, usersAPI, applicationsAPI, workflowsAPI } from '../../services/api';
-import type { Topic, TopicSubscription, CreateTopicRequest, UpdateTopicRequest, User, Application, Workflow } from '../../types';
+import { loadWorkflowCatalog } from '../../lib/workflowCatalog';
+import { localWorkflows } from '../../lib/dashboardScope';
+import { useWorkflowAccess } from '../workflows/useWorkflowAccess';
+import React, { useState, useCallback, useId } from 'react';
+import { topicsAPI, applicationsAPI } from '../../services/api';
+import type { Topic, TopicSubscription, CreateTopicRequest, UpdateTopicRequest, Application, Workflow } from '../../types';
 import { useApiQuery } from '../../hooks/use-api-query';
+import UserSearchSelect from '../../components/UserSearchSelect';
 import ResourcePicker from '../../components/ResourcePicker';
 import SkeletonTable from '../../components/SkeletonTable';
 import EmptyState from '../../components/EmptyState';
@@ -35,11 +39,13 @@ import { toast } from 'sonner';
 interface TopicsListProps {
     apiKey?: string;
     embedded?: boolean;
+    canWrite?: boolean;
 }
 
 const PAGE_SIZE = 15;
 
-const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded }) => {
+const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded, canWrite: embeddedCanWrite }) => {
+    const formId = useId();
     const [ownApiKey, setOwnApiKey] = useState<string | null>(
         propApiKey || localStorage.getItem('last_api_key')
     );
@@ -47,6 +53,8 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
         localStorage.getItem('last_app_id')
     );
     const apiKey = propApiKey || ownApiKey;
+    const { canWrite: standaloneCanWrite } = useWorkflowAccess(embedded ? null : selectedAppId);
+    const canWrite = embedded ? embeddedCanWrite === true : standaloneCanWrite;
 
     const [page, setPage] = useState(1);
     const offset = (page - 1) * PAGE_SIZE;
@@ -62,11 +70,11 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
     );
 
     const { data: workflowsData } = useApiQuery(
-        () => workflowsAPI.list(apiKey!, 100, 0),
+        () => loadWorkflowCatalog(apiKey!),
         [apiKey],
         { enabled: !!apiKey }
     );
-    const workflows: Workflow[] = workflowsData?.workflows ?? [];
+    const workflows: Workflow[] = localWorkflows(workflowsData?.workflows, apiKey, selectedAppId);
 
     // Topic editor state
     const [showEditor, setShowEditor] = useState(false);
@@ -84,6 +92,20 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
     const [addUserId, setAddUserId] = useState<string | null>(null);
     const [addingSub, setAddingSub] = useState(false);
 
+    const subscriberRequest = React.useRef(0);
+    const [memberPage, setMemberPage] = useState(1);
+    const [memberTotal, setMemberTotal] = useState(0);
+    const [memberError, setMemberError] = useState(false);
+
+    const closeSubscribers = () => {
+        subscriberRequest.current++;
+        setSubscriberTopic(null);
+        setSubscribers([]);
+        setAddUserId(null);
+        setLoadingSubs(false);
+        setAddingSub(false);
+    };
+
     // Delete
     const [deleteTarget, setDeleteTarget] = useState<Topic | null>(null);
 
@@ -92,6 +114,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
         try {
             const app = await applicationsAPI.get(appId);
             if (app) {
+                closeSubscribers();
                 setSelectedAppId(app.app_id);
                 setOwnApiKey(app.api_key);
                 localStorage.setItem('last_app_id', app.app_id);
@@ -121,6 +144,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
     };
 
     const handleSave = async () => {
+        if (!canWrite) return;
         if (!apiKey || !formName.trim() || !formKey.trim()) {
             toast.error('Name and Key are required');
             return;
@@ -132,7 +156,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                     name: formName.trim(),
                     key: formKey.trim(),
                     description: formDesc.trim() || undefined,
-                    on_subscribe_trigger_id: formOnSubscribeTriggerId || undefined,
+                    on_subscribe_trigger_id: formOnSubscribeTriggerId,
                 };
                 await topicsAPI.update(apiKey, editingTopic.id, updatePayload);
                 toast.success('Topic updated');
@@ -156,7 +180,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
     };
 
     const handleDelete = async () => {
-        if (!apiKey || !deleteTarget) return;
+        if (!canWrite || !apiKey || !deleteTarget) return;
         try {
             await topicsAPI.delete(apiKey, deleteTarget.id);
             toast.success('Topic deleted');
@@ -168,42 +192,61 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
     };
 
     // Subscribers
-    const loadSubscribers = useCallback(async (topic: Topic) => {
+    const loadSubscribers = useCallback(async (topic: Topic, page = 1) => {
         if (!apiKey) return;
+        const request = ++subscriberRequest.current;
         setSubscriberTopic(topic);
+        setAddingSub(false);
+        setAddUserId(null);
+        setSubscribers([]);
+        setMemberError(false);
+        setMemberPage(page);
+        setMemberTotal(0);
         setLoadingSubs(true);
         try {
-            const res = await topicsAPI.getSubscribers(apiKey, topic.id, 100, 0);
-            setSubscribers(res.subscribers || []);
+            const fetchPage = (number: number) =>
+                topicsAPI.getSubscribers(apiKey, topic.id, PAGE_SIZE, (number - 1) * PAGE_SIZE);
+            let result = await fetchPage(page);
+            if (subscriberRequest.current !== request) return;
+            // Removing the final member of the last page may shrink the list.
+            const last = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
+            if (page > last) {
+                result = await fetchPage(last);
+                if (subscriberRequest.current !== request) return;
+                setMemberPage(last);
+            }
+            setSubscribers(result.subscribers || []);
+            setMemberTotal(result.total);
         } catch {
-            toast.error('Failed to load subscribers');
+            if (subscriberRequest.current === request) setMemberError(true);
         } finally {
-            setLoadingSubs(false);
+            if (subscriberRequest.current === request) setLoadingSubs(false);
         }
     }, [apiKey]);
 
     const handleAddSubscriber = async () => {
-        if (!apiKey || !subscriberTopic || !addUserId) return;
+        if (!canWrite || !apiKey || !subscriberTopic || !addUserId) return;
+        const request = subscriberRequest.current;
         setAddingSub(true);
         try {
-            await topicsAPI.addSubscribers(apiKey, subscriberTopic.id, { user_ids: [addUserId] });
-            toast.success('Subscriber added');
-            setAddUserId(null);
-            loadSubscribers(subscriberTopic);
+            const result = await topicsAPI.addSubscribers(apiKey, subscriberTopic.id, { user_ids: [addUserId] });
+            toast.success(result?.added === 0 ? 'Already subscribed to this topic' : 'Subscriber added');
+            if (subscriberRequest.current === request) loadSubscribers(subscriberTopic);
             refetch(); // update subscriber_count
         } catch {
             toast.error('Failed to add subscriber');
         } finally {
-            setAddingSub(false);
+            if (subscriberRequest.current === request) setAddingSub(false);
         }
     };
 
     const handleRemoveSubscriber = async (userId: string) => {
-        if (!apiKey || !subscriberTopic) return;
+        if (!canWrite || !apiKey || !subscriberTopic) return;
+        const request = subscriberRequest.current;
         try {
             await topicsAPI.removeSubscribers(apiKey, subscriberTopic.id, { user_ids: [userId] });
             toast.success('Subscriber removed');
-            loadSubscribers(subscriberTopic);
+            if (subscriberRequest.current === request) loadSubscribers(subscriberTopic, memberPage);
             refetch();
         } catch {
             toast.error('Failed to remove subscriber');
@@ -242,10 +285,10 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                             <Tag className="h-5 w-5 text-muted-foreground" />
                             <h1 className="text-2xl font-semibold text-foreground">Topics</h1>
                         </div>
-                        <Button onClick={openCreate}>
+                        {canWrite && (<Button className="min-h-11" onClick={openCreate}>
                             <Plus className="h-4 w-4 mr-2" />
                             New Topic
-                        </Button>
+                        </Button>)}
                     </div>
 
                     {/* App picker (standalone only) */}
@@ -266,10 +309,10 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
             {embedded && (
                 <div className="flex items-center justify-between">
                     <p className="text-sm text-muted-foreground">{total} topic{total !== 1 ? 's' : ''}</p>
-                    <Button size="sm" onClick={openCreate}>
+                    {canWrite && (<Button className="min-h-11" size="sm" onClick={openCreate}>
                         <Plus className="h-4 w-4 mr-1.5" />
                         New Topic
-                    </Button>
+                    </Button>)}
                 </div>
             )}
 
@@ -280,7 +323,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                 <EmptyState
                     title="No topics"
                     description="Create topics to organize notifications by category"
-                    action={{ label: 'New Topic', onClick: openCreate }}
+                    action={canWrite ? { label: 'New Topic', onClick: openCreate } : undefined}
                 />
             ) : (
                 <>
@@ -298,58 +341,66 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                             <TableBody>
                                 {topics.map((topic) => (
                                     <TableRow key={topic.id}>
-                                        <TableCell>
+                                        <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
                                             <div>
-                                                <span className="font-medium">{topic.name}</span>
+                                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                    <span className="min-w-0 break-words font-medium">{topic.name}</span>
+                                                    {topic.linked && <Badge variant="outline">Linked · read-only</Badge>}
+                                                </div>
                                                 {topic.description && (
-                                                    <p className="text-xs text-muted-foreground truncate max-w-[200px]">
+                                                    <p className="text-xs text-muted-foreground line-clamp-2 max-w-prose">
                                                         {topic.description}
                                                     </p>
                                                 )}
                                             </div>
                                         </TableCell>
-                                        <TableCell className="hidden md:table-cell font-mono text-xs text-muted-foreground">
+                                        <TableCell className="hidden md:table-cell max-w-52 whitespace-normal [overflow-wrap:anywhere] font-mono text-xs text-muted-foreground">
                                             {topic.key}
                                         </TableCell>
                                         <TableCell className="hidden md:table-cell">
-                                            <Button
-                                                variant="ghost"
-                                                size="sm"
-                                                className="gap-1.5"
-                                                onClick={() => loadSubscribers(topic)}
-                                            >
-                                                <Users className="h-3.5 w-3.5" />
-                                                {topic.subscriber_count ?? 0}
-                                            </Button>
+                                            {topic.linked ? (topic.subscriber_count ?? 0) : (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="min-h-11 min-w-11 gap-1.5"
+                                                    aria-label={`Subscribers for ${topic.name}, ${topic.subscriber_count ?? 0} total`}
+                                                    onClick={() => loadSubscribers(topic)}
+                                                >
+                                                    <Users className="h-3.5 w-3.5" />
+                                                    {topic.subscriber_count ?? 0}
+                                                </Button>
+                                            )}
                                         </TableCell>
                                         <TableCell className="hidden lg:table-cell text-xs text-muted-foreground">
                                             {timeAgo(topic.updated_at)}
                                         </TableCell>
                                         <TableCell>
-                                            <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                    <Button variant="ghost" size="sm">
-                                                        <MoreHorizontal className="h-4 w-4" />
-                                                    </Button>
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuContent align="end">
-                                                    <DropdownMenuItem onClick={() => openEdit(topic)}>
-                                                        <Pencil className="h-3.5 w-3.5 mr-2" />
-                                                        Edit
-                                                    </DropdownMenuItem>
-                                                    <DropdownMenuItem onClick={() => loadSubscribers(topic)}>
-                                                        <Users className="h-3.5 w-3.5 mr-2" />
-                                                        Subscribers
-                                                    </DropdownMenuItem>
-                                                    <DropdownMenuItem
-                                                        className="text-destructive"
-                                                        onClick={() => setDeleteTarget(topic)}
-                                                    >
-                                                        <Trash2 className="h-3.5 w-3.5 mr-2" />
-                                                        Delete
-                                                    </DropdownMenuItem>
-                                                </DropdownMenuContent>
-                                            </DropdownMenu>
+                                            {!topic.linked && (
+                                                <DropdownMenu modal={false}>
+                                                    <DropdownMenuTrigger asChild>
+                                                        <Button variant="ghost" size="sm" className="min-h-11 min-w-11" aria-label={`Actions for ${topic.name}`}>
+                                                            <MoreHorizontal className="h-4 w-4" />
+                                                        </Button>
+                                                    </DropdownMenuTrigger>
+                                                    <DropdownMenuContent align="end" className="[&_[role=menuitem]]:min-h-11">
+                                                        {canWrite && (<DropdownMenuItem onClick={() => openEdit(topic)}>
+                                                            <Pencil className="h-3.5 w-3.5 mr-2" />
+                                                            Edit
+                                                        </DropdownMenuItem>)}
+                                                        <DropdownMenuItem onClick={() => loadSubscribers(topic)}>
+                                                            <Users className="h-3.5 w-3.5 mr-2" />
+                                                            Subscribers
+                                                        </DropdownMenuItem>
+                                                        {canWrite && (<DropdownMenuItem
+                                                            className="text-destructive"
+                                                            onClick={() => setDeleteTarget(topic)}
+                                                        >
+                                                            <Trash2 className="h-3.5 w-3.5 mr-2" />
+                                                            Delete
+                                                        </DropdownMenuItem>)}
+                                                    </DropdownMenuContent>
+                                                </DropdownMenu>
+                                            )}
                                         </TableCell>
                                     </TableRow>
                                 ))}
@@ -369,43 +420,49 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
             )}
 
             {/* Topic Editor Panel */}
-            <SlidePanel
+            {canWrite && (<SlidePanel
                 open={showEditor}
                 onClose={() => setShowEditor(false)}
                 title={editingTopic ? 'Edit Topic' : 'New Topic'}
             >
-                <div className="space-y-4">
+                <div className="space-y-4 [&_input]:min-h-11 [&_button]:min-h-11">
                     <div className="space-y-2">
-                        <Label>Name <span className="text-destructive">*</span></Label>
-                        <Input value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="e.g., Marketing Updates" />
+                        <Label htmlFor={`${formId}-name`}>Name <span className="text-destructive">*</span></Label>
+                        <Input id={`${formId}-name`} value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="e.g., Marketing Updates" />
                     </div>
                     <div className="space-y-2">
-                        <Label>Key <span className="text-destructive">*</span></Label>
-                        <Input value={formKey} onChange={(e) => setFormKey(e.target.value)} placeholder="e.g., marketing" className="font-mono" />
-                        <p className="text-xs text-muted-foreground">Unique identifier for this topic</p>
+                        <Label htmlFor={`${formId}-key`}>Key <span className="text-destructive">*</span></Label>
+                        <Input id={`${formId}-key`} aria-describedby={`${formId}-key-help`} value={formKey} onChange={(e) => setFormKey(e.target.value)} placeholder="e.g., marketing" className="font-mono" />
+                        <p id={`${formId}-key-help`} className="text-xs text-muted-foreground">Unique identifier for this topic</p>
                     </div>
                     <div className="space-y-2">
-                        <Label>Description</Label>
-                        <Textarea value={formDesc} onChange={(e) => setFormDesc(e.target.value)} placeholder="Optional topic description" rows={3} />
+                        <Label htmlFor={`${formId}-description`}>Description</Label>
+                        <Textarea id={`${formId}-description`} value={formDesc} onChange={(e) => setFormDesc(e.target.value)} placeholder="Optional topic description" rows={3} />
                     </div>
                     {workflows.length > 0 && (
                         <div className="space-y-2">
-                            <Label>On Subscribe Workflow (optional)</Label>
+                            <Label htmlFor={`${formId}-workflow`}>On Subscribe Workflow (optional)</Label>
                             <Select
                                 value={formOnSubscribeTriggerId || 'none'}
                                 onValueChange={(val: string) => setFormOnSubscribeTriggerId(val === 'none' ? '' : val)}
                             >
-                                <SelectTrigger>
-                                    <SelectValue placeholder="None" />
+                                <SelectTrigger
+                                    id={`${formId}-workflow`}
+                                    aria-describedby={`${formId}-workflow-help`}
+                                    className="w-full min-w-0 min-h-11 whitespace-normal text-left *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:line-clamp-none data-[size=default]:h-auto"
+                                >
+                                    <SelectValue placeholder="None" className="[overflow-wrap:anywhere]" />
                                 </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="none">None</SelectItem>
+                                <SelectContent position="popper" align="start" className="w-(--radix-select-trigger-width) max-w-(--radix-select-content-available-width)">
+                                    <SelectItem value="none" className="min-h-11">None</SelectItem>
                                     {workflows.map((w) => (
-                                        <SelectItem key={w.id} value={w.trigger_id}>{w.name} ({w.trigger_id})</SelectItem>
+                                        <SelectItem key={w.id} value={w.trigger_id} className="min-h-11 whitespace-normal [overflow-wrap:anywhere] [&>span]:min-w-0">
+                                            {w.name} ({w.trigger_id})
+                                        </SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
-                            <p className="text-xs text-muted-foreground">Trigger this workflow for each new subscriber when they are added</p>
+                            <p id={`${formId}-workflow-help`} className="text-xs text-muted-foreground">Trigger this workflow for each new subscriber when they are added</p>
                         </div>
                     )}
                     <div className="flex items-center gap-2 pt-2">
@@ -416,44 +473,51 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                         <Button variant="outline" onClick={() => setShowEditor(false)}>Cancel</Button>
                     </div>
                 </div>
-            </SlidePanel>
+            </SlidePanel>)}
 
             {/* Subscribers Panel */}
             <SlidePanel
                 open={!!subscriberTopic}
-                onClose={() => setSubscriberTopic(null)}
+                onClose={closeSubscribers}
                 title={`Subscribers — ${subscriberTopic?.name || ''}`}
             >
                 <div className="space-y-4">
                     {/* Add subscriber */}
-                    <div className="flex items-end gap-2">
-                        <div className="flex-1">
-                            <ResourcePicker<User>
-                                label="Add User"
-                                value={addUserId}
+                    {canWrite && (<div className="flex items-end gap-2">
+                        <div className="min-w-0 flex-1">
+                            <Label htmlFor={`${formId}-subscriber`}>Add User</Label>
+                            <UserSearchSelect
+                                key={subscriberTopic?.id}
+                                id={`${formId}-subscriber`}
+                                apiKey={apiKey!}
+                                value={addUserId || ''}
                                 onChange={setAddUserId}
-                                fetcher={async () => {
-                                    const res = await usersAPI.list(apiKey!, 1, 100);
-                                    return res.users || [];
-                                }}
-                                labelKey="email"
-                                valueKey="user_id"
+                                disabled={addingSub || loadingSubs || memberError}
                                 placeholder="Search users..."
                             />
                         </div>
                         <Button
                             onClick={handleAddSubscriber}
-                            disabled={!addUserId || addingSub}
+                            className="min-h-11 min-w-11 shrink-0"
+                            disabled={!addUserId || addingSub || loadingSubs || memberError}
                             size="sm"
                         >
                             {addingSub ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Add'}
                         </Button>
-                    </div>
+                    </div>)}
 
                     {/* Subscriber list */}
                     {loadingSubs ? (
                         <div className="flex items-center justify-center h-20">
                             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                        </div>
+                    ) : memberError ? (
+                        <div role="alert" className="space-y-2">
+                            <p>Could not load subscribers.</p>
+                            <Button type="button" className="min-h-11" variant="outline"
+                                onClick={() => subscriberTopic && loadSubscribers(subscriberTopic, memberPage)}>
+                                Try again
+                            </Button>
                         </div>
                     ) : subscribers.length === 0 ? (
                         <p className="text-sm text-muted-foreground py-4">No subscribers yet</p>
@@ -480,26 +544,37 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                                             since {timeAgo(sub.created_at)}
                                         </p>
                                     </div>
-                                    <Button
+                                    {canWrite && (<Button
                                         variant="ghost"
                                         size="sm"
+                                        className="min-h-11 min-w-11 shrink-0"
+                                        aria-label={`Remove ${sub.full_name?.trim() || sub.email || sub.user_id} from topic`}
                                         onClick={() => handleRemoveSubscriber(sub.user_id)}
                                     >
                                         <X className="h-3.5 w-3.5" />
-                                    </Button>
+                                    </Button>)}
                                 </div>
                             ))}
                         </div>
                     )}
 
-                    <Badge variant="secondary" className="mt-2">
-                        {subscribers.length} subscriber{subscribers.length !== 1 ? 's' : ''}
-                    </Badge>
+                    {!loadingSubs && !memberError && subscriberTopic && (
+                        <div className="[&_button]:min-h-11">
+                            {memberTotal <= PAGE_SIZE ? (
+                                <Badge variant="secondary" className="mt-2">
+                                    {memberTotal} subscriber{memberTotal !== 1 ? 's' : ''}
+                                </Badge>
+                            ) : (
+                                <Pagination currentPage={memberPage} totalItems={memberTotal} pageSize={PAGE_SIZE}
+                                    onPageChange={next => loadSubscribers(subscriberTopic, next)} />
+                            )}
+                        </div>
+                    )}
                 </div>
             </SlidePanel>
 
             {/* Delete Confirm */}
-            <ConfirmDialog
+            {canWrite && (<ConfirmDialog
                 open={!!deleteTarget}
                 onOpenChange={(open) => !open && setDeleteTarget(null)}
                 onConfirm={handleDelete}
@@ -507,7 +582,7 @@ const TopicsList: React.FC<TopicsListProps> = ({ apiKey: propApiKey, embedded })
                 description={deleteTarget ? `Are you sure you want to delete "${deleteTarget.name}"? All subscriptions will be removed.` : ''}
                 confirmLabel="Delete"
                 variant="destructive"
-            />
+            />)}
         </div>
     );
 };

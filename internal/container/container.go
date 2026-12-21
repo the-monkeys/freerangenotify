@@ -37,6 +37,7 @@ import (
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/payment"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/providers"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/queue"
+	sharedredis "github.com/the-monkeys/freerangenotify/internal/infrastructure/redis"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/repository"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/secrets"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/sse"
@@ -92,28 +93,35 @@ type Container struct {
 	JWTManager *jwt.Manager
 
 	// Handlers
-	UserHandler                  *handlers.UserHandler
-	ApplicationHandler           *handlers.ApplicationHandler
-	NotificationHandler          *handlers.NotificationHandler
-	TemplateHandler              *handlers.TemplateHandler
-	PresenceHandler              *handlers.PresenceHandler
-	AdminHandler                 *handlers.AdminHandler
-	DashboardNotificationHandler *handlers.DashboardNotificationHandler
-	HealthHandler                *handlers.HealthHandler
-	SSEHandler                   *handlers.SSEHandler
-	AuthHandler                  *handlers.AuthHandler
-	QuickSendHandler             *handlers.QuickSendHandler
-	OTPHandler                   *handlers.OTPHandler
-	PlaygroundHandler            *handlers.PlaygroundHandler
-	AnalyticsHandler             *handlers.AnalyticsHandler
-	LicensingHandler             *handlers.LicensingHandler
-	OpsHandler                   *handlers.OpsHandler
-	BillingHandler               *handlers.BillingHandler
-	PaymentHandler               *handlers.PaymentHandler
-	RenewalHandler               *handlers.RenewalHandler
-	BizBillingHandler            *handlers.BizBillingHandler
-	BizPortalHandler             *handlers.BizPortalHandler
-	bizSchedulerCancel           context.CancelFunc
+	UserHandler                      *handlers.UserHandler
+	ApplicationHandler               *handlers.ApplicationHandler
+	NotificationHandler              *handlers.NotificationHandler
+	TemplateHandler                  *handlers.TemplateHandler
+	PresenceHandler                  *handlers.PresenceHandler
+	AdminHandler                     *handlers.AdminHandler
+	DashboardNotificationHandler     *handlers.DashboardNotificationHandler
+	HealthHandler                    *handlers.HealthHandler
+	SSEHandler                       *handlers.SSEHandler
+	AuthHandler                      *handlers.AuthHandler
+	QuickSendHandler                 *handlers.QuickSendHandler
+	OTPHandler                       *handlers.OTPHandler
+	PlaygroundHandler                *handlers.PlaygroundHandler
+	AnalyticsHandler                 *handlers.AnalyticsHandler
+	LicensingHandler                 *handlers.LicensingHandler
+	OpsHandler                       *handlers.OpsHandler
+	BillingHandler                   *handlers.BillingHandler
+	PaymentHandler                   *handlers.PaymentHandler
+	RenewalHandler                   *handlers.RenewalHandler
+	BizBillingHandler                *handlers.BizBillingHandler
+	BizOperationService              *services.BizOperationService
+	BizGatewayConnections            *services.BizGatewayConnectionService
+	BizCheckoutService               *services.BizCheckoutService
+	BizRefundService                 *services.BizRefundService
+	BizRecurringService              *services.BizRecurringService
+	BizGatewayEventService           *services.BizGatewayEventService
+	BizBillingGatewayCallbackHandler *handlers.BizBillingGatewayCallbackHandler
+	BizPortalHandler                 *handlers.BizPortalHandler
+	bizSchedulerCancel               context.CancelFunc
 
 	// Billing Metering and Payment
 	UsageRepo         billing.UsageRepository
@@ -194,16 +202,9 @@ type Container struct {
 	// Phase 1 of WHATSAPP_RICH_INTERACTIVE_PLAN.md — typed rich templates.
 	WhatsAppRichTemplateService services.WhatsAppRichTemplateService
 	WhatsAppRichTemplateHandler *handlers.WhatsAppRichTemplateHandler
-	// Phase 2 — Twilio Content API approval webhook.
-	TwilioContentStatusHandler *handlers.TwilioContentStatusHandler
-	// Phase 6 — Twilio inbound WhatsApp (replies / button taps) webhook.
-	TwilioInboundWebhookHandler *handlers.TwilioInboundWebhookHandler
 	// Phase 3 — click attribution.
 	ClickSigner          *whatsapp.ClickSigner
 	ClickRedirectHandler *handlers.ClickRedirectHandler
-
-	// Twilio Content Templates
-	TwilioTemplateHandler *handlers.TwilioTemplateHandler
 
 	// Tenant/Organization (Phase C1)
 	TenantService tenant.Service
@@ -264,10 +265,7 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 	if err != nil {
 		return nil, err
 	}
-	container.ChannelConnections = &services.ChannelConnectionService{MetaEnabled: &cfg.Features.WhatsAppMetaEnabled, Apps: repos.Application, Repo: repository.NewChannelConnectionRepository(dbManager.Client.GetClient()), Environments: repository.NewEnvironmentRepository(dbManager.Client.GetClient(), logger), Codec: connectionCodec, WritesEnabled: cfg.Connection.WritesEnabled, ExotelEnabled: cfg.Providers.Exotel.Enabled, System: map[notification.Channel]*channelconnection.Snapshot{
-		notification.ChannelWhatsApp: {Provider: "twilio", AccountID: cfg.Providers.WhatsApp.AccountSID, SenderID: cfg.Providers.WhatsApp.FromNumber, Credentials: map[string]string{"auth_token": cfg.Providers.WhatsApp.AuthToken}},
-		notification.ChannelSMS:      {Provider: "twilio", AccountID: cfg.Providers.Twilio.AccountSID, SenderID: cfg.Providers.Twilio.FromNumber, Credentials: map[string]string{"auth_token": cfg.Providers.Twilio.AuthToken}},
-	}}
+	container.ChannelConnections = &services.ChannelConnectionService{MetaEnabled: &cfg.Features.WhatsAppMetaEnabled, Apps: repos.Application, Repo: repository.NewChannelConnectionRepository(dbManager.Client.GetClient()), Environments: repository.NewEnvironmentRepository(dbManager.Client.GetClient(), logger), Codec: connectionCodec, WritesEnabled: cfg.Connection.WritesEnabled, ExotelEnabled: cfg.Providers.Exotel.Enabled, System: map[notification.Channel]*channelconnection.Snapshot{}}
 
 	{ // Keep original platform credentials readable independently of admissions.
 		account := cfg.Providers.MetaWhatsApp.WABAID
@@ -278,9 +276,16 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 	}
 	// Initialize licensing checker
 	container.ChannelDispatch = &services.ChannelDispatchService{MetaEnabled: &cfg.Providers.MetaWhatsApp.Enabled, ExotelEnabled: cfg.Providers.Exotel.Enabled, PublicURL: cfg.Server.PublicURL, Budget: &services.ChannelDeliveryBudget{Redis: container.RedisClient}, Connections: container.ChannelConnections, Redis: container.RedisClient, Logger: logger, GraphVersion: cfg.Providers.MetaWhatsApp.APIVersion}
-	if cfg.Providers.Twilio.AccountSID == "" && cfg.Providers.Vonage.Enabled {
-		container.ChannelConnections.System[notification.ChannelSMS] = &channelconnection.Snapshot{Provider: "vonage", AccountID: cfg.Providers.Vonage.APIKey, SenderID: cfg.Providers.Vonage.FromNumber, Credentials: map[string]string{"api_secret": cfg.Providers.Vonage.APISecret}}
+	if cfg.Providers.MSG91.Enabled {
+		bindings, err := cfg.Providers.MSG91.ConnectionConfig()
+		if err != nil {
+			return nil, err
+		}
+		container.ChannelConnections.System[notification.Channel("msg91_sms")] = &channelconnection.Snapshot{Provider: "msg91", AccountID: channelconnection.MSG91AccountID(cfg.Providers.MSG91.AuthKey), SenderID: cfg.Providers.MSG91.SenderID, MSG91: bindings, Credentials: map[string]string{"authkey": cfg.Providers.MSG91.AuthKey}}
 	}
+	container.ChannelConnections.System[notification.ChannelSMS] = container.ChannelConnections.System[notification.Channel("msg91_sms")]
+	container.ChannelConnections.System[notification.ChannelWhatsApp] = container.ChannelConnections.System[notification.Channel("meta_whatsapp")]
+
 	if cfg.Licensing.Enabled {
 		cacheTTL := time.Duration(cfg.Licensing.CacheTTLSeconds) * time.Second
 		grace := time.Duration(cfg.Licensing.GraceWindowSeconds) * time.Second
@@ -395,17 +400,7 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 		logger,
 	)
 
-	platformSMS := *container.ChannelConnections.System[notification.ChannelSMS]
-	platformSMS.AppID = "__platform_auth"
-	platformSMS.EnvironmentID = cfg.App.Environment
-	platformSMS.Channel = notification.ChannelSMS
-	platformSMS.CredentialSource = "system"
-	phoneDispatch := &services.PhoneOTPDispatcher{Dispatch: container.ChannelDispatch, Redis: redisClient, Pending: otpRepo, Snapshot: &platformSMS, Policy: services.PhoneOTPPolicy{AllowedPrefixes: cfg.PhoneVerification.AllowedPrefixes, DailyBudgetMinor: cfg.PhoneVerification.DailyBudgetMinor, CostMinorPerSegment: cfg.PhoneVerification.CostMinorPerSegment, Currency: cfg.PhoneVerification.Currency}}
-	container.AuthService.(interface {
-		SetPhoneOTPDispatcher(interface {
-			DispatchPhoneVerificationOTP(context.Context, string, string, string) error
-		})
-	}).SetPhoneOTPDispatcher(phoneDispatch)
+	container.configurePhoneOTPDispatcher(cfg, redisClient, otpRepo)
 	container.ChannelDispatch.VerifySystemOwner = func(ctx context.Context, appID string) error {
 		app, err := repos.Application.GetByID(ctx, appID)
 		if err != nil || app == nil {
@@ -487,6 +482,16 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 		container.Validator,
 		logger,
 	)
+	container.ApplicationHandler.SetOwnerPhoneStatusResolver(func(ctx context.Context, ownerID string) (bool, error) {
+		if ownerID == "" {
+			return false, fmt.Errorf("owner verification unavailable")
+		}
+		owner, err := container.AuthService.GetCurrentUser(ctx, ownerID)
+		if err != nil || owner == nil {
+			return false, fmt.Errorf("owner verification unavailable")
+		}
+		return owner.PhoneVerified, nil
+	})
 	if err := container.ApplicationHandler.SetCodeSampleBaseURL(cfg.Server.PublicURL); err != nil {
 		return nil, err
 	}
@@ -526,6 +531,7 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 	)
 	container.PresenceHandler = handlers.NewPresenceHandler(
 		container.PresenceService,
+		repos.User,
 		logger,
 	)
 	container.AdminHandler = handlers.NewAdminHandler(
@@ -674,6 +680,8 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 			logger,
 		)
 
+		container.FileService.SetCleanupEnqueuer(filestore.NewCleanupQueue(container.RedisClient, logger))
+
 		if len(fsCfg.SigningKeys) > 0 {
 			ttl := time.Duration(fsCfg.SignedURLTTLSeconds) * time.Second
 			signer, sErr := filestore.NewSigner(ttl, fsCfg.SigningKeys...)
@@ -736,6 +744,7 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 			container.WorkflowService = services.NewWorkflowService(wfRepo, wfQueue, logger)
 			container.WorkflowHandler = handlers.NewWorkflowHandler(
 				container.WorkflowService,
+				repos.User,
 				container.Validator,
 				logger,
 			)
@@ -917,13 +926,48 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 			cfg.BizBilling.DefaultCurrency,
 			logger,
 		)
+		lifecycleGate := services.NewBizLifecycleGate(bizbillingrepo.NewLifecycleStateRepo(esClient))
+		container.BizOperationService = services.NewBizOperationService(esClient, logger)
+		container.BizOperationService.SetLifecycleGate(lifecycleGate)
+		creditSvc.SetOperationService(container.BizOperationService)
+		lifecycleSvc.SetOperationService(container.BizOperationService)
+		if guardedUsers, ok := repos.User.(interface {
+			SetBillingWriteGuard(repository.UserBillingWriteGuard)
+		}); ok {
+			guardedUsers.SetBillingWriteGuard(func(ctx context.Context, appID string) (bool, func(), error) {
+				ctx, done, err := services.BeginBizMutation(ctx, lifecycleGate, appID)
+				if err != nil {
+					return false, func() {}, err
+				}
+				state, stateErr := lifecycleGate.State(ctx, appID)
+				finish := func() {
+					if err := done(); err != nil {
+						logger.Warn("Customer writer permit needs reconciliation", zap.String("failure_code", "writer_release_pending"))
+					}
+				}
+				if stateErr != nil {
+					finish()
+					return false, func() {}, stateErr
+				}
+				return state.LifecycleVersion == 2, finish, nil
+			})
+		}
+		if authorizedUsers, ok := repos.User.(interface {
+			SetBillingBalanceAuthorizer(func(context.Context, *user.User) error)
+		}); ok {
+			authorizedUsers.SetBillingBalanceAuthorizer(creditSvc.VerifyUserBalanceReceipt)
+		}
+		lifecycleSvc.SetLifecycleGate(lifecycleGate)
+		creditSvc.SetLifecycleGate(lifecycleGate)
+		container.UserHandler.SetBillingBalanceReader(creditSvc.ReadUserBalance)
+		container.UserHandler.SetBillingBalanceWriter(creditSvc.SetUserBalance)
 		estimateSvc := services.NewBizEstimateService(bizStores, configSvc, lifecycleSvc, portalSvc, bizNotifier, logger)
 		couponSvc := services.NewBizCouponService(bizStores, logger)
 		contractSvc := services.NewBizContractService(bizStores, configSvc, portalSvc, bizNotifier, logger)
 		usageSvc := services.NewBizUsageService(bizStores, logger)
 		expenseSvc := services.NewBizExpenseService(bizStores, lifecycleSvc, logger)
 
-		analyticsSvc := services.NewBizAnalyticsService(bizStores, planSvc, logger)
+		analyticsSvc := services.NewBizAnalyticsService(bizStores, planSvc, logger, container.BizOperationService)
 		connectorSvc := services.NewBizConnectorService(bizStores, bizNotifier, logger)
 
 		// Handlers
@@ -941,9 +985,38 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 			Portal:    portalSvc,
 		}
 		container.BizBillingHandler = handlers.NewBizBillingHandler(bizSvcs, logger)
+		container.BizBillingHandler.SetLifecycleGate(lifecycleGate)
+		container.BizBillingHandler.SetOperationService(container.BizOperationService)
+		migrationSvc := services.NewBizMigrationService(esClient, lifecycleGate, container.BizOperationService, logger)
+		migrationSvc.SetNewCollectionEnabled(container.Config.BizBilling.NewCollectionEnabled)
+		container.BizBillingHandler.SetMigrationService(migrationSvc)
+		merchantAuthenticator := payment.NewBizRazorpayAuthenticator(nil)
+		container.BizGatewayConnections = services.NewBizGatewayConnectionService(esClient, lifecycleGate, connectionCodec, merchantAuthenticator.Authenticate, logger)
+		container.BizBillingHandler.SetMerchantService(container.BizGatewayConnections)
 		container.BizBillingHandler.SetAnalyticsService(analyticsSvc)
 		container.BizBillingHandler.SetConnectorService(connectorSvc)
 		container.BizPortalHandler = handlers.NewBizPortalHandler(bizSvcs, logger)
+		container.BizPortalHandler.SetOperationService(container.BizOperationService)
+		merchantGatewayFactory := payment.NewBizRazorpayFactory(container.BizGatewayConnections.Resolve, nil)
+		merchantGatewayFactory.SetAPIResolver(container.BizGatewayConnections.ResolveAPI)
+		container.BizCheckoutService = services.NewBizCheckoutService(esClient, lifecycleSvc, container.BizGatewayConnections, merchantGatewayFactory, logger)
+		container.BizCheckoutService.SetNewCollectionEnabled(container.Config.BizBilling.NewCollectionEnabled)
+		container.BizPortalHandler.SetCheckoutService(container.BizCheckoutService)
+		container.BizBillingHandler.SetCheckoutService(container.BizCheckoutService)
+		container.BizGatewayEventService = services.NewBizGatewayEventService(esClient, container.BizGatewayConnections, container.BizCheckoutService, logger)
+		container.BizRefundService = services.NewBizRefundService(esClient, lifecycleSvc, container.BizGatewayConnections, merchantGatewayFactory, logger)
+		lifecycleSvc.SetRefundService(container.BizRefundService)
+		container.BizGatewayEventService.SetRefundProcessor(container.BizRefundService)
+		container.BizRecurringService = services.NewBizRecurringService(esClient, lifecycleSvc, container.BizGatewayConnections, merchantGatewayFactory, logger)
+		container.BizRecurringService.SetNewCollectionEnabled(container.Config.BizBilling.NewCollectionEnabled)
+		lifecycleSvc.SetPeriodService(services.NewBizPeriodService(esClient, lifecycleSvc, container.BizRecurringService, logger))
+		container.BizGatewayEventService.SetRecurringProcessor(container.BizRecurringService)
+		container.BizBillingHandler.SetRecurringService(container.BizRecurringService)
+		container.BizPortalHandler.SetRecurringService(container.BizRecurringService)
+		container.BizBillingHandler.SetGatewayEventService(container.BizGatewayEventService)
+		container.BizBillingGatewayCallbackHandler = handlers.NewBizBillingGatewayCallbackHandler(container.BizGatewayEventService, logger)
+		outboxSvc := services.NewBizOutboxService(esClient, container.BizOperationService, bizNotifier, portalSvc, connectionCodec, logger)
+		container.BizBillingHandler.SetOutboxService(outboxSvc)
 
 		// Route biz-invoice gateway payments from the Razorpay webhook.
 		if container.PaymentHandler != nil {
@@ -957,6 +1030,11 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 		)
 		schedCtx, schedCancel := context.WithCancel(context.Background())
 		scheduler.Start(schedCtx)
+		container.BizOperationService.Start(schedCtx)
+		container.BizGatewayEventService.Start(schedCtx)
+		container.BizRefundService.Start(schedCtx)
+		container.BizRecurringService.Start(schedCtx)
+		outboxSvc.Start(schedCtx)
 		container.bizSchedulerCancel = schedCancel
 
 		logger.Info("Business Billing module enabled")
@@ -986,8 +1064,6 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 		senderResolver.MetaSecret = cfg.Providers.MetaWhatsApp.AppSecret
 		senderResolver.Connections = container.ChannelConnections
 		senderResolver.Notifications = repos.Notification
-		senderResolver.TwilioAccount = cfg.Providers.WhatsApp.AccountSID
-		senderResolver.TwilioSecret = cfg.Providers.WhatsApp.AuthToken
 		waRepo := repository.NewWhatsAppRepository(dbManager.Client.GetClient(), logger)
 		container.WhatsAppService = services.NewWhatsAppService(
 			waRepo,
@@ -1063,41 +1139,16 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 		}); ok {
 			configurer.SetChannelConnections(container.ChannelConnections)
 		}
-		container.TwilioContentStatusHandler = handlers.NewTwilioContentStatusHandler(
-			container.WhatsAppRichTemplateService,
-			logger,
-		)
-		container.TwilioContentStatusHandler.Connections = container.ChannelConnections
-		// Inbound Twilio WhatsApp webhook (replies, button taps).
-		// Signature validation uses the system-level Twilio auth token; per-app
-		// auth tokens are not currently surfaced to the inbound webhook because
-		// Twilio signs with the account that owns the configured webhook URL,
-		// which in self-hosted FRN is always the system account.
-		if container.WhatsAppService != nil {
-			container.TwilioInboundWebhookHandler = handlers.NewTwilioInboundWebhookHandler(
-				container.WhatsAppService,
-				repos.Application,
-				cfg.Providers.WhatsApp.AuthToken,
-				logger,
-			)
-		}
-		container.TwilioInboundWebhookHandler.SetSenderResolver(senderResolver, cfg.Server.PublicURL)
-		container.TwilioInboundWebhookHandler.Dispatch = container.ChannelDispatch
-		if finder, ok := richTplRepo.(interface {
-			FindByTwilioContentSID(context.Context, string) (*whatsapp.RichTemplate, error)
-		}); ok {
-			container.TwilioContentStatusHandler.SetVerifier(repos.Application, finder, cfg.Providers.WhatsApp.AccountSID, cfg.Providers.WhatsApp.AuthToken, cfg.Server.PublicURL)
-		}
 		if processor, ok := container.WhatsAppService.(whatsapp.EventProcessor); ok {
-			container.TwilioContentStatusHandler.SetEventProcessor(processor)
 			if configurer, ok := container.WhatsAppService.(whatsapp.TemplateEventConfigurer); ok {
 				configurer.SetTemplateStatusApplier(func(ctx context.Context, b *whatsapp.InboundSenderBinding, e *whatsapp.TemplateStatusEvent) error {
 					ctx = context.WithValue(ctx, whatsapp.CallbackAppKey, b.AppID)
 					ctx = channelconnection.WithEnvironment(ctx, b.EnvironmentID)
 					var err error
-					if b.Provider == "twilio" {
-						err = container.WhatsAppRichTemplateService.ApplyTwilioStatus(ctx, e.TemplateID, e.Status, e.Reason)
-					} else {
+					if b.Provider != "meta" {
+						return channelconnection.ErrProviderRetired
+					}
+					{
 						err = container.WhatsAppRichTemplateService.ApplyMetaStatus(ctx, b.AccountID, e.TemplateID, e.Status, e.Reason)
 					}
 					if err != nil {
@@ -1154,28 +1205,9 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 			if cfg.Messaging.MetaEnabled == nil {
 				container.ClickRedirectHandler = nil
 				container.MetaWebhookHandler = nil
-				container.TwilioInboundWebhookHandler = nil
-				container.TwilioContentStatusHandler = nil
 			}
 		}
 		logger.Info("Messaging callback recovery initialized")
-	}
-
-	// ── Twilio Content Templates ──
-	// Twilio Content Templates (WhatsApp message templates) belong to the Twilio
-	// account that owns the WhatsApp Business phone number. That is providers.whatsapp,
-	// NOT providers.twilio (which is the SMS-only account and may be a different
-	// Twilio account entirely). Using the wrong credentials causes 401 from content.twilio.com.
-	if cfg.Providers.WhatsApp.AccountSID != "" && cfg.Providers.WhatsApp.AuthToken != "" {
-		container.TwilioTemplateHandler = handlers.NewTwilioTemplateHandler(
-			repos.Application,
-			container.SSEBroadcaster,
-			cfg.Providers.WhatsApp.AccountSID,
-			cfg.Providers.WhatsApp.AuthToken,
-			logger,
-		)
-		logger.Info("Twilio Content Template management enabled")
-		container.TwilioTemplateHandler.Connections = container.ChannelConnections
 	}
 
 	// ── Phase 6: Multi-Environment (feature-gated) ──
@@ -1187,7 +1219,7 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 			wfRepoInst := repository.NewWorkflowRepository(dbManager.Client.GetClient(), logger)
 			wfRepo = wfRepoInst
 		}
-		container.EnvironmentService = usecases.NewEnvironmentService(envRepo, repos.Template, wfRepo, logger)
+		container.EnvironmentService = usecases.NewCoordinatedEnvironmentService(envRepo, repos.Template, wfRepo, logger, sharedredis.PromotionLease{Client: container.RedisClient})
 		container.EnvironmentHandler = handlers.NewEnvironmentHandler(
 			container.EnvironmentService,
 			container.Validator,
@@ -1198,6 +1230,8 @@ func NewContainer(cfg *config.Config, logger *zap.Logger) (*Container, error) {
 
 	// ── Cross-App Resource Linking (after all feature-gated services) ──
 	container.ResourceLinkRepo = repository.NewResourceLinkRepository(dbManager.Client.GetClient(), logger)
+	container.NotificationService.(*usecases.NotificationService).SetTemplateLinks(container.ResourceLinkRepo)
+	container.QuickSendService.SetTemplateLinks(container.ResourceLinkRepo)
 	cascadeDeleter := services.NewCascadeDeleter(container.ResourceLinkRepo, dbManager.Client.GetClient(), repos.Application, logger)
 	container.ApplicationService.(*services.ApplicationServiceImpl).SetCascadeDeleter(cascadeDeleter)
 	services.SetAuthCascadeDeleter(container.AuthService, cascadeDeleter)
@@ -1271,4 +1305,23 @@ func (c *Container) Close() error {
 		return c.DatabaseManager.Close()
 	}
 	return nil
+}
+
+func (container *Container) configurePhoneOTPDispatcher(cfg *config.Config, redisClient *redis.Client, otpRepo repository.OTPRepository) {
+	var platformSMS channelconnection.Snapshot
+	if msg91 := container.ChannelConnections.System[notification.Channel("msg91_sms")]; msg91 != nil {
+		platformSMS = *msg91
+	} else if sms := container.ChannelConnections.System[notification.ChannelSMS]; sms != nil {
+		platformSMS = *sms
+	}
+	platformSMS.AppID = "__platform_auth"
+	platformSMS.EnvironmentID = cfg.App.Environment
+	platformSMS.Channel = notification.ChannelSMS
+	platformSMS.CredentialSource = "system"
+	phoneDispatch := &services.PhoneOTPDispatcher{Dispatch: container.ChannelDispatch, Redis: redisClient, Pending: otpRepo, Snapshot: &platformSMS, Policy: services.PhoneOTPPolicy{AllowedPrefixes: cfg.PhoneVerification.AllowedPrefixes, DailyBudgetMinor: cfg.PhoneVerification.DailyBudgetMinor, CostMinorPerSegment: cfg.PhoneVerification.CostMinorPerSegment, Currency: cfg.PhoneVerification.Currency}}
+	container.AuthService.(interface {
+		SetPhoneOTPDispatcher(interface {
+			DispatchPhoneVerificationOTP(context.Context, string, string, string) error
+		})
+	}).SetPhoneOTPDispatcher(phoneDispatch)
 }

@@ -15,7 +15,10 @@ var (
 	ErrCannotCancelSent      = errors.New("cannot cancel already sent notification")
 	ErrCannotRetry           = errors.New("notification cannot be retried")
 	ErrMaxRetriesExceeded    = errors.New("maximum retry attempts exceeded")
+	ErrWorkflowTiming        = errors.New("after-send workflows require an immediate notification without repeats")
+	ErrScheduledWorkflow     = errors.New("workflow broadcasts run immediately. Remove the workflow or scheduled_at")
 	ErrInvalidScheduleTime   = errors.New("invalid schedule time")
+	ErrInvalidRecurrence     = errors.New("invalid recurrence rule")
 	ErrRateLimitExceeded     = errors.New("user exceeded daily notification limit")
 	ErrDNDEnabled            = errors.New("user has Do Not Disturb enabled")
 	ErrQuietHours            = errors.New("user is in quiet hours, only critical notifications allowed")
@@ -43,12 +46,19 @@ var (
 
 // IsValidationError checks if an error is a validation error
 func IsValidationError(err error) bool {
+	var admission *AdmissionError
+	if errors.As(err, &admission) {
+		return true
+	}
 	return errors.Is(err, ErrInvalidAppID) ||
 		errors.Is(err, ErrInvalidUserID) ||
 		errors.Is(err, ErrInvalidChannel) ||
 		errors.Is(err, ErrInvalidPriority) ||
 		errors.Is(err, ErrEmptyContent) ||
+		errors.Is(err, ErrWorkflowTiming) ||
+		errors.Is(err, ErrScheduledWorkflow) ||
 		errors.Is(err, ErrInvalidScheduleTime) ||
+		errors.Is(err, ErrInvalidRecurrence) ||
 		errors.Is(err, ErrInvalidNotificationID) ||
 		errors.Is(err, ErrInvalidStatus) ||
 		errors.Is(err, ErrTemplateRequired) ||
@@ -60,5 +70,8 @@ func IsValidationError(err error) bool {
 		errors.Is(err, ErrAttachmentTooLarge) ||
 		errors.Is(err, ErrInvalidFileID) ||
 		errors.Is(err, ErrTooManyActions) ||
-		errors.Is(err, ErrInvalidAction)
+		errors.Is(err, ErrInvalidAction) ||
+		errors.Is(err, ErrTooManyFields) ||
+		errors.Is(err, ErrInvalidField) ||
+		errors.Is(err, ErrInvalidPoll)
 }

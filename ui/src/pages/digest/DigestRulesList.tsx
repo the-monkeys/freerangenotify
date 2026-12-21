@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { automationMenuClass, automationTriggerClass } from '../../lib/automation-select';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { digestRulesAPI, applicationsAPI, notificationsAPI, templatesAPI } from '../../services/api';
 import type { DigestRule, DigestRuleStatus, CreateDigestRuleRequest, Application, Notification, Template } from '../../types';
 import { useApiQuery } from '../../hooks/use-api-query';
+import { useAuth } from '../../contexts/AuthContext';
 import ResourcePicker from '../../components/ResourcePicker';
 import SkeletonTable from '../../components/SkeletonTable';
 import EmptyState from '../../components/EmptyState';
@@ -39,7 +41,9 @@ import { toast } from 'sonner';
 
 interface DigestRulesListProps {
     apiKey?: string;
+    appId?: string;
     embedded?: boolean;
+    canWrite?: boolean;
 }
 
 const CHANNELS = ['email', 'sms', 'push', 'webhook', 'in_app', 'sse'] as const;
@@ -64,7 +68,7 @@ const DigestedNotificationsPanel: React.FC<{
     return (
         <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
-                Notifications batched and delivered by this digest rule (status=digested, metadata.digest_key={digestKey})
+                Notifications batched and delivered by this digest rule.
             </p>
             {loading ? (
                 <div className="py-8 text-center text-muted-foreground">Loading…</div>
@@ -109,7 +113,9 @@ const DigestedNotificationsPanel: React.FC<{
     );
 };
 
-const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, embedded }) => {
+const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, appId, embedded, canWrite: scopedCanWrite }) => {
+    const { user } = useAuth();
+    const formId = useId();
     const [ownApiKey, setOwnApiKey] = useState<string | null>(
         propApiKey || localStorage.getItem('last_api_key')
     );
@@ -117,6 +123,20 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
         localStorage.getItem('last_app_id')
     );
     const apiKey = propApiKey || ownApiKey;
+    const scopeAppId = appId || selectedAppId;
+    const { data: standaloneApp } = useApiQuery(
+        () => applicationsAPI.get(scopeAppId!),
+        [scopeAppId, user?.user_id],
+        {
+            enabled: scopedCanWrite === undefined && !!scopeAppId && !!user,
+            cacheKey: `digest-rule-app-role-${user?.user_id}-${scopeAppId}`,
+            staleTime: 0,
+        },
+    );
+    const resolvedApp = standaloneApp?.app_id === scopeAppId ? standaloneApp : null;
+    const role = resolvedApp?.role;
+    const canWrite = scopedCanWrite ?? (role === 'owner' || role === 'admin' || role === 'editor'
+        || (!role && !!user && resolvedApp?.admin_user_id === user.user_id));
 
     const [page, setPage] = useState(1);
     const offset = (page - 1) * PAGE_SIZE;
@@ -160,6 +180,11 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
     // Run history (digested notifications)
     const [viewingRule, setViewingRule] = useState<DigestRule | null>(null);
 
+    const [showRequiredErrors, setShowRequiredErrors] = useState(false);
+    const missingName = showRequiredErrors && !formName.trim();
+    const missingKey = showRequiredErrors && !formKey.trim();
+    const missingTemplate = showRequiredErrors && !formTemplateId;
+
     const handleAppSelect = async (appId: string | null) => {
         if (!appId) return;
         try {
@@ -183,6 +208,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
         setFormChannel('email');
         setFormTemplateId('');
         setFormMaxBatch(50);
+        setShowRequiredErrors(false);
         setShowEditor(true);
     };
 
@@ -194,6 +220,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
         setFormChannel(rule.channel);
         setFormTemplateId(rule.template_id);
         setFormMaxBatch(rule.max_batch);
+        setShowRequiredErrors(false);
         setShowEditor(true);
     };
 
@@ -210,8 +237,17 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
     }, [showEditor, propApiKey, ownApiKey]);
 
     const handleSave = async () => {
-        if (!apiKey || !formName.trim() || !formKey.trim() || !formTemplateId) {
-            toast.error('Name, Digest Key, and Template are required');
+        if (!canWrite) return;
+        if (!apiKey) {
+            toast.error('Select an application before saving a rule.');
+            return;
+        }
+        const missing = !formName.trim() ? 'name' : !formKey.trim() ? 'key' : !formTemplateId ? 'template' : null;
+        if (missing) {
+            setShowRequiredErrors(true);
+            const field = document.getElementById(`${formId}-${missing}`);
+            field?.focus({ preventScroll: true });
+            field?.scrollIntoView({ block: 'center', inline: 'nearest' });
             return;
         }
         setSaving(true);
@@ -240,15 +276,19 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
             }
             setShowEditor(false);
             refetch();
-        } catch {
-            toast.error('Failed to save digest rule');
+        } catch (error) {
+            const response = (error as { response?: { status?: number; data?: { error?: unknown } } } | null)?.response;
+            const detail = response?.data?.error;
+            const actionable = typeof response?.status === 'number' && response.status >= 400 && response.status < 500
+                && typeof detail === 'string' && detail.trim().length > 0 && detail.length <= 400;
+            toast.error(actionable ? detail : 'Failed to save digest rule');
         } finally {
             setSaving(false);
         }
     };
 
     const handleDelete = async () => {
-        if (!apiKey || !deleteTarget) return;
+        if (!canWrite || !apiKey || !deleteTarget) return;
         try {
             await digestRulesAPI.delete(apiKey, deleteTarget.id);
             toast.success('Digest rule deleted');
@@ -260,7 +300,7 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
     };
 
     const handleToggleStatus = async (rule: DigestRule) => {
-        if (!apiKey) return;
+        if (!canWrite || !apiKey) return;
         const newStatus: DigestRuleStatus = rule.status === 'active' ? 'inactive' : 'active';
         try {
             await digestRulesAPI.update(apiKey, rule.id, { status: newStatus });
@@ -304,10 +344,10 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
                             <Timer className="h-5 w-5 text-muted-foreground" />
                             <h1 className="text-2xl font-semibold text-foreground">Digest Rules</h1>
                         </div>
-                        <Button onClick={openCreate}>
+                        {canWrite && <Button onClick={openCreate}>
                             <Plus className="h-4 w-4 mr-2" />
                             New Rule
-                        </Button>
+                        </Button>}
                     </div>
 
                     {/* App picker (standalone only) */}
@@ -367,10 +407,10 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
             {embedded && (
                 <div className="flex items-center justify-between">
                     <p className="text-sm text-muted-foreground">{total} rule{total !== 1 ? 's' : ''}</p>
-                    <Button size="sm" onClick={openCreate}>
+                    {canWrite && <Button size="sm" className="min-h-11" onClick={openCreate}>
                         <Plus className="h-4 w-4 mr-1.5" />
                         New Rule
-                    </Button>
+                    </Button>}
                 </div>
             )}
 
@@ -380,8 +420,8 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
             ) : rules.length === 0 ? (
                 <EmptyState
                     title="No digest rules"
-                    description="Create a digest rule to aggregate notifications over a time window"
-                    action={{ label: 'New Rule', onClick: openCreate }}
+                    description={canWrite ? 'Create a digest rule to aggregate notifications over a time window' : 'No rules have been created for this application.'}
+                    action={canWrite ? { label: 'New Rule', onClick: openCreate } : undefined}
                 />
             ) : (
                 <>
@@ -399,56 +439,70 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {rules.map((rule) => (
-                                    <TableRow key={rule.id}>
-                                        <TableCell className="font-medium">{rule.name}</TableCell>
-                                        <TableCell className="font-mono text-xs text-muted-foreground">
-                                            {rule.digest_key}
-                                        </TableCell>
-                                        <TableCell className="text-sm">{rule.window}</TableCell>
-                                        <TableCell>
-                                            <Badge variant="secondary">{rule.channel}</Badge>
-                                        </TableCell>
-                                        <TableCell>
-                                            <Badge
-                                                variant={rule.status === 'active' ? 'default' : 'outline'}
-                                                className="cursor-pointer"
-                                                onClick={() => handleToggleStatus(rule)}
-                                            >
-                                                {rule.status}
-                                            </Badge>
-                                        </TableCell>
-                                        <TableCell className="text-xs text-muted-foreground">
-                                            {timeAgo(rule.updated_at)}
-                                        </TableCell>
-                                        <TableCell>
-                                            <DropdownMenu>
-                                                <DropdownMenuTrigger asChild>
-                                                    <Button variant="ghost" size="sm">
-                                                        <MoreHorizontal className="h-4 w-4" />
-                                                    </Button>
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuContent align="end">
-                                                    <DropdownMenuItem onClick={() => setViewingRule(rule)}>
-                                                        <List className="h-3.5 w-3.5 mr-2" />
-                                                        View digested notifications
-                                                    </DropdownMenuItem>
-                                                    <DropdownMenuItem onClick={() => openEdit(rule)}>
-                                                        <Pencil className="h-3.5 w-3.5 mr-2" />
-                                                        Edit
-                                                    </DropdownMenuItem>
-                                                    <DropdownMenuItem
-                                                        className="text-destructive"
-                                                        onClick={() => setDeleteTarget(rule)}
+                                {rules.map((rule) => {
+                                    const linked = Boolean(scopeAppId && rule.app_id && rule.app_id !== scopeAppId);
+                                    const status = <Badge variant={rule.status === 'active' ? 'default' : 'outline'}>{rule.status}</Badge>;
+                                    return (
+                                        <TableRow key={rule.id}>
+                                            <TableCell className="font-medium">
+                                                {rule.name}
+                                                {linked && <span className="block text-xs font-normal text-muted-foreground">Linked · read-only</span>}
+                                            </TableCell>
+                                            <TableCell className="font-mono text-xs text-muted-foreground">
+                                                {rule.digest_key}
+                                            </TableCell>
+                                            <TableCell className="text-sm">{rule.window}</TableCell>
+                                            <TableCell>
+                                                <Badge variant="secondary">{rule.channel}</Badge>
+                                            </TableCell>
+                                            <TableCell>
+                                                {linked || !canWrite ? status : (
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        className="min-h-11 min-w-11"
+                                                        aria-label={`Enable digest rule ${rule.name}`}
+                                                        aria-pressed={rule.status === 'active'}
+                                                        onClick={() => handleToggleStatus(rule)}
                                                     >
-                                                        <Trash2 className="h-3.5 w-3.5 mr-2" />
-                                                        Delete
-                                                    </DropdownMenuItem>
-                                                </DropdownMenuContent>
-                                            </DropdownMenu>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
+                                                        {status}
+                                                    </Button>
+                                                )}
+                                            </TableCell>
+                                            <TableCell className="text-xs text-muted-foreground">
+                                                {timeAgo(rule.updated_at)}
+                                            </TableCell>
+                                            <TableCell>
+                                                {!linked && (
+                                                    <DropdownMenu>
+                                                        <DropdownMenuTrigger asChild>
+                                                            <Button type="button" variant="ghost" size="icon" className="h-11 w-11" aria-label={`Actions for ${rule.name}`}>
+                                                                <MoreHorizontal className="h-4 w-4" />
+                                                            </Button>
+                                                        </DropdownMenuTrigger>
+                                                        <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-2rem)]">
+                                                            <DropdownMenuItem className="min-h-11" onClick={() => setViewingRule(rule)}>
+                                                                <List className="h-3.5 w-3.5 mr-2" />
+                                                                View digested notifications
+                                                            </DropdownMenuItem>
+                                                            {canWrite && <DropdownMenuItem className="min-h-11" onClick={() => openEdit(rule)}>
+                                                                <Pencil className="h-3.5 w-3.5 mr-2" />
+                                                                Edit
+                                                            </DropdownMenuItem>}
+                                                            {canWrite && <DropdownMenuItem
+                                                                className="min-h-11 text-destructive"
+                                                                onClick={() => setDeleteTarget(rule)}
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5 mr-2" />
+                                                                Delete
+                                                            </DropdownMenuItem>}
+                                                        </DropdownMenuContent>
+                                                    </DropdownMenu>
+                                                )}
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })}
                             </TableBody>
                         </Table>
                     </div>
@@ -480,32 +534,37 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
 
             {/* Editor Panel */}
             <SlidePanel
-                open={showEditor}
+                open={canWrite && showEditor}
                 onClose={() => setShowEditor(false)}
                 title={editingRule ? 'Edit Digest Rule' : 'New Digest Rule'}
             >
                 <div className="space-y-4">
                     <div className="space-y-2">
-                        <Label>Name <span className="text-destructive">*</span></Label>
-                        <Input value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="e.g., Comment Digest" />
+                        <Label htmlFor={`${formId}-name`}> Name <span className="text-destructive">*</span></Label>
+                        <Input id={`${formId}-name`} value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="e.g., Comment Digest" className="min-h-11" aria-required="true" aria-invalid={missingName || undefined} aria-describedby={missingName ? `${formId}-name-error` : undefined} />
+                        {missingName && <p id={`${formId}-name-error`} className="text-sm text-destructive">Enter a name for this rule.</p>}
                     </div>
                     <div className="space-y-2">
-                        <Label>Digest Key <span className="text-destructive">*</span></Label>
-                        <Input value={formKey} onChange={(e) => setFormKey(e.target.value)} placeholder="e.g., comments" className="font-mono" />
+                        <Label htmlFor={`${formId}-key`}> Digest Key <span className="text-destructive">*</span></Label>
+                        <Input id={`${formId}-key`} value={formKey} onChange={(e) => setFormKey(e.target.value)} placeholder="e.g., comments" className="font-mono min-h-11" aria-required="true" aria-invalid={missingKey || undefined} aria-describedby={missingKey ? `${formId}-key-error` : undefined} />
+                        {missingKey && <p id={`${formId}-key-error`} className="text-sm text-destructive">Enter a digest key to group notifications.</p>}
                         <p className="text-xs text-muted-foreground">Notifications with this key will be grouped together</p>
                     </div>
                     <div className="space-y-2">
-                        <Label>Window</Label>
-                        <Input value={formWindow} onChange={(e) => setFormWindow(e.target.value)} placeholder="e.g., 5m, 1h" className="font-mono" />
+                        <Label htmlFor={`${formId}-window`}> Window</Label>
+                        <Input id={`${formId}-window`} value={formWindow} onChange={(e) => setFormWindow(e.target.value)} placeholder="e.g., 5m, 1h" className="font-mono min-h-11" />
                         <p className="text-xs text-muted-foreground">Time window for batching (e.g. 5m, 1h, 30s)</p>
                     </div>
                     <div className="space-y-2">
-                        <Label>Channel</Label>
-                        <Select value={formChannel} onValueChange={setFormChannel}>
-                            <SelectTrigger>
+                        <Label htmlFor={`${formId}-channel`}> Channel</Label>
+                        <Select value={formChannel} onValueChange={value => {
+                            setFormChannel(value);
+                            if (value !== formChannel) setFormTemplateId('');
+                        }}>
+                            <SelectTrigger id={`${formId}-channel`} className={automationTriggerClass}>
                                 <SelectValue />
                             </SelectTrigger>
-                            <SelectContent>
+                            <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                 {CHANNELS.map(ch => (
                                     <SelectItem key={ch} value={ch}>{ch}</SelectItem>
                                 ))}
@@ -513,46 +572,47 @@ const DigestRulesList: React.FC<DigestRulesListProps> = ({ apiKey: propApiKey, e
                         </Select>
                     </div>
                     <div className="space-y-2">
-                        <Label>Template <span className="text-destructive">*</span></Label>
+                        <Label htmlFor={`${formId}-template`}> Template <span className="text-destructive">*</span></Label>
                         <Select value={formTemplateId} onValueChange={setFormTemplateId} disabled={loadingTemplates}>
-                            <SelectTrigger>
+                            <SelectTrigger id={`${formId}-template`} className={automationTriggerClass} aria-required="true" aria-invalid={missingTemplate || undefined} aria-describedby={missingTemplate ? `${formId}-template-error` : undefined}>
                                 <SelectValue placeholder="Select a template" />
                             </SelectTrigger>
-                            <SelectContent>
+                            <SelectContent position="popper" align="start" collisionPadding={12} className={automationMenuClass}>
                                 {filteredTemplates.map((tpl) => (
                                     <SelectItem key={tpl.id} value={tpl.id}>
                                         {tpl.name} ({tpl.channel})
                                     </SelectItem>
                                 ))}
                                 {filteredTemplates.length === 0 && (
-                                    <SelectItem value={formTemplateId || 'custom'}>
+                                    <SelectItem value={formTemplateId || '__no_templates__'} disabled={!formTemplateId}>
                                         {loadingTemplates ? 'Loading...' : 'No templates for this channel'}
                                     </SelectItem>
                                 )}
                             </SelectContent>
                         </Select>
                         <p className="text-xs text-muted-foreground">Templates are filtered by the selected channel.</p>
+                        {missingTemplate && <p id={`${formId}-template-error`} className="text-sm text-destructive">Choose a template for this channel.</p>}
                         {formTemplateId && !templates.find(t => t.id === formTemplateId) && (
                             <p className="text-xs text-amber-600">Using custom template ID: {formTemplateId}</p>
                         )}
                     </div>
                     <div className="space-y-2">
-                        <Label>Max Batch Size</Label>
-                        <Input type="number" value={formMaxBatch} onChange={(e) => setFormMaxBatch(Number(e.target.value))} min={1} max={1000} />
+                        <Label htmlFor={`${formId}-max-batch`}> Max Batch Size</Label>
+                        <Input id={`${formId}-max-batch`} className="min-h-11" type="number" value={formMaxBatch} onChange={(e) => setFormMaxBatch(Number(e.target.value))} min={1} max={1000} />
                     </div>
                     <div className="flex items-center gap-2 pt-2">
-                        <Button onClick={handleSave} disabled={saving}>
+                        <Button type="button" className="min-h-11" onClick={handleSave} disabled={saving || loadingTemplates}>
                             {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                             {editingRule ? 'Update' : 'Create'}
                         </Button>
-                        <Button variant="outline" onClick={() => setShowEditor(false)}>Cancel</Button>
+                        <Button type="button" className="min-h-11" variant="outline" onClick={() => setShowEditor(false)}>Cancel</Button>
                     </div>
                 </div>
             </SlidePanel>
 
             {/* Delete Confirmation */}
             <ConfirmDialog
-                open={!!deleteTarget}
+                open={canWrite && !!deleteTarget}
                 onOpenChange={(open) => !open && setDeleteTarget(null)}
                 onConfirm={handleDelete}
                 title="Delete Digest Rule"

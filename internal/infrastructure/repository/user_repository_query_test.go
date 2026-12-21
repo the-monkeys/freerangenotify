@@ -4,8 +4,17 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
+	"github.com/the-monkeys/freerangenotify/internal/infrastructure/esfilter"
 )
+
+// Environment scope must apply to both owned and linked users, outside the OR.
+func requireUserScope(t *testing.T, must []map[string]any, environment string, count int) {
+	t.Helper()
+	require.Len(t, must, count)
+	require.Equal(t, esfilter.Environment(environment), must[1])
+}
 
 func TestBuildUserQuery_AppIDOnly(t *testing.T) {
 	repo := &UserRepository{}
@@ -16,7 +25,7 @@ func TestBuildUserQuery_AppIDOnly(t *testing.T) {
 	boolQ := query["bool"].(map[string]interface{})
 	must := boolQ["must"].([]map[string]interface{})
 
-	assert.Len(t, must, 1)
+	requireUserScope(t, must, filter.EnvironmentID, 2)
 	term := must[0]["term"].(map[string]interface{})
 	assert.Equal(t, "app-1", term["app_id"])
 }
@@ -33,8 +42,7 @@ func TestBuildUserQuery_LinkedUserIDs(t *testing.T) {
 	boolQ := query["bool"].(map[string]interface{})
 	must := boolQ["must"].([]map[string]interface{})
 
-	// First (and only) must clause should be the bool.should for app_id OR linked user_ids
-	assert.Len(t, must, 1)
+	requireUserScope(t, must, filter.EnvironmentID, 2)
 
 	innerBool := must[0]["bool"].(map[string]interface{})
 	should := innerBool["should"].([]map[string]interface{})
@@ -58,6 +66,7 @@ func TestBuildUserQuery_LinkedUserIDs_WithOtherFilters(t *testing.T) {
 	filter := user.UserFilter{
 		AppID:         "target-app",
 		LinkedUserIDs: []string{"user-1"},
+		EnvironmentID: "development",
 		Email:         "test@example.com",
 		Timezone:      "UTC",
 	}
@@ -67,19 +76,18 @@ func TestBuildUserQuery_LinkedUserIDs_WithOtherFilters(t *testing.T) {
 	boolQ := query["bool"].(map[string]interface{})
 	must := boolQ["must"].([]map[string]interface{})
 
-	// Should have 3 must clauses: the bool.should + email + timezone
-	assert.Len(t, must, 3)
+	requireUserScope(t, must, filter.EnvironmentID, 4)
 
 	// First is the bool.should for linked IDs
 	innerBool := must[0]["bool"].(map[string]interface{})
 	assert.NotNil(t, innerBool["should"])
 
 	// Email filter
-	emailTerm := must[1]["term"].(map[string]interface{})
+	emailTerm := must[2]["term"].(map[string]interface{})
 	assert.Equal(t, "test@example.com", emailTerm["email"])
 
 	// Timezone filter
-	tzTerm := must[2]["term"].(map[string]interface{})
+	tzTerm := must[3]["term"].(map[string]interface{})
 	assert.Equal(t, "UTC", tzTerm["timezone"])
 }
 
@@ -96,7 +104,7 @@ func TestBuildUserQuery_EmptyLinkedUserIDs_FallsBackToAppID(t *testing.T) {
 	must := boolQ["must"].([]map[string]interface{})
 
 	// With empty LinkedUserIDs, should fall back to simple term filter
-	assert.Len(t, must, 1)
+	requireUserScope(t, must, filter.EnvironmentID, 2)
 	term := must[0]["term"].(map[string]interface{})
 	assert.Equal(t, "my-app", term["app_id"])
 }
@@ -137,13 +145,12 @@ func TestBuildUserQuery_ExternalID(t *testing.T) {
 	boolQ := query["bool"].(map[string]interface{})
 	must := boolQ["must"].([]map[string]interface{})
 
-	// Should have 2 must clauses: app_id + external_id
-	assert.Len(t, must, 2)
+	requireUserScope(t, must, filter.EnvironmentID, 3)
 
 	appTerm := must[0]["term"].(map[string]interface{})
 	assert.Equal(t, "app-1", appTerm["app_id"])
 
-	extTerm := must[1]["term"].(map[string]interface{})
+	extTerm := must[2]["term"].(map[string]interface{})
 	assert.Equal(t, "monkeys-user-123", extTerm["external_id"])
 }
 
@@ -160,8 +167,9 @@ func TestBuildUserQuery_ExternalID_WithEmail(t *testing.T) {
 	boolQ := query["bool"].(map[string]interface{})
 	must := boolQ["must"].([]map[string]interface{})
 
-	// Should have 3 must clauses: app_id + email + external_id
-	assert.Len(t, must, 3)
+	requireUserScope(t, must, filter.EnvironmentID, 4)
+	assert.Equal(t, map[string]any{"email": filter.Email}, must[2]["term"])
+	assert.Equal(t, map[string]any{"external_id": filter.ExternalID}, must[3]["term"])
 }
 
 func TestBuildUserQuery_Search(t *testing.T) {
@@ -176,14 +184,14 @@ func TestBuildUserQuery_Search(t *testing.T) {
 	boolQ := query["bool"].(map[string]interface{})
 	must := boolQ["must"].([]map[string]interface{})
 
-	assert.Len(t, must, 2)
+	requireUserScope(t, must, filter.EnvironmentID, 3)
 
 	appTerm := must[0]["term"].(map[string]interface{})
 	assert.Equal(t, "app-1", appTerm["app_id"])
 
-	searchBool := must[1]["bool"].(map[string]interface{})
+	searchBool := must[2]["bool"].(map[string]interface{})
 	should := searchBool["should"].([]map[string]interface{})
-	assert.Len(t, should, 5)
+	assert.Len(t, should, 6)
 	assert.Equal(t, 1, searchBool["minimum_should_match"])
 
 	emailWildcard := should[0]["wildcard"].(map[string]interface{})
@@ -203,7 +211,8 @@ func TestBuildUserQuery_Search_EscapesWildcards(t *testing.T) {
 	query := q["query"].(map[string]interface{})
 	boolQ := query["bool"].(map[string]interface{})
 	must := boolQ["must"].([]map[string]interface{})
-	searchBool := must[1]["bool"].(map[string]interface{})
+	requireUserScope(t, must, filter.EnvironmentID, 3)
+	searchBool := must[2]["bool"].(map[string]interface{})
 	should := searchBool["should"].([]map[string]interface{})
 	emailWildcard := should[0]["wildcard"].(map[string]interface{})
 	emailClause := emailWildcard["email"].(map[string]interface{})

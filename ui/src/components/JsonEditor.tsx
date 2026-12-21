@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useId } from 'react';
 import { Textarea } from './ui/textarea';
 
 interface JsonEditorProps {
@@ -10,6 +10,8 @@ interface JsonEditorProps {
     rows?: number;
     required?: boolean;
     disabled?: boolean;
+    /** When supplied, the parent validates both syntax and the expected data shape. */
+    validationError?: string | null;
 }
 
 const JsonEditor: React.FC<JsonEditorProps> = ({
@@ -21,10 +23,14 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
     rows = 6,
     required = false,
     disabled = false,
+    validationError,
 }) => {
-    const [error, setError] = useState<string | null>(null);
+    const fieldId = useId();
+    const [syntaxError, setError] = useState<string | null>(null);
+    const error = validationError === undefined ? syntaxError : validationError;
 
     const handleBlur = useCallback(() => {
+        if (validationError) return;
         if (!value.trim()) {
             setError(null);
             return;
@@ -37,27 +43,31 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
         } catch (e: any) {
             setError(`Invalid JSON: ${e.message}`);
         }
-    }, [value, onChange]);
+    }, [value, onChange, validationError]);
 
     return (
         <div className="space-y-1.5">
             {label && (
-                <label className="text-sm font-medium text-foreground">
+                <label htmlFor={fieldId} className="text-sm font-medium text-foreground">
                     {label}
                     {required && <span className="text-destructive ml-0.5">*</span>}
                 </label>
             )}
             <Textarea
+                id={fieldId}
+                aria-required={required || undefined}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error || hint ? `${fieldId}-description` : undefined}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 onBlur={handleBlur}
                 placeholder={placeholder}
                 rows={rows}
                 disabled={disabled}
-                className={`font-mono text-sm ${error ? 'border-destructive ring-destructive/20' : ''}`}
+                className={`field-sizing-fixed font-mono text-sm ${error ? 'border-destructive ring-destructive/20' : ''}`}
             />
-            {error && <p className="text-xs text-destructive">{error}</p>}
-            {!error && hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+            {error && <p id={`${fieldId}-description`} className="text-xs text-destructive">{error}</p>}
+            {!error && hint && <p id={`${fieldId}-description`} className="text-xs text-muted-foreground">{hint}</p>}
         </div>
     );
 };

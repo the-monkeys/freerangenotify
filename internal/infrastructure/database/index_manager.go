@@ -88,6 +88,23 @@ func (im *IndexManager) CreateIndices(ctx context.Context) ([]IndexOperation, er
 	}
 
 	if im.bizBillingEnabled {
+		indices["frn_biz_gateway_connections"] = im.templates.GetBizGatewayConnectionsTemplate
+		indices["frn_biz_gateway_effects"] = im.templates.GetBizGatewayEffectsTemplate
+		indices["frn_biz_gateway_events"] = im.templates.GetBizGatewayEventsTemplate
+		indices["frn_biz_migration_reviews"] = im.templates.GetBizMigrationReviewsTemplate
+		indices["frn_biz_legacy_resolutions"] = im.templates.GetBizLegacyResolutionsTemplate
+		indices["frn_biz_lifecycle_states"] = im.templates.GetBizLifecycleStatesTemplate
+		indices["frn_biz_operations"] = im.templates.GetBizOperationsTemplate
+		indices["frn_biz_journal"] = im.templates.GetBizJournalTemplate
+		indices["frn_biz_streams"] = im.templates.GetBizStreamsTemplate
+		indices["frn_biz_periods"] = im.templates.GetBizBillingPeriodsTemplate
+		indices["frn_biz_notification_outbox"] = im.templates.GetBizNotificationOutboxTemplate
+		indices["frn_biz_customer_balances"] = im.templates.GetBizCustomerBalancesTemplate
+		indices["frn_biz_credit_lots"] = im.templates.GetBizCreditLotsTemplate
+		indices["frn_biz_refund_reservations"] = im.templates.GetBizRefundReservationsTemplate
+		indices["frn_biz_credit_applications"] = im.templates.GetBizCreditApplicationsTemplate
+		indices["frn_biz_coupon_redemptions"] = im.templates.GetBizCouponRedemptionsTemplate
+		indices["frn_biz_coupon_customer_usage"] = im.templates.GetBizCouponCustomerUsageTemplate
 		indices["frn_biz_products"] = im.templates.GetBizProductsTemplate
 		indices["frn_biz_plans"] = im.templates.GetBizPlansTemplate
 		indices["frn_biz_plan_addons"] = im.templates.GetBizPlanAddonsTemplate
@@ -147,6 +164,42 @@ func (im *IndexManager) createIndex(ctx context.Context, indexName string, templ
 	}
 
 	if exists {
+		if indexName == "frn_biz_subscriptions" {
+			// Opaque recovery snapshots must not dynamically index arbitrary
+			// customer metadata. This adds a mapping, never rewrites records.
+			body := `{"properties":{"legacy_creation":{"type":"object","enabled":false}}}`
+			res, err := im.client.GetClient().Indices.PutMapping([]string{indexName}, strings.NewReader(body), im.client.GetClient().Indices.PutMapping.WithContext(ctx))
+			if err != nil {
+				return false, "subscription receipt mapping update unavailable"
+			}
+			defer res.Body.Close()
+			if res.IsError() {
+				return false, "subscription receipt mapping update rejected"
+			}
+			return true, "subscription receipt mapping added"
+		}
+		// These new metadata indices evolve additively. Never recreate an index
+		// or change historical customer documents to add lookup fields.
+		switch indexName {
+		case "frn_biz_gateway_connections", "frn_biz_gateway_effects", "frn_biz_gateway_events":
+			mappings, ok := template["mappings"].(map[string]interface{})
+			if !ok || mappings["properties"] == nil {
+				return false, "gateway metadata mapping missing"
+			}
+			body, err := json.Marshal(map[string]interface{}{"properties": mappings["properties"]})
+			if err != nil {
+				return false, "gateway metadata mapping encoding failed"
+			}
+			res, err := im.client.GetClient().Indices.PutMapping([]string{indexName}, strings.NewReader(string(body)), im.client.GetClient().Indices.PutMapping.WithContext(ctx))
+			if err != nil {
+				return false, "gateway metadata mapping update unavailable"
+			}
+			defer res.Body.Close()
+			if res.IsError() {
+				return false, "gateway metadata mapping update rejected"
+			}
+			return true, "gateway metadata mapping updated additively"
+		}
 		return true, "index already exists"
 	}
 

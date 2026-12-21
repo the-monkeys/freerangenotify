@@ -31,9 +31,9 @@ type CachedResponse struct {
 }
 
 // BeginOperation claims before side effects. Pending operations never expire:
-// an interrupted broadcast needs reconciliation, not an automatic second send.
+// an interrupted notification operation needs reconciliation, not an automatic second send.
 func (s *Store) BeginOperation(ctx context.Context, appID, key, requestHash string) (*CachedResponse, bool, error) {
-	pending := CachedResponse{Status: 409, Body: json.RawMessage(`{"error":"broadcast outcome pending; reconcile before retrying","retryable":false}`), RequestHash: requestHash, Pending: true}
+	pending := CachedResponse{Status: 409, Body: json.RawMessage(`{"error":"notification outcome pending; reconcile before retrying","retryable":false}`), RequestHash: requestHash, Pending: true}
 	data, err := json.Marshal(pending)
 	if err != nil {
 		return nil, false, err

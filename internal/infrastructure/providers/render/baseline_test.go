@@ -5,6 +5,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,34 @@ import (
 )
 
 var updateGoldenBaseline = flag.Bool("update-golden-baseline", false, "update render baseline golden files")
+
+func TestWebhookPayloadOmitsPrivateRoutingURL(t *testing.T) {
+	const privateURL = "https://example.test/fictional-hook-credential"
+	notif := &notification.Notification{Metadata: map[string]interface{}{
+		"webhook_url": privateURL,
+		"reference":   "Northstar pickup",
+	}}
+	for name, payload := range map[string]interface{}{
+		"generic": BuildGenericWebhookPayload(notif),
+		"custom":  BuildCustomStandardPayload(notif, notification.ChannelWebhook, nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			body, err := json.Marshal(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(body), "webhook_url") {
+				t.Fatal("payload must omit the private routing URL")
+			}
+			if !strings.Contains(string(body), "Northstar pickup") {
+				t.Fatal("payload must keep application metadata")
+			}
+		})
+	}
+	if notif.Metadata["webhook_url"] != privateURL {
+		t.Fatal("rendering must preserve the internal routing URL")
+	}
+}
 
 func TestRendererBaselines(t *testing.T) {
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)

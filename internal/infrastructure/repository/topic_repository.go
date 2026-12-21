@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
+	"github.com/the-monkeys/freerangenotify/internal/infrastructure/esfilter"
+
 	"github.com/elastic/go-elasticsearch/v8"
 	"github.com/the-monkeys/freerangenotify/internal/domain/topic"
 	"go.uber.org/zap"
@@ -51,6 +54,7 @@ func (r *TopicRepository) GetByKey(ctx context.Context, appID, key string) (*top
 				"must": []map[string]interface{}{
 					{"term": map[string]interface{}{"app_id": appID}},
 					{"term": map[string]interface{}{"key": key}},
+					esfilter.Environment(channelconnection.EnvironmentID(ctx)),
 				},
 			},
 		},
@@ -83,7 +87,7 @@ func (r *TopicRepository) List(ctx context.Context, appID, environmentID string,
 			"bool": map[string]interface{}{
 				"should": []map[string]interface{}{
 					{"term": map[string]interface{}{"app_id": appID}},
-					{"terms": map[string]interface{}{"topic_id": linkedIDs}},
+					{"ids": map[string]interface{}{"values": linkedIDs}},
 				},
 				"minimum_should_match": 1,
 			},
@@ -93,11 +97,7 @@ func (r *TopicRepository) List(ctx context.Context, appID, environmentID string,
 			"term": map[string]interface{}{"app_id": appID},
 		})
 	}
-	if environmentID != "" && environmentID != "default" {
-		filters = append(filters, map[string]interface{}{
-			"term": map[string]interface{}{"environment_id": environmentID},
-		})
-	}
+	filters = append(filters, esfilter.Environment(environmentID))
 
 	query := map[string]interface{}{
 		"query": map[string]interface{}{
@@ -130,7 +130,12 @@ func (r *TopicRepository) List(ctx context.Context, appID, environmentID string,
 
 func (r *TopicRepository) Update(ctx context.Context, t *topic.Topic) error {
 	t.UpdatedAt = time.Now().UTC()
-	return r.topics.Update(ctx, t.ID, t)
+	// A partial update must include an empty trigger to clear the stored assignment.
+	document := struct {
+		*topic.Topic
+		OnSubscribeTriggerID string `json:"on_subscribe_trigger_id"`
+	}{Topic: t, OnSubscribeTriggerID: t.OnSubscribeTriggerID}
+	return r.topics.Update(ctx, t.ID, document)
 }
 
 func (r *TopicRepository) Delete(ctx context.Context, id string) error {
@@ -149,21 +154,42 @@ func (r *TopicRepository) Delete(ctx context.Context, id string) error {
 // --- Subscription management ---
 
 func (r *TopicRepository) AddSubscribers(ctx context.Context, topicID, appID string, userIDs []string) error {
-	if len(userIDs) == 0 {
-		return nil
+	_, err := r.AddNewSubscribers(ctx, topicID, appID, userIDs)
+	return err
+}
+
+// AddNewSubscribers never overwrites existing membership timestamps. Atomic
+// creates let only the winning request start an on-subscribe workflow.
+func (r *TopicRepository) AddNewSubscribers(ctx context.Context, topicID, appID string, userIDs []string) ([]string, error) {
+	docs := make([]BulkDocument, 0, len(userIDs))
+	ids := make([]string, 0, len(userIDs))
+	seen := make(map[string]bool, len(userIDs))
+	now := time.Now().UTC()
+	for _, id := range userIDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		subID := topicID + "_" + id
+		ids = append(ids, id)
+		docs = append(docs, BulkDocument{ID: subID, CreateOnly: true, Document: topic.TopicSubscription{
+			ID: subID, TopicID: topicID, AppID: appID, UserID: id, CreatedAt: now,
+		}})
 	}
-	docs := make(map[string]interface{}, len(userIDs))
-	for _, userID := range userIDs {
-		subID := fmt.Sprintf("%s_%s", topicID, userID)
-		docs[subID] = &topic.TopicSubscription{
-			ID:        subID,
-			TopicID:   topicID,
-			AppID:     appID,
-			UserID:    userID,
-			CreatedAt: time.Now().UTC(),
+	outcomes, err := r.subscriptions.BulkCreateResults(ctx, docs)
+	if err != nil {
+		return nil, err
+	}
+	var added []string
+	var firstErr error
+	for i, outcome := range outcomes {
+		if outcome == nil {
+			added = append(added, ids[i])
+		} else if outcome != errBulkAlreadyExists && firstErr == nil {
+			firstErr = outcome
 		}
 	}
-	return r.subscriptions.BulkCreate(ctx, docs)
+	return added, firstErr
 }
 
 func (r *TopicRepository) RemoveSubscribers(ctx context.Context, topicID string, userIDs []string) error {
@@ -270,7 +296,9 @@ func (r *TopicRepository) GetUserTopics(ctx context.Context, appID, userID strin
 		if err := mapToStruct(hit, &t); err != nil {
 			continue
 		}
-		topics = append(topics, &t)
+		if t.AppID == appID && channelconnection.MatchesEnvironment(ctx, t.EnvironmentID) {
+			topics = append(topics, &t)
+		}
 	}
 	return topics, nil
 }

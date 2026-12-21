@@ -1,5 +1,7 @@
 # WhatsApp Meta Tech Provider - End-to-End Testing Guide
 
+> Release note (2026-12-01): Twilio SMS/WhatsApp is retired and WhatsApp UI is Upcoming. This document is historical/future-provider context, not current activation instructions. Use [MSG91 SMS and OTP setup](MSG91_SMS_OTP_SETUP_GUIDE.md) for this release.
+
 ## Table of Contents
 
 1. [Prerequisites and Setup](#1-prerequisites-and-setup)

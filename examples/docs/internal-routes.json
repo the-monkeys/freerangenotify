@@ -6,5 +6,14 @@
   "POST /v1/ops/subscriptions": "Privileged operator HMAC API; not a customer integration endpoint.",
   "POST /v1/ops/subscriptions/renew": "Privileged operator HMAC API; not a customer integration endpoint.",
   "PUT /v1/ops/subscriptions/{id}": "Privileged operator HMAC API; not a customer integration endpoint.",
-  "GET /v1/swagger/doc.json": "Public generated specification endpoint; self-reference is intentionally omitted."
+  "GET /v1/swagger/doc.json": "Public generated specification endpoint; self-reference is intentionally omitted.",
+  "GET /v1/twilio/templates": "Retired Twilio compatibility URL: authenticated HTTP410 only; no remote request or mutation. Use MSG91 SMS/OTP setup.",
+  "POST /v1/twilio/templates": "Retired Twilio compatibility URL: authenticated HTTP410 only; no remote request or mutation. Use MSG91 SMS/OTP setup.",
+  "GET /v1/twilio/templates/{contentSid}": "Retired Twilio compatibility URL: authenticated HTTP410 only; no remote request or mutation. Use MSG91 SMS/OTP setup.",
+  "PUT /v1/twilio/templates/{contentSid}": "Retired Twilio compatibility URL: authenticated HTTP410 only; no remote request or mutation. Use MSG91 SMS/OTP setup.",
+  "DELETE /v1/twilio/templates/{contentSid}": "Retired Twilio compatibility URL: authenticated HTTP410 only; no remote request or mutation. Use MSG91 SMS/OTP setup.",
+  "POST /v1/twilio/templates/{contentSid}/approve": "Retired Twilio compatibility URL: authenticated HTTP410 only; no remote request or mutation. Use MSG91 SMS/OTP setup.",
+  "GET /v1/twilio/templates/{contentSid}/approval": "Retired Twilio compatibility URL: authenticated HTTP410 only; no remote request or mutation. Use MSG91 SMS/OTP setup.",
+  "POST /v1/twilio/templates/{contentSid}/sync": "Retired Twilio compatibility URL: authenticated HTTP410 only; no remote request or mutation. Use MSG91 SMS/OTP setup.",
+  "POST /v1/twilio/templates/{contentSid}/preview": "Retired Twilio compatibility URL: authenticated HTTP410 only; no remote request or mutation. Use MSG91 SMS/OTP setup."
 }

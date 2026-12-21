@@ -1,13 +1,13 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { providersAPI } from '../../services/api';
 import type { CustomProvider, ProviderKind } from '../../types';
-import { useApiQuery } from '../../hooks/use-api-query';
+import { useAppProviders } from '../../hooks/use-app-providers';
 import { extractErrorMessage } from '../../lib/utils';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { SlidePanel } from '../ui/slide-panel';
 import ConfirmDialog from '../ConfirmDialog';
 import EmptyState from '../EmptyState';
@@ -26,6 +26,7 @@ import { Loader2, Plug, Plus, Trash2, Copy, Check, RotateCcw, Send, ArrowLeft } 
 
 interface AppProvidersProps {
     appId: string;
+    canManage: boolean;
 }
 
 
@@ -65,7 +66,7 @@ const FILTER_KINDS: { value: string; label: string }[] = [
     { value: 'teams', label: 'Teams' },
 ];
 
-const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
+const AppProviders: React.FC<AppProvidersProps> = ({ appId, canManage }) => {
     const [registerOpen, setRegisterOpen] = useState(false);
     const [selectedType, setSelectedType] = useState<ProviderKind | 'custom' | null>(null);
     const [registering, setRegistering] = useState(false);
@@ -78,8 +79,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
     const [copied, setCopied] = useState(false);
     const [kindFilter, setKindFilter] = useState('all');
 
-    const fetcher = useCallback(() => providersAPI.list(appId), [appId]);
-    const { data: providers, loading, refetch } = useApiQuery<CustomProvider[]>(fetcher, [appId], { cacheKey: `app-providers-${appId}` });
+    const { providers, loading, error, refetch } = useAppProviders(appId);
 
     const filteredProviders = useMemo(() => {
         if (!providers || kindFilter === 'all') return providers;
@@ -172,25 +172,28 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
     return (
         <Card>
             <CardHeader>
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-3">
                     <CardTitle className="flex items-center gap-2">
                         <Plug className="h-5 w-5" />
                         Custom Providers
                     </CardTitle>
-                    <Button size="sm" onClick={() => setRegisterOpen(true)}>
-                        <Plus className="h-4 w-4 mr-2" />
-                        Register Provider
-                    </Button>
+                    {canManage && (
+                        <Button size="sm" className="min-h-11" onClick={() => setRegisterOpen(true)}>
+                            <Plus className="h-4 w-4 mr-2" />
+                            Register Provider
+                        </Button>
+                    )}
                 </div>
                 {/* Filter chips */}
                 {providers && providers.length > 0 && (
-                    <div className="flex gap-1.5 mt-3 flex-wrap">
+                    <div role="group" aria-label="Provider type filters" className="flex gap-1.5 mt-3 flex-wrap">
                         {FILTER_KINDS.map(f => (
                             <Button
                                 key={f.value}
                                 variant={kindFilter === f.value ? 'default' : 'outline'}
                                 size="sm"
-                                className="h-7 text-xs"
+                                className="min-h-11 text-xs"
+                                aria-pressed={kindFilter === f.value}
                                 onClick={() => setKindFilter(f.value)}
                             >
                                 {f.label}
@@ -202,11 +205,18 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
             <CardContent>
                 {loading ? (
                     <SkeletonTable columns={5} />
+                ) : error ? (
+                    <div role="alert" className="space-y-3">
+                        <p>Could not load providers.</p>
+                        <Button variant="outline" className="min-h-11" onClick={refetch}>Retry</Button>
+                    </div>
                 ) : !filteredProviders || filteredProviders.length === 0 ? (
                     <EmptyState
-                        title="No providers"
-                        description="No providers yet. Register Discord, Slack, Microsoft Teams, or a generic webhook to start delivering."
-                        action={{ label: 'Register Provider', onClick: () => setRegisterOpen(true) }}
+                        title={providers?.length ? 'No matching providers' : 'No providers'}
+                        description={providers?.length ? 'No providers match this filter. Choose another type or clear the filter.' : canManage
+                            ? 'No providers yet. Register Discord, Slack, Microsoft Teams, or a generic webhook to start delivering.'
+                            : 'Providers appear here after an owner or admin registers them.'}
+                        action={providers?.length ? { label: 'Clear filter', onClick: () => setKindFilter('all') } : canManage ? { label: 'Register Provider', onClick: () => setRegisterOpen(true) } : undefined}
                     />
                 ) : (
                     <Table>
@@ -249,8 +259,9 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
+                                                    className="min-h-11 min-w-11"
                                                     onClick={() => handleSendTest(p)}
-                                                    disabled={testingProviderId === p.provider_id || !p.active || p.imported || p.allowed_actions?.test===false}
+                                                    disabled={!canManage || testingProviderId === p.provider_id || !p.active || p.imported || p.allowed_actions?.test===false}
                                                     aria-label="Send provider test"
                                                     title={p.active ? 'Send provider test notification' : 'Activate provider before sending a test'}
                                                 >
@@ -263,8 +274,9 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
+                                                    className="min-h-11 min-w-11"
                                                     onClick={() => setRotateConfirm(p)}
-                                                    disabled={rotatingProviderId === p.provider_id || p.imported || p.allowed_actions?.rotate===false}
+                                                    disabled={!canManage || rotatingProviderId === p.provider_id || p.imported || p.allowed_actions?.rotate===false}
                                                     aria-label="Rotate signing key"
                                                     title="Rotate signing key"
                                                 >
@@ -277,8 +289,9 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
-                                                    className="text-destructive hover:text-destructive"
+                                                    className="min-h-11 min-w-11 text-destructive hover:text-destructive"
                                                     onClick={() => setRemoveConfirm(p)}
+                                                    disabled={!canManage || p.allowed_actions?.remove === false}
                                                     aria-label="Remove provider"
                                                 >
                                                     <Trash2 className="h-4 w-4" />
@@ -294,7 +307,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
             </CardContent>
 
             {/* Register Provider Panel — two-step: type picker then typed form */}
-            <SlidePanel
+            {canManage && <SlidePanel
                 open={registerOpen}
                 onClose={() => { setRegisterOpen(false); resetPanel(); }}
                 title={selectedType ? `Register ${selectedType === 'custom' ? 'Custom' : KIND_LABEL[selectedType as ProviderKind] ?? selectedType} Provider` : 'Register Provider'}
@@ -304,7 +317,7 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                         <ProviderTypePicker onSelect={setSelectedType} />
                     ) : (
                         <div className="space-y-3">
-                            <Button variant="ghost" size="sm" onClick={() => setSelectedType(null)}>
+                            <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={() => setSelectedType(null)}>
                                 <ArrowLeft className="h-4 w-4 mr-1" /> Back to type selection
                             </Button>
                             {selectedType === 'discord' && <ProviderFormDiscord kind="discord" onSubmit={handleRegister} loading={registering} />}
@@ -315,18 +328,18 @@ const AppProviders: React.FC<AppProvidersProps> = ({ appId }) => {
                         </div>
                     )}
                 </div>
-            </SlidePanel>
+            </SlidePanel>}
 
             {/* Signing Key Dialog */}
             <Dialog open={!!signingKeyDialog} onOpenChange={open => { if (!open) setSigningKeyDialog(null); }}>
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>Provider Signing Key</DialogTitle>
+                        <DialogDescription>
+                            Save this signing key for <strong>{signingKeyDialog?.name}</strong>. It will not be shown again.
+                        </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-3">
-                        <p className="text-sm text-muted-foreground">
-                            Save this signing key for <strong>{signingKeyDialog?.name}</strong>. It will not be shown again.
-                        </p>
                         <div className="flex items-center gap-2">
                             <code className="flex-1 bg-muted px-3 py-2 rounded border border-border text-xs font-mono break-all select-all">
                                 {signingKeyDialog?.key}

@@ -3,12 +3,14 @@ package usecases
 import (
 	"context"
 	"fmt"
+	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"reflect"
 	"regexp"
 	"sort"
 	"strings"
 	"text/template"
 
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	templateDomain "github.com/the-monkeys/freerangenotify/internal/domain/template"
 	"go.uber.org/zap"
 )
@@ -41,9 +43,9 @@ func (s *TemplateService) Create(ctx context.Context, req *templateDomain.Create
 		return nil, fmt.Errorf("invalid channel: %s", req.Channel)
 	}
 
-	// Auto-detect variables from body if not explicitly provided
+	// Auto-detect variables from body and subject if not explicitly provided
 	if len(req.Variables) == 0 {
-		req.Variables = extractVariables(req.Body)
+		req.Variables = extractVariables(req.Body, req.Subject)
 	}
 
 	// Validate variables in template
@@ -51,6 +53,7 @@ func (s *TemplateService) Create(ctx context.Context, req *templateDomain.Create
 		return nil, fmt.Errorf("template validation failed: %w", err)
 	}
 
+	ctx = channelconnection.WithEnvironment(ctx, req.EnvironmentID)
 	// Check if template with same name already exists
 	existing, err := s.repo.GetByAppAndName(ctx, req.AppID, req.Name, req.Locale)
 	if err == nil && existing != nil {
@@ -91,9 +94,20 @@ func (s *TemplateService) Create(ctx context.Context, req *templateDomain.Create
 	return tmpl, nil
 }
 
+func (s *TemplateService) scopedTemplate(ctx context.Context, id string) (*templateDomain.Template, error) {
+	tmpl, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if tmpl == nil || !channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
+		return nil, notification.ErrTemplateNotFound
+	}
+	return tmpl, nil
+}
+
 // GetByID retrieves a template by ID and verifies app ownership
 func (s *TemplateService) GetByID(ctx context.Context, id, appID string) (*templateDomain.Template, error) {
-	tmpl, err := s.repo.GetByID(ctx, id)
+	tmpl, err := s.scopedTemplate(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get template: %w", err)
 	}
@@ -109,7 +123,7 @@ func (s *TemplateService) GetByID(ctx context.Context, id, appID string) (*templ
 // Used for linked (imported) templates where the caller has already been
 // authorized via a resource link check.
 func (s *TemplateService) GetByIDReadOnly(ctx context.Context, id string) (*templateDomain.Template, error) {
-	tmpl, err := s.repo.GetByID(ctx, id)
+	tmpl, err := s.scopedTemplate(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get template: %w", err)
 	}
@@ -120,7 +134,7 @@ func (s *TemplateService) GetByIDReadOnly(ctx context.Context, id string) (*temp
 // Used for linked (imported) templates where the caller has already been
 // authorized via a resource link check.
 func (s *TemplateService) RenderReadOnly(ctx context.Context, templateID string, data map[string]interface{}, editable bool) (string, []templateDomain.AttributeVar, error) {
-	tmpl, err := s.repo.GetByID(ctx, templateID)
+	tmpl, err := s.scopedTemplate(ctx, templateID)
 	if err != nil {
 		return "", nil, fmt.Errorf("template not found: %w", err)
 	}
@@ -154,6 +168,9 @@ func (s *TemplateService) GetByName(ctx context.Context, appID, name, locale str
 		return nil, fmt.Errorf("failed to get template: %w", err)
 	}
 
+	if tmpl == nil || tmpl.AppID != appID || !channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
+		return nil, fmt.Errorf("template not found")
+	}
 	return tmpl, nil
 }
 
@@ -162,14 +179,14 @@ func (s *TemplateService) GetByName(ctx context.Context, appID, name, locale str
 // to snapshot the current state into a new version document.
 func (s *TemplateService) Update(ctx context.Context, id, appID string, req *templateDomain.UpdateRequest) (*templateDomain.Template, error) {
 	// Get existing template
-	tmpl, err := s.repo.GetByID(ctx, id)
+	tmpl, err := s.scopedTemplate(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("template not found: %w", err)
 	}
 
 	// Verify ownership
 	if tmpl.AppID != appID {
-		return nil, fmt.Errorf("template not found")
+		return nil, notification.ErrTemplateNotFound
 	}
 
 	// Apply field updates
@@ -189,7 +206,7 @@ func (s *TemplateService) Update(ctx context.Context, id, appID string, req *tem
 		tmpl.Body = *req.Body
 		// Auto-detect variables from new body if variables not explicitly overridden
 		if req.Variables == nil || len(*req.Variables) == 0 {
-			tmpl.Variables = extractVariables(tmpl.Body)
+			tmpl.Variables = extractVariables(tmpl.Body, tmpl.Subject)
 		}
 		// Validate new body against variables
 		if err := s.validateTemplateVariables(tmpl.Body, tmpl.Variables); err != nil {
@@ -231,73 +248,10 @@ func (s *TemplateService) Update(ctx context.Context, id, appID string, req *tem
 	return tmpl, nil
 }
 
-// UpdateLinked updates a linked (imported) template without ownership verification.
-// The caller must have already confirmed that a resource link exists.
-func (s *TemplateService) UpdateLinked(ctx context.Context, id string, req *templateDomain.UpdateRequest) (*templateDomain.Template, error) {
-	tmpl, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return nil, fmt.Errorf("template not found: %w", err)
-	}
-
-	if req.Name != nil && *req.Name != "" {
-		tmpl.Name = *req.Name
-	}
-	if req.Description != nil && *req.Description != "" {
-		tmpl.Description = *req.Description
-	}
-	if req.WebhookTarget != nil {
-		tmpl.WebhookTarget = *req.WebhookTarget
-	}
-	if req.Subject != nil {
-		tmpl.Subject = *req.Subject
-	}
-	if req.Body != nil && *req.Body != "" {
-		tmpl.Body = *req.Body
-		if req.Variables == nil || len(*req.Variables) == 0 {
-			tmpl.Variables = extractVariables(tmpl.Body)
-		}
-		if err := s.validateTemplateVariables(tmpl.Body, tmpl.Variables); err != nil {
-			return nil, fmt.Errorf("template validation failed: %w", err)
-		}
-	}
-	if req.Variables != nil && len(*req.Variables) > 0 {
-		tmpl.Variables = *req.Variables
-	}
-	if req.Metadata != nil {
-		tmpl.Metadata = req.Metadata
-	}
-	if req.Controls != nil {
-		tmpl.Controls = *req.Controls
-	}
-	if req.ControlValues != nil {
-		tmpl.ControlValues = req.ControlValues
-	}
-	if req.Status != nil && *req.Status != "" {
-		validStatuses := map[string]bool{"active": true, "inactive": true, "archived": true}
-		if !validStatuses[*req.Status] {
-			return nil, fmt.Errorf("invalid status: %s", *req.Status)
-		}
-		tmpl.Status = *req.Status
-	}
-	if req.UpdatedBy != "" {
-		tmpl.UpdatedBy = req.UpdatedBy
-	}
-
-	if err := s.repo.Update(ctx, tmpl); err != nil {
-		s.logger.Error("Failed to update linked template", zap.String("id", id), zap.Error(err))
-		return nil, fmt.Errorf("failed to update template: %w", err)
-	}
-
-	s.logger.Info("Updated linked template",
-		zap.String("id", tmpl.ID),
-		zap.String("name", tmpl.Name))
-	return tmpl, nil
-}
-
 // Delete permanently removes a template from the datastore.
 func (s *TemplateService) Delete(ctx context.Context, id, appID string) error {
 	// Verify ownership before delete
-	tmpl, err := s.repo.GetByID(ctx, id)
+	tmpl, err := s.scopedTemplate(ctx, id)
 	if err != nil {
 		return fmt.Errorf("template not found: %w", err)
 	}
@@ -330,7 +284,7 @@ func (s *TemplateService) List(ctx context.Context, filter templateDomain.Filter
 // (inside HTML tags like src=, href=) are returned separately for sidebar editing.
 func (s *TemplateService) Render(ctx context.Context, templateID, appID string, data map[string]interface{}, editable bool) (string, []templateDomain.AttributeVar, error) {
 	// Get template
-	tmpl, err := s.repo.GetByID(ctx, templateID)
+	tmpl, err := s.scopedTemplate(ctx, templateID)
 	if err != nil {
 		return "", nil, fmt.Errorf("template not found: %w", err)
 	}
@@ -367,7 +321,7 @@ func (s *TemplateService) Render(ctx context.Context, templateID, appID string, 
 // CreateVersion creates a new version of a template
 func (s *TemplateService) CreateVersion(ctx context.Context, templateID, appID, updatedBy string) (*templateDomain.Template, error) {
 	// Get the current template
-	current, err := s.repo.GetByID(ctx, templateID)
+	current, err := s.scopedTemplate(ctx, templateID)
 	if err != nil {
 		return nil, fmt.Errorf("template not found: %w", err)
 	}
@@ -380,6 +334,7 @@ func (s *TemplateService) CreateVersion(ctx context.Context, templateID, appID, 
 	// Create new version with same content
 	tmpl := &templateDomain.Template{
 		AppID:         current.AppID,
+		EnvironmentID: current.EnvironmentID,
 		Name:          current.Name,
 		Description:   current.Description,
 		Channel:       current.Channel,
@@ -416,6 +371,11 @@ func (s *TemplateService) GetVersions(ctx context.Context, appID, name, locale s
 		return nil, fmt.Errorf("failed to get template versions: %w", err)
 	}
 
+	for _, v := range versions {
+		if v == nil || v.AppID != appID || !channelconnection.MatchesEnvironment(ctx, v.EnvironmentID) {
+			return nil, fmt.Errorf("template not found")
+		}
+	}
 	return versions, nil
 }
 
@@ -430,13 +390,16 @@ func (s *TemplateService) GetByVersion(ctx context.Context, appID, name, locale 
 		return nil, fmt.Errorf("failed to get template version %d: %w", version, err)
 	}
 
+	if tmpl == nil || tmpl.AppID != appID || !channelconnection.MatchesEnvironment(ctx, tmpl.EnvironmentID) {
+		return nil, fmt.Errorf("template not found")
+	}
 	return tmpl, nil
 }
 
 // Rollback creates a new version whose content is copied from the specified target version.
 // It never deletes history — the rollback result is a new version.
 func (s *TemplateService) Rollback(ctx context.Context, templateID, appID string, targetVersion int, updatedBy string) (*templateDomain.Template, error) {
-	current, err := s.repo.GetByID(ctx, templateID)
+	current, err := s.scopedTemplate(ctx, templateID)
 	if err != nil {
 		return nil, fmt.Errorf("template not found: %w", err)
 	}
@@ -444,13 +407,14 @@ func (s *TemplateService) Rollback(ctx context.Context, templateID, appID string
 		return nil, fmt.Errorf("template not found")
 	}
 
-	target, err := s.repo.GetByVersion(ctx, current.AppID, current.Name, current.Locale, targetVersion)
+	target, err := s.GetByVersion(ctx, current.AppID, current.Name, current.Locale, targetVersion)
 	if err != nil {
 		return nil, fmt.Errorf("version %d not found: %w", targetVersion, err)
 	}
 
 	rollback := &templateDomain.Template{
 		AppID:         current.AppID,
+		EnvironmentID: current.EnvironmentID,
 		Name:          current.Name,
 		Description:   target.Description,
 		Channel:       target.Channel,
@@ -485,11 +449,11 @@ func (s *TemplateService) Rollback(ctx context.Context, templateID, appID string
 
 // Diff compares two versions of a template and returns field-level changes.
 func (s *TemplateService) Diff(ctx context.Context, appID, name, locale string, fromVersion, toVersion int) (*templateDomain.TemplateDiff, error) {
-	from, err := s.repo.GetByVersion(ctx, appID, name, locale, fromVersion)
+	from, err := s.GetByVersion(ctx, appID, name, locale, fromVersion)
 	if err != nil {
 		return nil, fmt.Errorf("version %d not found: %w", fromVersion, err)
 	}
-	to, err := s.repo.GetByVersion(ctx, appID, name, locale, toVersion)
+	to, err := s.GetByVersion(ctx, appID, name, locale, toVersion)
 	if err != nil {
 		return nil, fmt.Errorf("version %d not found: %w", toVersion, err)
 	}
@@ -547,19 +511,18 @@ func (s *TemplateService) RenderSubject(subjectTmpl string, data map[string]inte
 	return rendered
 }
 
-// extractVariables parses Go template variables ({{.varName}}) from body text.
-// Returns a deduplicated, sorted slice of variable names.
-func extractVariables(body string) []string {
-	re := regexp.MustCompile(`\{\{\s*\.?(\w+)\s*\}\}`)
-	matches := re.FindAllStringSubmatch(body, -1)
+// Look for direct placeholders after the same normalization used by rendering.
+// A bare {{end}} closes a block, but {{.end}} is a user field.
+var directTemplateField = regexp.MustCompile(`\{\{\s*\.(\w+)\s*\}\}`)
 
-	seen := make(map[string]struct{})
+func extractVariables(parts ...string) []string {
+	seen := make(map[string]bool)
 	var vars []string
-	for _, match := range matches {
-		if len(match) > 1 {
+	for _, part := range parts {
+		for _, match := range directTemplateField.FindAllStringSubmatch(NormalizeTemplateBody(part), -1) {
 			name := match[1]
-			if _, exists := seen[name]; !exists {
-				seen[name] = struct{}{}
+			if !seen[name] {
+				seen[name] = true
 				vars = append(vars, name)
 			}
 		}

@@ -1,6 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
+import { expireApiQueryCache, mutateApiQueryCache, useApiQuery } from '../hooks/use-api-query';
 import { templatesAPI } from '../services/api';
 import type { Template, CreateTemplateRequest, TemplateVersion } from '../types';
 import { Button } from './ui/button';
@@ -12,7 +12,10 @@ import { Badge } from './ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from './ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
 import { Pagination } from './Pagination';
+import { mergeTemplateVariables } from '../lib/template-variables';
 import TemplateEditor from './TemplateEditor';
+import { DeliveryChannelOptions } from './notifications/DeliveryChannelOptions';
+import { WebhookProviderGuidance } from './notifications/WebhookProviderGuidance';
 import TemplateDiffViewer from './templates/TemplateDiffViewer';
 import TemplateTestPanel from './templates/TemplateTestPanel';
 import TemplateControlsPanel from './templates/TemplateControlsPanel';
@@ -21,30 +24,42 @@ import SkeletonTable from './SkeletonTable';
 import ConfirmDeleteDialog from './ConfirmDeleteDialog';
 import { toast } from 'sonner';
 import { extractErrorMessage } from '../lib/utils';
-import { ChevronsUpDown, Copy, Eye, FlaskConical, GitCompareArrows, Pencil, Plus, Save, Settings2, Trash2 } from 'lucide-react';
+import { useDebounce } from '../hooks/use-debounce';
+import { replaceTemplateSnapshot, templateMatchesCollection } from '../lib/templateCollection';
+import { ChevronDown, ChevronsUpDown, Copy, Eye, FlaskConical, GitCompareArrows, Pencil, Plus, Save, Settings2, Trash2 } from 'lucide-react';
 
 interface AppTemplatesProps {
     appId: string;
     apiKey: string;
+    canWrite?: boolean;
+    environmentId?: string;
     webhooks?: Record<string, string>;
 }
 
-const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) => {
+const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, canWrite = true, environmentId = 'default', webhooks }) => {
     const navigate = useNavigate();
     const [showAddForm, setShowAddForm] = useState(false);
     const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
+    const templateSaveInFlight = useRef(false);
+    const [savingTemplate, setSavingTemplate] = useState(false);
     const [page, setPage] = useState(1);
     const [pageSize] = useState(20);
+    const [search, setSearch] = useState('');
+    const [channel, setChannel] = useState('all');
+    const [expandedTemplates, setExpandedTemplates] = useState<Record<string, boolean>>({});
+    const searchTerm = useDebounce(search.trim());
+    const filterActive = !!searchTerm || channel !== 'all';
 
     const offset = (page - 1) * pageSize;
-    const templatesCacheKey = `templates-${appId}-${offset}`;
+    const templatesCacheKey = `templates-${appId}-${apiKey}-${offset}-${JSON.stringify([searchTerm, channel])}`;
     const {
         data: templatesData,
         loading,
+        error,
         refetch: fetchTemplates
     } = useApiQuery(
-        () => templatesAPI.list(apiKey, pageSize, offset),
-        [apiKey, pageSize, offset],
+        () => templatesAPI.list(apiKey, pageSize, offset, { search: searchTerm, channel: channel === 'all' ? '' : channel }),
+        [apiKey, pageSize, offset, searchTerm, channel],
         {
             cacheKey: templatesCacheKey,
             staleTime: 60000, // 1 minute
@@ -79,6 +94,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
     const [versions, setVersions] = useState<TemplateVersion[]>([]);
     const [versionsLoading, setVersionsLoading] = useState(false);
     const [savingVersion, setSavingVersion] = useState(false);
+    const versionSaveInFlight = useRef(false);
 
     // Phase 3: Template advanced feature state
     const [diffTemplate, setDiffTemplate] = useState<Template | null>(null);
@@ -135,6 +151,8 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
     const formatChannelLabel = (channel: string): string => {
         if (channel === 'in_app') return 'In-App';
         if (channel === 'sse') return 'SSE';
+        if (channel === 'sms') return 'SMS';
+        if (channel === 'whatsapp') return 'WhatsApp';
         return channel.charAt(0).toUpperCase() + channel.slice(1);
     };
 
@@ -156,6 +174,9 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
 
     const handleCreateTemplate = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (templateSaveInFlight.current) return;
+        templateSaveInFlight.current = true;
+        setSavingTemplate(true);
         try {
             if (editingTemplate) {
                 await templatesAPI.update(apiKey, editingTemplate.id, {
@@ -165,6 +186,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                     body: formData.body,
                     variables: formData.variables,
                 });
+                expireApiQueryCache(`templates-${appId}-`);
                 mutateApiQueryCache<{ templates: Template[]; total: number }>(templatesCacheKey, (current) => {
                     if (!current) return current;
                     return {
@@ -186,9 +208,10 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                 toast.success('Template updated successfully!');
             } else {
                 const created = await templatesAPI.create(apiKey, { ...formData, app_id: appId }) as Template;
+                expireApiQueryCache(`templates-${appId}-`);
                 mutateApiQueryCache<{ templates: Template[]; total: number }>(templatesCacheKey, (current) => {
                     if (!current) return current;
-
+                    if (!templateMatchesCollection(created, { search: searchTerm, channel: channel === 'all' ? '' : channel })) return current;
                     const nextTemplates = page === 1
                         ? [created, ...current.templates].slice(0, pageSize)
                         : current.templates;
@@ -206,10 +229,14 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
         } catch (error) {
             console.error('Failed to save template:', error);
             toast.error(extractErrorMessage(error, editingTemplate ? 'Failed to update template' : 'Failed to create template'));
+        } finally {
+            templateSaveInFlight.current = false;
+            setSavingTemplate(false);
         }
     };
 
     const handleEditTemplate = (tmpl: Template) => {
+        if (templateSaveInFlight.current) return;
         setEditingTemplate(tmpl);
         setFormData({
             app_id: appId,
@@ -242,6 +269,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
         setDeleteLoading(true);
         try {
             await templatesAPI.delete(apiKey, deleteTarget.id);
+            expireApiQueryCache(`templates-${appId}-`);
             mutateApiQueryCache<{ templates: Template[]; total: number }>(templatesCacheKey, (current) => {
                 if (!current) return current;
                 const nextTemplates = current.templates.filter((tmpl) => tmpl.id !== deleteTarget.id);
@@ -252,6 +280,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                 };
             });
             setDeleteTarget(null);
+            if (page > 1 && templates.length === 1) setPage(page - 1);
             toast.success('Template deleted successfully');
         } catch (error) {
             console.error('Failed to delete template:', error);
@@ -492,39 +521,32 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
     };
 
     const handleSaveVersion = async (tmpl: Template) => {
+        if (versionSaveInFlight.current) return;
+        versionSaveInFlight.current = true;
         setSavingVersion(true);
         try {
-            await templatesAPI.createVersion(apiKey, appId, tmpl.name, {
+            const snapshot = await templatesAPI.createVersion(apiKey, appId, tmpl.name, {
                 body: tmpl.body,
                 subject: tmpl.subject,
                 description: tmpl.description,
                 variables: tmpl.variables,
             });
             toast.success(`Version saved for "${tmpl.name}"`);
+            expireApiQueryCache(`templates-${appId}-`);
             mutateApiQueryCache<{ templates: Template[]; total: number }>(templatesCacheKey, (current) => {
                 if (!current) return current;
                 return {
                     ...current,
-                    templates: current.templates.map((item) => {
-                        if (item.id !== tmpl.id) return item;
-                        const nextVersion = typeof (item as any).version === 'number'
-                            ? (item as any).version + 1
-                            : typeof (item as any).current_version === 'number'
-                                ? (item as any).current_version + 1
-                                : undefined;
-                        if (typeof nextVersion !== 'number') return item;
-                        return {
-                            ...item,
-                            ...(typeof (item as any).version === 'number' ? { version: nextVersion } : {}),
-                            ...(typeof (item as any).current_version === 'number' ? { current_version: nextVersion } : {}),
-                        };
-                    }),
+                    templates: snapshot?.id ? replaceTemplateSnapshot(current.templates, tmpl.id, snapshot as Template) : current.templates,
                 };
             });
+            if (snapshot?.id) setExpandedTemplates(previous => previous[tmpl.id] ? { ...previous, [snapshot.id]: true } : previous);
+            else await fetchTemplates();
         } catch (error: any) {
             const msg = error?.response?.data?.error || 'Failed to save version';
             toast.error(msg);
         } finally {
+            versionSaveInFlight.current = false;
             setSavingVersion(false);
         }
     };
@@ -555,31 +577,28 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
     };
 
     const openDiffViewer = (tmpl: Template) => {
-        // Eagerly load versions for the diff viewer
+        // The viewer loads history for this template independently of the History dialog.
         setDiffTemplate(tmpl);
     };
 
-    if (loading) return <SkeletonTable rows={4} columns={5} />;
-
     return (
         <Card className="bg-card/60 shadow-sm">
-            <CardHeader className="pb-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <CardHeader className="pb-2 sm:pb-4">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div className="space-y-1">
                         <CardTitle className="text-xl">Notification Templates</CardTitle>
-                        <p className="text-sm text-muted-foreground">
-                            Manage templates, run previews and tests, and keep versions clean.
-                        </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="outline" className="rounded-sm py-1.5 px-4">
-                            {totalCount} Total
+                    <div className="grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap sm:justify-end">
+                        <Badge variant="outline" className="rounded-sm py-1.5 px-2">
+                            {totalCount} {filterActive ? (totalCount === 1 ? 'Result' : 'Results') : 'Total'}
                         </Badge>
-                        <Button variant="outline" size="sm" onClick={() => navigate(`/apps/${appId}?tab=browse-library`)}>
+                        <Button variant="outline" size="sm" className="max-lg:min-h-11" onClick={() => navigate(`/apps/${appId}?tab=browse-library${environmentId === 'default' ? '' : `&environment=${encodeURIComponent(environmentId)}`}`)}>
                             Browse Library
                         </Button>
-                        <Button
+                        {canWrite && <Button
                             size="sm"
+                            className="max-lg:min-h-11"
+                            disabled={savingTemplate}
                             onClick={() => {
                                 if (showAddForm) {
                                     setShowAddForm(false);
@@ -591,20 +610,35 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                             }}
                         >
                             {showAddForm ? 'Cancel' : 'Create Template'}
-                        </Button>
+                        </Button>}
                     </div>
                 </div>
             </CardHeader>
             <CardContent className="space-y-5">
-                <div className="rounded-lg border border-border/70 bg-muted/35 p-3 text-xs text-muted-foreground">
-                    <span className="font-semibold text-foreground">Template actions:</span>{' '}
-                    Preview renders with sample data, Compare checks version diffs, Test sends sample delivery,
-                    Controls updates safe business fields, Save Version snapshots current content,
-                    Edit updates source, and Delete permanently removes a template.
+                <div role="search" aria-label="Find templates" className="grid min-w-0 grid-cols-1 items-end gap-3 sm:flex">
+                    <div className="min-w-0 flex-1 space-y-2">
+                        <Label htmlFor="template-search">Search templates</Label>
+                        <Input id="template-search" type="search" maxLength={128} value={search}
+                            onChange={event => { setSearch(event.target.value); setPage(1); }}
+                            placeholder="Search by name" className="min-h-11" />
+                    </div>
+                    <div className="space-y-2 sm:w-44">
+                        <Label htmlFor="template-channel">Channel</Label>
+                        <Select value={channel} onValueChange={value => { setChannel(value); setPage(1); }}>
+                            <SelectTrigger id="template-channel" aria-label="Filter by channel" className="min-h-11 w-full"><SelectValue /></SelectTrigger>
+                            <SelectContent position="popper" align="start" collisionPadding={12} className="w-(--radix-select-trigger-width) [&_[role=option]]:min-h-11 [&_[role=option]]:[overflow-wrap:anywhere]">
+                                <SelectItem value="all">All channels</SelectItem>
+                                {['email', 'sms', 'push', 'webhook', 'in_app', 'sse', 'slack', 'discord', 'whatsapp'].map(value =>
+                                    <SelectItem key={value} value={value}>{formatChannelLabel(value)}</SelectItem>)}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    {(search || channel !== 'all') && <Button variant="outline" className="min-h-11" onClick={() => { setSearch(''); setChannel('all'); setPage(1); }}>Clear filters</Button>}
                 </div>
 
-                {showAddForm && (
+                {canWrite && showAddForm && (
                     <form onSubmit={handleCreateTemplate} className="rounded-xl border border-border bg-background p-4 sm:p-5 space-y-4">
+                        <fieldset disabled={savingTemplate} className="min-w-0 space-y-4 [&_[data-slot=input]]:min-h-11">
                         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                             <h4 className="text-base font-semibold">{editingTemplate ? 'Edit Template' : 'Create Template'}</h4>
                             {editingTemplate && (
@@ -627,52 +661,22 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                 />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="channel">Channel</Label>
+                                <Label htmlFor="templateChannel">Channel</Label>
                                 <Select
                                     value={formData.channel}
                                     onValueChange={(value) => setFormData({ ...formData, channel: value as any })}
                                     disabled={!!editingTemplate}
                                 >
-                                    <SelectTrigger>
+                                    <SelectTrigger id="templateChannel" className="w-full min-w-0 min-h-11 data-[size=default]:h-auto whitespace-normal text-left [overflow-wrap:anywhere] *:data-[slot=select-value]:line-clamp-none">
                                         <SelectValue />
                                     </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="email">Email</SelectItem>
-                                        {/* <SelectItem value="push">Push</SelectItem> */}
-                                        <SelectItem value="sms">SMS</SelectItem>
-                                        <SelectItem value="whatsapp">WhatsApp</SelectItem>
-                                        <SelectItem value="webhook">Webhook</SelectItem>
-                                        <SelectItem value="discord">Discord</SelectItem>
-                                        <SelectItem value="slack">Slack</SelectItem>
-                                        <SelectItem value="teams">Microsoft Teams</SelectItem>
-                                        <SelectItem value="in_app">In-App</SelectItem>
-                                        <SelectItem value="sse">SSE (Server-Sent Events)</SelectItem>
+                                    <SelectContent position="popper" align="start" collisionPadding={12} className="w-(--radix-select-trigger-width) [&_[role=option]]:min-h-11 [&_[role=option]]:[overflow-wrap:anywhere]">
+                                        <DeliveryChannelOptions legacyChannels={editingTemplate ? [editingTemplate.channel] : []} />
                                     </SelectContent>
                                 </Select>
                             </div>
                         </div>
-                        {formData.channel === 'webhook' && (
-                            <div className="space-y-2">
-                                <Label htmlFor="payloadKind">Payload Kind</Label>
-                                <Select
-                                    value={(formData as any).payload_kind || 'generic'}
-                                    onValueChange={(value) => setFormData({ ...formData, payload_kind: value } as any)}
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="generic">Generic (standard FRN envelope)</SelectItem>
-                                        <SelectItem value="discord">Discord (embed format)</SelectItem>
-                                        <SelectItem value="slack">Slack (Block Kit format)</SelectItem>
-                                        <SelectItem value="teams">Teams (Adaptive Card format)</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                                <p className="text-xs text-muted-foreground">
-                                    Override the payload format for generic webhook URLs. Useful for Zapier, n8n, or self-hosted receivers.
-                                </p>
-                            </div>
-                        )}
+                        {formData.channel === 'webhook' && <WebhookProviderGuidance appId={appId} />}
                         {formData.channel === 'webhook' && webhooks && Object.keys(webhooks).length > 0 && (
                             <div className="space-y-2">
                                 <Label htmlFor="webhookTarget">Webhook Target</Label>
@@ -680,10 +684,10 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                     value={formData.webhook_target || '__default__'}
                                     onValueChange={(value) => setFormData({ ...formData, webhook_target: value === '__default__' ? '' : value })}
                                 >
-                                    <SelectTrigger>
+                                    <SelectTrigger id="webhookTarget" className="w-full min-w-0 min-h-11 data-[size=default]:h-auto whitespace-normal text-left [overflow-wrap:anywhere] *:data-[slot=select-value]:line-clamp-none">
                                         <SelectValue placeholder="Default (Application Webhook URL)" />
                                     </SelectTrigger>
-                                    <SelectContent>
+                                    <SelectContent position="popper" align="start" collisionPadding={12} className="w-(--radix-select-trigger-width) [&_[role=option]]:min-h-11 [&_[role=option]]:[overflow-wrap:anywhere]">
                                         <SelectItem value="__default__">Default (Application Webhook URL)</SelectItem>
                                         {Object.keys(webhooks).map(name => (
                                             <SelectItem key={name} value={name}>{name}</SelectItem>
@@ -702,7 +706,11 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                     id="subject"
                                     type="text"
                                     value={formData.subject || ''}
-                                    onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
+                                    onChange={(e) => setFormData({
+                                        ...formData,
+                                        subject: e.target.value,
+                                        variables: mergeTemplateVariables(formData.variables, e.target.value),
+                                    })}
                                     placeholder="Email subject"
                                 />
                             </div>
@@ -710,29 +718,20 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                         <div className="space-y-2">
                             <Label htmlFor="body">Body / Content</Label>
                             <TemplateEditor
+                                key={editingTemplate?.id || 'new-template'}
+                                initialMode={editingTemplate ? 'html' : 'builder'}
                                 content={formData.body}
                                 variables={formData.variables || []}
-                                onChange={(newBody) => {
-                                    // Auto-detect variables like {{.var_name}}
-                                    const regex = /{{\s*\.?(\w+)\s*}}/g;
-                                    const matches = new Set<string>();
-                                    let match;
-                                    while ((match = regex.exec(newBody)) !== null) {
-                                        if (match[1]) matches.add(match[1]);
-                                    }
-                                    const currentVars = new Set(formData.variables || []);
-                                    for (const m of matches) currentVars.add(m);
-                                    setFormData({
-                                        ...formData,
-                                        body: newBody,
-                                        variables: Array.from(currentVars)
-                                    });
-                                }}
+                                onChange={(newBody) => setFormData({
+                                    ...formData,
+                                    body: newBody,
+                                    variables: mergeTemplateVariables(formData.variables, newBody),
+                                })}
                                 channel={formData.channel}
                                 placeholder="Hello {{.name}}, welcome!"
                             />
                             <p className="text-xs text-muted-foreground">
-                                Use <code>{'{{.variable_name}}'}</code> syntax. Detected variables will enter the list below automatically.
+                                Use <code>{'{{.variable_name}}'}</code> syntax. Existing <code>{'{{variable_name}}'}</code> placeholders remain supported. Detected variables are added without removing your declared variables.
                             </p>
                         </div>
                         <div className="space-y-2">
@@ -765,6 +764,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                             {v}
                                             <button
                                                 type="button"
+                                                aria-label={`Remove variable ${v}`}
                                                 onClick={() => setFormData({ ...formData, variables: formData.variables?.filter(x => x !== v) || [] })}
                                                 className="ml-2 text-red-600 hover:text-red-700 font-bold"
                                             >
@@ -793,31 +793,43 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                             </p>
                         </div>
                         <div className="flex justify-end mt-6">
-                            <Button type="submit" size="sm">{editingTemplate ? 'Update Template' : 'Create Template'}</Button>
+                            <Button type="submit" size="sm" className="max-lg:min-h-11" disabled={savingTemplate}>{savingTemplate ? 'Saving template...' : editingTemplate ? 'Update Template' : 'Create Template'}</Button>
                         </div>
+                        </fieldset>
                     </form>
                 )}
 
-                {!templates || templates.length === 0 ? (
-                    <p className="text-muted-foreground text-center py-8">No templates found.</p>
+                {loading ? <div role="status" aria-label="Loading templates"><SkeletonTable rows={4} columns={3} /></div> : error ? (
+                    <div role="alert" className="space-y-3 py-5">
+                        <p>Could not load templates. Your saved templates have not been changed.</p>
+                        <Button variant="outline" onClick={fetchTemplates}>Retry templates</Button>
+                    </div>
+                ) : !templates || templates.length === 0 ? (
+                    <p role="status" className="text-muted-foreground text-center py-8">{filterActive ? 'No templates match these filters.' : 'No templates found.'}</p>
                 ) : (
-                    <div className="space-y-4">
+                    <div role="region" aria-label="Template collection" aria-busy={loading}>
                         {templates.map((tmpl) => {
                             const templateName = tmpl.name.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+                            const isLinked = tmpl.app_id !== appId;
                             return (
-                                <Card key={tmpl.id} className="bg-card border-border/80 shadow-sm">
-                                    <CardContent className="space-y-4 pt-5">
+                                <article key={tmpl.id} aria-label={tmpl.name} className="border-b border-input py-3 last:border-b-0 dark:border-muted-foreground/40" data-testid="template-row">
+                                    <div className="space-y-4">
                                         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                                             <div className="min-w-0 space-y-1">
-                                                <h4 className="truncate text-base font-semibold text-foreground">{templateName}</h4>
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <h4 title={tmpl.name} className="min-w-0 break-words text-base font-semibold text-foreground">{templateName}</h4>
+                                                    <Badge variant="outline" className="uppercase">{formatChannelLabel(tmpl.channel)}</Badge>
+                                                    <span className="text-sm text-muted-foreground">v{tmpl.version}</span>
+                                                    {isLinked && <Badge variant="outline">Linked (read only)</Badge>}
+                                                </div>
                                                 <p className="text-sm text-muted-foreground line-clamp-1 max-w-lg">{tmpl.description || 'No description provided.'}</p>
-                                                <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
-                                                    <span className="font-mono">{tmpl.id}</span>
+                                                {expandedTemplates[tmpl.id] && <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
+                                                    <span className="break-all font-mono">{tmpl.id}</span>
                                                     <Button
                                                         type="button"
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-6 px-2"
+                                                        className="max-lg:min-h-11 px-2"
                                                         title="Copy Template ID"
                                                         onClick={() => {
                                                             navigator.clipboard.writeText(tmpl.id);
@@ -827,23 +839,24 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                                         <Copy className="h-3.5 w-3.5" />
                                                         Copy ID
                                                     </Button>
-                                                </div>
+                                                </div>}
                                             </div>
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <Badge variant="outline" className="px-2 py-1 uppercase">
-                                                    {formatChannelLabel(tmpl.channel)}
-                                                </Badge>
-                                                <Button
-                                                    variant="outline"
-                                                    size="sm"
-                                                    className="h-7"
-                                                    onClick={() => fetchVersionHistory(tmpl)}
-                                                >
-                                                    v{tmpl.version} History
+                                            <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:[&>button]:flex-auto sm:max-w-[55%] sm:justify-end">
+                                                {canWrite && <Button variant="outline" size="sm" className="min-h-11 border-input lg:min-h-8 dark:border-muted-foreground/40" onClick={() => openPreviewDialog(tmpl)}><Eye className="size-3.5" />Preview</Button>}
+                                                {canWrite && !isLinked && <Button variant="outline" size="sm" disabled={savingTemplate} className="min-h-11 border-input lg:min-h-8 dark:border-muted-foreground/40" onClick={() => handleEditTemplate(tmpl)}><Pencil className="size-3.5" />Edit</Button>}
+                                                <Button variant="ghost" size="sm" className="min-h-11 lg:min-h-8" aria-expanded={!!expandedTemplates[tmpl.id]} aria-controls={`template-details-${tmpl.id}`}
+                                                    onClick={() => setExpandedTemplates(previous => ({ ...previous, [tmpl.id]: !previous[tmpl.id] }))}>
+                                                    <ChevronDown className={`size-3.5 ${expandedTemplates[tmpl.id] ? 'rotate-180' : ''}`} />{expandedTemplates[tmpl.id] ? 'Hide details' : 'Details'}
                                                 </Button>
                                             </div>
                                         </div>
 
+                                        {expandedTemplates[tmpl.id] && <div id={`template-details-${tmpl.id}`} className="space-y-4 pt-1">
+                                        {isLinked ? (
+                                            <p className="text-sm text-muted-foreground">Manage this template in its source application.</p>
+                                        ) : (
+                                            <Button variant="outline" size="sm" className="max-lg:min-h-11" onClick={() => fetchVersionHistory(tmpl)}>v{tmpl.version} History</Button>
+                                        )}
                                         {tmpl.channel === 'webhook' && (
                                             <div className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
                                                 Target: <span className="font-medium text-foreground">{tmpl.webhook_target || 'Default application webhook'}</span>
@@ -916,16 +929,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                             )}
                                         </div>
 
-                                        <div className="flex flex-wrap gap-2">
-                                            <Button
-                                                onClick={() => openPreviewDialog(tmpl)}
-                                                variant="outline"
-                                                size="sm"
-                                                title={activePreviews[tmpl.id] ? 'Close preview panel for this template' : 'Render and preview this template with sample data'}
-                                            >
-                                                <Eye className="h-3.5 w-3.5" />
-                                                Preview
-                                            </Button>
+                                        {!isLinked && <div className="flex flex-wrap gap-2">
                                             <Button
                                                 onClick={() => openDiffViewer(tmpl)}
                                                 variant="outline"
@@ -935,6 +939,7 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                                 <GitCompareArrows className="h-3.5 w-3.5" />
                                                 Compare
                                             </Button>
+                                            {canWrite && <>
                                             <Button
                                                 onClick={() => setTestTemplate(tmpl)}
                                                 variant="outline"
@@ -964,15 +969,6 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                                 {savingVersion ? 'Saving...' : 'Save Version'}
                                             </Button>
                                             <Button
-                                                onClick={() => handleEditTemplate(tmpl)}
-                                                variant="outline"
-                                                size="sm"
-                                                title="Edit template content, variables, and metadata"
-                                            >
-                                                <Pencil className="h-3.5 w-3.5" />
-                                                Edit
-                                            </Button>
-                                            <Button
                                                 onClick={() => handleDeleteTemplate(tmpl.id)}
                                                 variant="destructive"
                                                 size="sm"
@@ -982,26 +978,38 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                                 <Trash2 className="h-3.5 w-3.5" />
                                                 Delete
                                             </Button>
-                                        </div>
-                                    </CardContent>
-                                </Card>
+                                            </>}
+                                        </div>}
+                                        </div>}
+                                    </div>
+                                </article>
                             )
                         })}
                     </div>
                 )}
 
-                <Pagination
+                {!loading && !error && <div className="[&>div]:flex-wrap [&>div]:gap-3"><Pagination
                     currentPage={page}
                     totalItems={totalCount}
                     pageSize={pageSize}
                     onPageChange={setPage}
-                />
+                /></div>}
+
+                {canWrite && <details className="text-xs text-muted-foreground">
+                    <summary className="w-fit cursor-pointer py-1 text-sm">About template actions</summary>
+                    <p className="max-w-3xl py-2 leading-relaxed">
+                        Preview renders with sample data, Compare checks version diffs, Test sends sample delivery,
+                        Controls updates safe business fields, Save Version snapshots current content,
+                        Edit updates source, and Delete permanently removes a template.
+                    </p>
+                </details>}
 
                 <EditablePreviewPanel
-                    slidePreview={slidePreview}
+                    slidePreview={canWrite ? slidePreview : null}
                     templates={templates}
                     activePreviews={activePreviews}
                     savingDefaults={savingDefaults}
+                    showDefaultActions={templates.some(tmpl => tmpl.id === slidePreview?.templateId && tmpl.app_id === appId)}
                     onClose={() => setSlidePreview(null)}
                     onRenderPreview={handleRenderPreview}
                     onSaveDefaults={handleSavePreviewDefaults}
@@ -1015,14 +1023,14 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                         apiKey={apiKey}
                         templateId={diffTemplate.id}
                         templateName={diffTemplate.name}
-                        versions={versions}
+                        appId={appId}
                         open={!!diffTemplate}
                         onOpenChange={(open) => { if (!open) setDiffTemplate(null); }}
                     />
                 )}
 
                 {/* Template Test Panel */}
-                {testTemplate && (
+                {canWrite && testTemplate && (
                     <TemplateTestPanel
                         apiKey={apiKey}
                         template={testTemplate}
@@ -1115,14 +1123,14 @@ const AppTemplates: React.FC<AppTemplatesProps> = ({ appId, apiKey, webhooks }) 
                                                             </div>
                                                         </DialogContent>
                                                     </Dialog>
-                                                    <Button
+                                                    {canWrite && <Button
                                                         variant="outline"
                                                         size="sm"
                                                         className="text-xs"
                                                         onClick={() => handleRestoreVersion(v)}
                                                     >
                                                         Restore
-                                                    </Button>
+                                                    </Button>}
                                                 </div>
                                             </TableCell>
                                         </TableRow>

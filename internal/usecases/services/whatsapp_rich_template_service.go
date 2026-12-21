@@ -168,21 +168,11 @@ func (s *whatsappRichTemplateService) Create(ctx context.Context, tpl *whatsapp.
 	}
 	tpl.EnvironmentID = channelconnection.EnvironmentID(ctx)
 	metaConfigured := wa != nil && wa.Provider == "meta" && wa.MetaAccessToken != "" && wa.MetaWABAID != ""
-	// Twilio Content API is submitted whenever Twilio creds are present on
-	// the app, regardless of the runtime Provider field — so an app can run
-	// Meta in prod and keep Twilio Content SIDs warm as a failover.
-	twilioConfigured := wa != nil && wa.AccountSID != "" && wa.AuthToken != ""
 	if metaConfigured {
 		if err := EnsureExclusiveTemplateAccount(ctx, s.appRepo, s.connections, tpl.AppID, channelconnection.EnvironmentID(ctx), "meta", wa.MetaWABAID, ""); err != nil {
 			return nil, err
 		}
 	}
-	if twilioConfigured {
-		if err := EnsureExclusiveTemplateAccount(ctx, s.appRepo, s.connections, tpl.AppID, channelconnection.EnvironmentID(ctx), "twilio", wa.AccountSID, ""); err != nil {
-			return nil, err
-		}
-	}
-
 	tpl.ID = "frn_tpl_" + uuid.NewString()
 	now := s.now()
 	tpl.CreatedAt = now
@@ -228,21 +218,6 @@ func (s *whatsappRichTemplateService) Create(ctx context.Context, tpl *whatsapp.
 		s.logger.Info("Rich template created without Meta submission (no Meta config on app)",
 			zap.String("app_id", tpl.AppID),
 			zap.String("name", tpl.Name))
-	}
-
-	// Best-effort Twilio submission: a failure here is logged but does not
-	// fail the whole Create. The Meta binding (when present) is the
-	// authoritative one for users running Meta as their active provider; the
-	// Twilio binding is a parity bonus.
-	if twilioConfigured && !skipMetaSubmission {
-		twBinding, err := s.submitToTwilio(ctx, tpl, wa)
-		if err != nil {
-			s.logger.Warn("Twilio Content API submission failed (template still persisted with Meta binding)",
-				zap.String("template", tpl.Name),
-				zap.Error(err))
-		} else {
-			tpl.Providers.Twilio = twBinding
-		}
 	}
 
 	if tpl.Kind != whatsapp.KindList {
@@ -446,65 +421,7 @@ func (s *whatsappRichTemplateService) applyMetaStatusForApp(ctx context.Context,
 // Looks up by Twilio ContentSid (which we stored at submission time) and
 // updates the binding + aggregate state.
 func (s *whatsappRichTemplateService) ApplyTwilioStatus(ctx context.Context, contentSid, status, reason string) error {
-	if finder, ok := s.repo.(interface {
-		FindByTwilioContentSID(context.Context, string) (*whatsapp.RichTemplate, error)
-	}); ok {
-		tpl, err := finder.FindByTwilioContentSID(ctx, contentSid)
-		if err != nil {
-			return err
-		}
-		if tpl == nil {
-			return fmt.Errorf("content binding unavailable")
-		}
-		if appID, _ := ctx.Value(whatsapp.CallbackAppKey).(string); appID != "" && appID != tpl.AppID {
-			return fmt.Errorf("content binding application mismatch")
-		}
-		tpl.Providers.Twilio.Status = strings.ToLower(status)
-		tpl.Providers.Twilio.Reason = reason
-		tpl.Providers.Twilio.UpdatedAt = s.now()
-		tpl.ApprovalState = aggregateApprovalState(tpl.Providers)
-		tpl.UpdatedAt = s.now()
-		return s.repo.Update(ctx, tpl)
-	}
-	// We don't have a "GetByTwilioSid" repo method, so do a small scan with
-	// a high cap. Twilio webhook volume is low (one per approval transition
-	// per template); the simpler implementation is fine here.
-	const scanCap = 1000
-	var apps []*application.Application
-	var err error
-	if appID, ok := ctx.Value(whatsapp.CallbackAppKey).(string); ok && appID != "" {
-		app, e := s.appRepo.GetByID(ctx, appID)
-		err = e
-		apps = []*application.Application{app}
-	} else {
-		apps, err = s.appRepo.List(ctx, application.ApplicationFilter{Limit: 500})
-	}
-	if err != nil {
-		return err
-	}
-	for _, app := range apps {
-		if app == nil {
-			return fmt.Errorf("content application unavailable")
-		}
-		tpls, _, err := s.repo.List(ctx, whatsapp.RichTemplateFilter{AppID: app.AppID, Limit: scanCap})
-		if err != nil {
-			s.logger.Warn("Twilio status webhook: list templates failed", zap.String("app_id", app.AppID), zap.Error(err))
-			continue
-		}
-		for _, tpl := range tpls {
-			if tpl.Providers.Twilio == nil || tpl.Providers.Twilio.ContentSid != contentSid {
-				continue
-			}
-			tpl.Providers.Twilio.Status = strings.ToLower(status)
-			tpl.Providers.Twilio.Reason = reason
-			tpl.Providers.Twilio.UpdatedAt = s.now()
-			tpl.ApprovalState = aggregateApprovalState(tpl.Providers)
-			tpl.UpdatedAt = s.now()
-			return s.repo.Update(ctx, tpl)
-		}
-	}
-	s.logger.Warn("Twilio status webhook for unknown ContentSid", zap.String("content_sid", contentSid))
-	return nil
+	return channelconnection.ErrProviderRetired
 }
 
 // ResolveSendPayload loads the template referenced by SendPayload.TemplateID
@@ -745,96 +662,8 @@ func orderedVariableValues(body string, vars map[string]string) []string {
 // requests WhatsApp approval. Returns the TwilioBinding populated with the
 // content_sid and approval_sid.
 func (s *whatsappRichTemplateService) submitToTwilio(ctx context.Context, tpl *whatsapp.RichTemplate, wa *application.WhatsAppAppConfig) (*whatsapp.TwilioBinding, error) {
-	if err := validateTwilioRichAuthoring(tpl); err != nil {
-		return nil, err
-	}
-	payload := twilioContentPayload(tpl)
-	body, _ := json.Marshal(payload)
-
-	createReq, err := http.NewRequestWithContext(ctx, http.MethodPost, twilioContentBaseURL+"/Content", bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	createReq.Header.Set("Content-Type", "application/json")
-	createReq.SetBasicAuth(wa.AccountSID, wa.AuthToken)
-
-	resp, err := s.httpClient.Do(createReq)
-	if err != nil {
-		return nil, fmt.Errorf("twilio create content: %w", err)
-	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("twilio create content returned status %d: %s", resp.StatusCode, string(respBody))
-	}
-	var created struct {
-		SID string `json:"sid"`
-	}
-	if err := json.Unmarshal(respBody, &created); err != nil {
-		return nil, fmt.Errorf("decode twilio content create: %w", err)
-	}
-	if created.SID == "" {
-		return nil, fmt.Errorf("twilio create content returned no SID")
-	}
-
-	// Submit for WhatsApp approval. category is required and mirrors Meta.
-	approvalBody, _ := json.Marshal(map[string]interface{}{
-		"name":     tpl.Name,
-		"category": strings.ToLower(tpl.Category),
-	})
-	approvalReq, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		fmt.Sprintf("%s/Content/%s/ApprovalRequests/whatsapp", twilioContentBaseURL, created.SID),
-		bytes.NewReader(approvalBody))
-	if err != nil {
-		return nil, err
-	}
-	approvalReq.Header.Set("Content-Type", "application/json")
-	approvalReq.SetBasicAuth(wa.AccountSID, wa.AuthToken)
-	approvalResp, err := s.httpClient.Do(approvalReq)
-	if err != nil {
-		return nil, fmt.Errorf("twilio approval request: %w", err)
-	}
-	defer approvalResp.Body.Close()
-	approvalRespBody, _ := io.ReadAll(approvalResp.Body)
-	if approvalResp.StatusCode < 200 || approvalResp.StatusCode >= 300 {
-		// Approval request failed but content was created — still bind the
-		// SID so we can retry approval later via SyncApproval.
-		s.logger.Warn("Twilio approval request failed; content sid bound for retry",
-			zap.String("content_sid", created.SID),
-			zap.Int("status", approvalResp.StatusCode),
-			zap.String("body", string(approvalRespBody)))
-		now := s.now()
-		return &whatsapp.TwilioBinding{
-			ContentSid:  created.SID,
-			Status:      "unsubmitted",
-			Reason:      string(approvalRespBody),
-			SubmittedAt: now,
-			UpdatedAt:   now,
-		}, nil
-	}
-	var approval struct {
-		Status string `json:"status"`
-		SID    string `json:"sid"`
-	}
-	_ = json.Unmarshal(approvalRespBody, &approval)
-	now := s.now()
-	status := strings.ToLower(approval.Status)
-	if status == "" {
-		status = "pending"
-	}
-	return &whatsapp.TwilioBinding{
-		ContentSid:  created.SID,
-		ApprovalSid: approval.SID,
-		Status:      status,
-		SubmittedAt: now,
-		UpdatedAt:   now,
-	}, nil
+	return nil, channelconnection.ErrProviderRetired
 }
-
-// twilioContentBaseURL is exposed as a package variable so tests can
-// rewrite it to point at an httptest server. Default is Twilio's production
-// Content API endpoint.
-var twilioContentBaseURL = "https://content.twilio.com/v1"
 
 // --- Meta authoring API ---
 
@@ -1024,91 +853,7 @@ var ErrTemplateNotConfigured = errors.New("template is not configured for the re
 //
 // Returns ErrTemplateNotConfigured when the template has no Twilio binding.
 func (s *whatsappRichTemplateService) ResolveTwilioSendPayload(ctx context.Context, appID, notificationID string, payload whatsapp.SendPayload) (map[string]interface{}, error) {
-	if payload.TemplateID == "" {
-		return nil, fmt.Errorf("send payload missing template_id")
-	}
-	tpl, err := s.Get(ctx, appID, payload.TemplateID)
-	if err != nil {
-		return nil, err
-	}
-	if tpl.Providers.Twilio == nil || tpl.Providers.Twilio.ContentSid == "" {
-		return nil, ErrTemplateNotConfigured
-	}
-
-	vars := map[string]string{}
-	for k, v := range payload.Variables {
-		vars[k] = v
-	}
-
-	// Carousel: per-card variables get dotted keys ("1.1", "1.2", "2.1", ...).
-	// The signed-redirect wrapping applies to URL buttons with TrackClicks,
-	// emitted as additional dotted positional values when the authored
-	// template uses {{n}} in a card button's URL.
-	if tpl.Kind == whatsapp.KindCarousel {
-		for i, card := range payload.Cards {
-			cardIdx := i + 1
-			for k, v := range card.Variables {
-				vars[fmt.Sprintf("%d.%s", cardIdx, k)] = v
-			}
-			// Per-card button values (in order) — Twilio carousels typically
-			// expose the URL suffix variable as the last positional slot of
-			// each card. Click-attribution wrapping uses the same signer as
-			// the Meta path so analytics are consistent across providers.
-			if i < len(tpl.Cards) {
-				authoredCard := tpl.Cards[i]
-				for j, b := range authoredCard.Buttons {
-					var runtimeValue string
-					if j < len(card.ButtonValues) {
-						runtimeValue = card.ButtonValues[j]
-					}
-					if runtimeValue == "" {
-						continue
-					}
-					if b.Type == whatsapp.ButtonURL && b.TrackClicks && s.clickSigner != nil && s.publicURL != "" {
-						target := b.URL
-						if strings.Contains(target, "{{1}}") {
-							target = strings.ReplaceAll(target, "{{1}}", runtimeValue)
-						} else if !strings.HasSuffix(target, runtimeValue) {
-							if !strings.HasSuffix(target, "/") {
-								target += "/"
-							}
-							target += runtimeValue
-						}
-						signed, sErr := s.clickSigner.Sign(whatsapp.ClickPayload{
-							NotificationID: notificationID,
-							AppID:          appID,
-							ButtonIndex:    j,
-							TargetURL:      target,
-						})
-						if sErr == nil {
-							runtimeValue = signed
-						}
-					}
-					// Position the button value after the card body variables.
-					// Authoring convention: card body uses {{1}}..{{m}}, then
-					// the button URL suffix uses {{m+1}}. We approximate by
-					// placing the value at position (len(card.Variables)+j+1).
-					pos := len(card.Variables) + j + 1
-					vars[fmt.Sprintf("%d.%d", cardIdx, pos)] = runtimeValue
-				}
-			}
-		}
-	}
-
-	out := map[string]interface{}{
-		"content_sid": tpl.Providers.Twilio.ContentSid,
-	}
-	if len(vars) > 0 {
-		// Twilio expects a JSON-encoded string for ContentVariables on the
-		// wire, but the provider accepts a map[string]interface{} and
-		// json-marshals it itself. Keep the typed shape here.
-		contentVars := make(map[string]interface{}, len(vars))
-		for k, v := range vars {
-			contentVars[k] = v
-		}
-		out["content_variables"] = contentVars
-	}
-	return out, nil
+	return nil, channelconnection.ErrProviderRetired
 }
 
 func renderRichVariables(text string, variables map[string]string) string {

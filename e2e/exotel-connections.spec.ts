@@ -7,19 +7,19 @@ test.describe('WhatsApp SMS connections domestic SMS',()=>{
   await page.route('**/v1/**',async route=>{
    const path=new URL(route.request().url()).pathname;let data:any={data:[]};
    if(path==='/v1/admin/me')data={user_id:'owner',phone_verified:true};
-   else if(path==='/v1/apps/channel')data={data:{app_id:'channel',app_name:'Fixture',api_key:'dashboard:channel',settings:{}}};
+   else if(path==='/v1/apps/channel')data={data:{app_id:'channel',role:'owner',app_name:'Fixture',api_key:'dashboard:channel',settings:{}}};
    else if(path.includes('/channel-connections/')){
     if(route.request().method()==='PUT')saved=route.request().postDataJSON();
-    data={data:{id:'fixture',provider:saved?.provider||'twilio',credential_source:'byoc',revision:saved?2:1,readiness:'pending',writes_enabled:true,exotel_enabled:false,secret_configured:saved?{api_key:true,api_token:true}:{},exotel:saved?.exotel}};
+    data={data:{id:'fixture',provider:saved?.provider||'exotel',credential_source:'byoc',revision:saved?2:1,readiness:'pending',writes_enabled:true,exotel_enabled:false,secret_configured:saved?{api_key:true,api_token:true}:{},exotel:saved?.exotel}};
    }
    await route.fulfill({json:data});
   });
-  await page.goto('/apps/channel?tab=whatsapp');const panel=page.getByTestId('connection-sms');
+  await page.goto('/apps/channel?tab=settings');const panel=page.getByTestId('connection-sms');
   await panel.getByLabel('Provider',{exact:true}).selectOption('exotel');
-  await panel.getByLabel('Account SID',{exact:true}).fill('fixture-account');
+  await panel.getByLabel('Account ID',{exact:true}).fill('fixture-account');
   await panel.getByLabel('API key',{exact:true}).fill('fixture-key');
   await panel.getByLabel('API token',{exact:true}).fill('fixture-token');
-  await panel.getByLabel('DLT sender header',{exact:true}).fill('FRNAPP');
+  await panel.getByLabel('Sender header',{exact:true}).fill('FRNAPP');
   await panel.getByLabel('DLT entity ID',{exact:true}).fill('1234567890123456789');
   await panel.getByRole('button',{name:'Add DLT template',exact:true}).click();
   await panel.getByLabel('DLT template ID 1',{exact:true}).fill('1234567890123456780');

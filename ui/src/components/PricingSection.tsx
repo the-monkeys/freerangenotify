@@ -1,5 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "../contexts/AuthContext";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -29,7 +30,6 @@ interface PricingSectionProps {
   containerClassName?: string;
   showRateCards?: boolean;
   footerNote?: React.ReactNode;
-  onPlanSelect: (plan: PricingPlan) => void;
 }
 
 // Map live API plans onto the marketing card shape. The Enterprise card is
@@ -61,8 +61,8 @@ const PricingSection: React.FC<PricingSectionProps> = ({
   containerClassName,
   showRateCards = false,
   footerNote,
-  onPlanSelect,
 }) => {
+  const { isAuthenticated } = useAuth();
   const HeadingTag = headingAs;
   const [apiPricing, setApiPricing] = React.useState<PublicBillingPricing | null>(null);
 
@@ -195,11 +195,17 @@ const PricingSection: React.FC<PricingSectionProps> = ({
                   {/* CTA */}
                   <div className="space-y-1.5 mt-auto">
                     <Button
-                      className="w-full"
+                      asChild
+                      className="min-h-11 w-full"
                       variant={plan.highlight ? "default" : "outline"}
-                      onClick={() => onPlanSelect(plan)}
                     >
-                      {content.cta}
+                      {plan.tier === "enterprise" ? (
+                        <a href="mailto:monkeys.admin@monkeys.com.co">{content.cta}</a>
+                      ) : (
+                        <Link to={!isAuthenticated ? "/register" : plan.tier === "free" ? "/apps" : "/billing"}>
+                          {content.cta}
+                        </Link>
+                      )}
                     </Button>
                   </div>
                 </CardContent>

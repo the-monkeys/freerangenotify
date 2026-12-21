@@ -8,6 +8,7 @@ import (
 
 	"github.com/the-monkeys/freerangenotify/internal/domain/application"
 	"github.com/the-monkeys/freerangenotify/internal/domain/billing"
+	"github.com/the-monkeys/freerangenotify/internal/domain/channelconnection"
 	"github.com/the-monkeys/freerangenotify/internal/domain/notification"
 	"github.com/the-monkeys/freerangenotify/internal/domain/user"
 	"github.com/the-monkeys/freerangenotify/internal/infrastructure/metrics"
@@ -52,6 +53,9 @@ func (m *Manager) WithBillingEmitter(enabled bool, emitter billing.UsageEmitter)
 
 // RegisterProvider registers a provider for a specific channel
 func (m *Manager) RegisterProvider(provider Provider) error {
+	if channelconnection.IsRetiredProvider(provider.GetName()) {
+		return channelconnection.ErrProviderRetired
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -60,7 +64,7 @@ func (m *Manager) RegisterProvider(provider Provider) error {
 	namedKey := fmt.Sprintf("%s-%s", name, channel)
 
 	// Register as default for this channel if none exists
-	if _, exists := m.providers[channel]; !exists || (channel == notification.ChannelSMS && name == "twilio") || (channel == notification.ChannelWhatsApp && name == "whatsapp") {
+	if _, exists := m.providers[channel]; !exists {
 		m.providers[channel] = provider
 	}
 
@@ -98,9 +102,7 @@ func (m *Manager) Send(ctx context.Context, notif *notification.Notification, us
 		available, dynamicURL, err := m.presenceRepo.IsAvailable(ctx, usr.UserID)
 		if err == nil && available && dynamicURL != "" {
 			m.logger.Info("Smart Delivery: Overriding static webhook with dynamic URL",
-				zap.String("user_id", usr.UserID),
-				zap.String("static_url", usr.WebhookURL),
-				zap.String("dynamic_url", dynamicURL))
+				zap.String("user_id", usr.UserID))
 
 			// Create a copy of the user to avoid side effects on other goroutines/cache
 			userCopy := *usr
@@ -177,8 +179,7 @@ func (m *Manager) SendWithFallback(ctx context.Context, notif *notification.Noti
 		available, dynamicURL, err := m.presenceRepo.IsAvailable(ctx, usr.UserID)
 		if err == nil && available && dynamicURL != "" {
 			m.logger.Info("Smart Delivery: Overriding static webhook with dynamic URL (fallback path)",
-				zap.String("user_id", usr.UserID),
-				zap.String("dynamic_url", dynamicURL))
+				zap.String("user_id", usr.UserID))
 			userCopy := *usr
 			userCopy.WebhookURL = dynamicURL
 			usr = &userCopy
@@ -319,17 +320,9 @@ func credentialSource(ctx context.Context, provider Provider) string {
 			}
 		}
 	}
-	if provider.GetSupportedChannel() == notification.ChannelSMS && name == "twilio" {
-		if app, ok := ctx.Value(SMSConfigKey).(*application.SMSAppConfig); ok && app != nil && app.AccountSID != "" && app.AuthToken != "" {
-			return CredSourceBYOC
-		}
-	}
 	if provider.GetSupportedChannel() == notification.ChannelWhatsApp {
 		if app, ok := ctx.Value(WhatsAppConfigKey).(*application.WhatsAppAppConfig); ok && app != nil {
 			if name == "meta_whatsapp" && app.Provider == "meta" && app.MetaPhoneNumberID != "" && app.MetaAccessToken != "" {
-				return CredSourceBYOC
-			}
-			if name == "whatsapp" && app.AccountSID != "" && app.AuthToken != "" {
 				return CredSourceBYOC
 			}
 		}

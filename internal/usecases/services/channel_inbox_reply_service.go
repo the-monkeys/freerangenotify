@@ -52,30 +52,16 @@ func (s *ChannelInboxReplyService) EnqueueReply(ctx context.Context, app, contac
 	if err != nil {
 		return nil, err
 	}
+	if snap.Provider != "meta" {
+		return nil, channelconnection.ErrProviderRetired
+	}
 	data := map[string]interface{}{}
 	if template != "" {
-		if snap.Provider == "meta" {
-			data["whatsapp_template"] = map[string]interface{}{"name": template, "language": "en_US"}
-		} else {
-			sid := template
-			if !strings.HasPrefix(sid, "HX") {
-				if s.Dispatch.RichTemplates == nil {
-					return nil, apperrors.BadRequest("Twilio template_name must identify an approved Content SID or local template")
-				}
-				tpl, e := s.Dispatch.RichTemplates.GetByName(ctx, app, template)
-				if e != nil {
-					return nil, e
-				}
-				data["whatsapp_rich"] = map[string]interface{}{"template_id": tpl.ID}
-			}
-			if strings.HasPrefix(sid, "HX") {
-				data["content_sid"] = sid
-			}
-		}
+		data["whatsapp_template"] = map[string]interface{}{"name": template, "language": "en_US"}
 	}
 	now := time.Now().UTC()
 	n := &notification.Notification{NotificationID: id, AppID: app, EnvironmentID: env, UserID: contact, Channel: notification.ChannelWhatsApp, Priority: notification.PriorityNormal, Status: notification.StatusQueued, Content: notification.Content{Body: text, Data: data}, CreatedAt: now, UpdatedAt: now, Metadata: map[string]interface{}{"inbox_reply_phone": phone, "inbox_reply_contact": contact, "inbox_reply_text": text, "inbox_reply_template": template, "inbox_reply_key": key}}
-	if _, err := s.Dispatch.PrepareChannelDelivery(ctx, n, &user.User{Phone: phone, AppID: app}); err != nil {
+	if _, err := s.Dispatch.PrepareChannelDelivery(channelconnection.WithMSG91Admission(ctx), n, &user.User{Phone: phone, AppID: app}); err != nil {
 		return nil, apperrors.BadRequest(err.Error())
 	}
 	creator, ok := s.Notifications.(interface {

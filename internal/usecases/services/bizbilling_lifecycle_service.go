@@ -19,6 +19,10 @@ import (
 // engine, sequential numbering, coupons, credits, the payment gateway, and
 // billing notifications.
 type BizLifecycleService struct {
+	periods         *BizPeriodService
+	refunds         *BizRefundService
+	operations      *BizOperationService
+	gate            *BizLifecycleGate
 	repo            bizbilling.BizLifecycleRepository
 	stores          *bizbillingrepo.Stores
 	planSvc         *BizPlanService
@@ -71,6 +75,12 @@ func (s *BizLifecycleService) getOwnedSubscription(ctx context.Context, appID, i
 	if err != nil || sub.AppID != appID {
 		return nil, errors.NotFound("subscription", id)
 	}
+	if err := guardFinancialRead(ctx, s.gate, s.operations, sub.FinancialScope(), sub.LastSequence); err != nil {
+		return nil, err
+	}
+	if sub.CreationPending() {
+		return nil, bizbilling.ErrReconciliationRequired
+	}
 	return sub, nil
 }
 
@@ -78,6 +88,17 @@ func (s *BizLifecycleService) getOwnedInvoice(ctx context.Context, appID, id str
 	inv, err := s.repo.GetInvoice(ctx, id)
 	if err != nil || inv.AppID != appID {
 		return nil, errors.NotFound("invoice", id)
+	}
+	if err := guardFinancialRead(ctx, s.gate, s.operations, inv.FinancialScope(), inv.LastSequence); err != nil {
+		return nil, err
+	}
+	if err := s.requireLegacyInvoiceCreation(ctx, inv); err != nil {
+		return nil, err
+	}
+	if s.operations != nil {
+		if err = s.operations.releaseStoppedInvoiceOwner(ctx, inv); err != nil {
+			return nil, err
+		}
 	}
 	return inv, nil
 }
@@ -88,6 +109,9 @@ func (s *BizLifecycleService) updateOwnedInvoice(ctx context.Context, appID, id 
 	err := s.repo.UpdateInvoice(ctx, id, func(inv *bizbilling.BizInvoice) error {
 		if inv.AppID != appID {
 			return errors.NotFound("invoice", id)
+		}
+		if err := s.requireLegacyInvoiceCreation(ctx, inv); err != nil {
+			return err
 		}
 		if err := updateFn(inv); err != nil {
 			return err
@@ -100,10 +124,16 @@ func (s *BizLifecycleService) updateOwnedInvoice(ctx context.Context, appID, id 
 
 // updateOwnedSubscription runs updateFn only when the subscription belongs to the app.
 func (s *BizLifecycleService) updateOwnedSubscription(ctx context.Context, appID, id string, updateFn func(*bizbilling.BizSubscription) error) (*bizbilling.BizSubscription, error) {
+	if err := s.requireSubscriptionLifecycle(ctx, appID); err != nil {
+		return nil, err
+	}
 	var updated *bizbilling.BizSubscription
 	err := s.repo.UpdateSubscription(ctx, id, func(sub *bizbilling.BizSubscription) error {
 		if sub.AppID != appID {
 			return errors.NotFound("subscription", id)
+		}
+		if sub.CreationPending() {
+			return bizbilling.ErrReconciliationRequired
 		}
 		if err := updateFn(sub); err != nil {
 			return err
@@ -131,6 +161,37 @@ func (s *BizLifecycleService) customerState(ctx context.Context, userID string) 
 // CreateSubscription creates a subscription and, unless trialing, generates
 // and issues its first invoice (plan charge + setup fee + addons).
 func (s *BizLifecycleService) CreateSubscription(ctx context.Context, appID string, req *bizbilling.CreateSubscriptionRequest) (*bizbilling.BizSubscription, error) {
+	if req == nil {
+		return nil, errors.BadRequest("subscription request is required")
+	}
+	// Do not normalize the caller's payload: the same object may be retried.
+	copy := *req
+	req = &copy
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
+	var legacyID, legacyHash string
+	if bizOperationKey(ctx) != "" {
+		var err error
+		legacyID, legacyHash, err = legacySubscriptionIdentity(ctx, appID, req)
+		if err != nil {
+			return nil, err
+		}
+		if sub, found, err := s.findLegacySubscriptionCreation(ctx, appID, legacyID, legacyHash); found || err != nil {
+			return sub, err
+		}
+	}
+	if sub, handled, err := s.trySubscriptionCreate(ctx, appID, req); handled || err != nil {
+		return sub, err
+	}
+	if err := s.requireSubscriptionLifecycle(ctx, appID); err != nil {
+		return nil, err
+	}
+	if req.CollectionMode != "" && req.CollectionMode != bizbilling.CollectionInvoice || req.AutomaticCycles != 0 || req.GatewayMode != "" {
+		return nil, errors.Conflict("Automatic collection requires the reviewed billing lifecycle; existing invoice subscriptions remain available")
+	}
 	if req.UserID == "" || req.PlanID == "" {
 		return nil, errors.BadRequest("user_id and plan_id are required")
 	}
@@ -179,6 +240,9 @@ func (s *BizLifecycleService) CreateSubscription(ctx context.Context, appID stri
 		sub.CurrentPeriodEnd = bizbilling.NextPeriodEnd(trialEnd, plan.BillingCycle, plan.CycleDays)
 	}
 
+	if legacyID != "" {
+		return s.createLegacySubscription(ctx, legacyID, legacyHash, sub, plan)
+	}
 	if err := s.repo.CreateSubscription(ctx, sub); err != nil {
 		return nil, err
 	}
@@ -210,6 +274,14 @@ func (s *BizLifecycleService) GetSubscription(ctx context.Context, appID, id str
 // RenewSubscription advances the billing period and issues the renewal
 // invoice. Called by the scheduler when current_period_end has passed.
 func (s *BizLifecycleService) RenewSubscription(ctx context.Context, sub *bizbilling.BizSubscription) error {
+	if err := s.requireSubscriptionLifecycle(ctx, sub.AppID); err != nil {
+		return err
+	}
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, sub.AppID)
+	if mutationErr != nil {
+		return mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
 	plan, err := s.planSvc.GetByID(ctx, sub.PlanID)
 	if err != nil || plan.AppID != sub.AppID {
 		return errors.NotFound("plan", sub.PlanID)
@@ -235,6 +307,14 @@ func (s *BizLifecycleService) RenewSubscription(ctx context.Context, sub *bizbil
 // ConvertTrial activates a subscription whose trial has ended and issues the
 // first invoice. Called by the scheduler.
 func (s *BizLifecycleService) ConvertTrial(ctx context.Context, sub *bizbilling.BizSubscription) error {
+	if err := s.requireSubscriptionLifecycle(ctx, sub.AppID); err != nil {
+		return err
+	}
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, sub.AppID)
+	if mutationErr != nil {
+		return mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
 	plan, err := s.planSvc.GetByID(ctx, sub.PlanID)
 	if err != nil || plan.AppID != sub.AppID {
 		return errors.NotFound("plan", sub.PlanID)
@@ -269,6 +349,14 @@ func (s *BizLifecycleService) ConvertTrial(ctx context.Context, sub *bizbilling.
 // MarkOverdue flips a past-due invoice to overdue and moves its subscription
 // to past_due. Called by the scheduler.
 func (s *BizLifecycleService) MarkOverdue(ctx context.Context, inv *bizbilling.BizInvoice) (*bizbilling.BizInvoice, error) {
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, inv.AppID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
+	if updated, handled, err := s.tryFinancialInvoiceChange(ctx, inv.AppID, inv.ID, "overdue", nil); handled || err != nil {
+		return updated, err
+	}
 	updated, err := s.updateOwnedInvoice(ctx, inv.AppID, inv.ID, func(i *bizbilling.BizInvoice) error {
 		if !bizbilling.PayableStatuses[i.Status] {
 			return errors.BadRequest("invoice is not outstanding")
@@ -296,6 +384,20 @@ func (s *BizLifecycleService) MarkOverdue(ctx context.Context, inv *bizbilling.B
 // UpdateSubscription applies partial updates (addons, quantity, flags).
 // Plan changes go through ChangePlan for proper proration.
 func (s *BizLifecycleService) UpdateSubscription(ctx context.Context, appID, id string, req *bizbilling.UpdateSubscriptionRequest) (*bizbilling.BizSubscription, error) {
+	if req == nil {
+		return nil, bizbilling.ErrInvalidMoney
+	}
+	if sub, handled, err := s.trySubscriptionChange(ctx, appID, id, bizbilling.SubscriptionChange{Action: "update", Update: *req}); handled || err != nil {
+		return sub, err
+	}
+	if req.ChangeTiming != "" && req.ChangeTiming != "immediate" {
+		return nil, errors.Conflict("Scheduled changes require the reviewed billing lifecycle")
+	}
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
 	if req.PlanID != nil {
 		return s.ChangePlan(ctx, appID, id, *req.PlanID, req.Quantity)
 	}
@@ -324,6 +426,17 @@ func (s *BizLifecycleService) UpdateSubscription(ctx context.Context, appID, id 
 // proration: the unused portion of the old plan becomes a credit note and the
 // prorated new-plan charge is invoiced immediately.
 func (s *BizLifecycleService) ChangePlan(ctx context.Context, appID, id, newPlanID string, quantity *int) (*bizbilling.BizSubscription, error) {
+	if sub, handled, err := s.trySubscriptionChange(ctx, appID, id, bizbilling.SubscriptionChange{Action: "update", Update: bizbilling.UpdateSubscriptionRequest{PlanID: &newPlanID, Quantity: quantity}}); handled || err != nil {
+		return sub, err
+	}
+	if err := s.requireSubscriptionLifecycle(ctx, appID); err != nil {
+		return nil, err
+	}
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
 	newPlan, err := s.planSvc.GetByID(ctx, newPlanID)
 	if err != nil || newPlan.AppID != appID {
 		return nil, errors.NotFound("plan", newPlanID)
@@ -398,6 +511,14 @@ func (s *BizLifecycleService) ChangePlan(ctx context.Context, appID, id, newPlan
 
 // CancelSubscription cancels immediately or at period end.
 func (s *BizLifecycleService) CancelSubscription(ctx context.Context, appID, id string, atPeriodEnd bool) (*bizbilling.BizSubscription, error) {
+	if sub, handled, err := s.trySubscriptionChange(ctx, appID, id, bizbilling.SubscriptionChange{Action: "cancel", AtPeriodEnd: atPeriodEnd}); handled || err != nil {
+		return sub, err
+	}
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
 	sub, err := s.updateOwnedSubscription(ctx, appID, id, func(sub *bizbilling.BizSubscription) error {
 		now := time.Now().UTC()
 		sub.UpdatedAt = now
@@ -428,6 +549,14 @@ func (s *BizLifecycleService) CancelSubscription(ctx context.Context, appID, id 
 
 // PauseSubscription pauses an active subscription.
 func (s *BizLifecycleService) PauseSubscription(ctx context.Context, appID, id string) (*bizbilling.BizSubscription, error) {
+	if sub, handled, err := s.trySubscriptionChange(ctx, appID, id, bizbilling.SubscriptionChange{Action: "pause"}); handled || err != nil {
+		return sub, err
+	}
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
 	sub, err := s.updateOwnedSubscription(ctx, appID, id, func(sub *bizbilling.BizSubscription) error {
 		if sub.Status != bizbilling.SubscriptionStatusActive && sub.Status != bizbilling.SubscriptionStatusPastDue {
 			return errors.BadRequest("only active or past-due subscriptions can be paused")
@@ -450,6 +579,14 @@ func (s *BizLifecycleService) PauseSubscription(ctx context.Context, appID, id s
 
 // ResumeSubscription resumes a paused subscription.
 func (s *BizLifecycleService) ResumeSubscription(ctx context.Context, appID, id string) (*bizbilling.BizSubscription, error) {
+	if sub, handled, err := s.trySubscriptionChange(ctx, appID, id, bizbilling.SubscriptionChange{Action: "resume"}); handled || err != nil {
+		return sub, err
+	}
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
 	return s.updateOwnedSubscription(ctx, appID, id, func(sub *bizbilling.BizSubscription) error {
 		if sub.Status != bizbilling.SubscriptionStatusPaused {
 			return errors.BadRequest("only paused subscriptions can be resumed")
@@ -464,6 +601,14 @@ func (s *BizLifecycleService) ResumeSubscription(ctx context.Context, appID, id 
 
 // ReactivateSubscription reactivates a canceled subscription.
 func (s *BizLifecycleService) ReactivateSubscription(ctx context.Context, appID, id string) (*bizbilling.BizSubscription, error) {
+	if sub, handled, err := s.trySubscriptionChange(ctx, appID, id, bizbilling.SubscriptionChange{Action: "reactivate"}); handled || err != nil {
+		return sub, err
+	}
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
 	return s.updateOwnedSubscription(ctx, appID, id, func(sub *bizbilling.BizSubscription) error {
 		if sub.Status != bizbilling.SubscriptionStatusCanceled {
 			return errors.BadRequest("only canceled subscriptions can be reactivated")
@@ -479,6 +624,14 @@ func (s *BizLifecycleService) ReactivateSubscription(ctx context.Context, appID,
 
 // SetNonRenewing flags a subscription to stop renewing at period end.
 func (s *BizLifecycleService) SetNonRenewing(ctx context.Context, appID, id string, nonRenewing bool) (*bizbilling.BizSubscription, error) {
+	if sub, handled, err := s.trySubscriptionChange(ctx, appID, id, bizbilling.SubscriptionChange{Action: "update", Update: bizbilling.UpdateSubscriptionRequest{NonRenewing: &nonRenewing}}); handled || err != nil {
+		return sub, err
+	}
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
 	return s.updateOwnedSubscription(ctx, appID, id, func(sub *bizbilling.BizSubscription) error {
 		sub.NonRenewing = nonRenewing
 		sub.UpdatedAt = time.Now().UTC()
@@ -490,6 +643,9 @@ func (s *BizLifecycleService) SetNonRenewing(ctx context.Context, appID, id stri
 func (s *BizLifecycleService) ListSubscriptions(ctx context.Context, filter bizbilling.SubscriptionFilter) ([]*bizbilling.BizSubscription, int, error) {
 	subs, total, err := s.repo.ListSubscriptions(ctx, filter)
 	if err != nil {
+		return nil, 0, err
+	}
+	if err = guardFinancialRows(ctx, s.gate, s.operations, subs); err != nil {
 		return nil, 0, err
 	}
 	for _, sub := range subs {
@@ -514,8 +670,27 @@ func (s *BizLifecycleService) buildInvoice(
 	items []bizbilling.InvoiceLineItem,
 	currency, paymentTerms string,
 ) (*bizbilling.BizInvoice, error) {
+	if inv, handled, err := s.tryFinancialDraft(ctx, appID, bizbilling.InvoiceDraft{Request: bizbilling.CreateInvoiceRequest{UserID: userID, LineItems: items, Currency: currency, PaymentTerms: paymentTerms}, SubscriptionID: subscriptionID, InvoiceType: invType}); handled || err != nil {
+		return inv, err
+	}
+	invoice, err := s.prepareLegacyInvoice(ctx, appID, userID, subscriptionID, invType, items, currency, paymentTerms)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.CreateInvoice(ctx, invoice); err != nil {
+		return nil, err
+	}
+	return invoice, nil
+}
+
+func (s *BizLifecycleService) prepareLegacyInvoice(ctx context.Context, appID, userID, subscriptionID string, invType bizbilling.InvoiceType, items []bizbilling.InvoiceLineItem, currency, paymentTerms string) (*bizbilling.BizInvoice, error) {
+
 	if len(items) == 0 {
 		return nil, errors.BadRequest("at least one line item is required")
+	}
+
+	if _, explicit := invoiceTaxOverrides(items); explicit {
+		return nil, errors.Conflict("Explicit tax overrides require a reviewed billing upgrade")
 	}
 
 	taxCfg, err := s.configSvc.TaxConfig(ctx, appID)
@@ -562,15 +737,21 @@ func (s *BizLifecycleService) buildInvoice(
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
-	if err := s.repo.CreateInvoice(ctx, invoice); err != nil {
-		return nil, err
-	}
 	return invoice, nil
 }
 
 // generateSubscriptionInvoice builds and (optionally) issues the invoice for
 // a subscription period: plan charge, setup fee on first invoice, and addons.
 func (s *BizLifecycleService) generateSubscriptionInvoice(ctx context.Context, sub *bizbilling.BizSubscription, plan *bizbilling.Plan, first bool) (*bizbilling.BizInvoice, error) {
+	items := s.subscriptionInvoiceItems(ctx, sub, plan, first)
+	inv, err := s.buildInvoice(ctx, sub.AppID, sub.UserID, sub.ID, bizbilling.InvoiceTypeRecurring, items, plan.Currency, "")
+	if err != nil {
+		return nil, err
+	}
+	return s.IssueInvoice(ctx, sub.AppID, inv.ID)
+}
+
+func (s *BizLifecycleService) subscriptionInvoiceItems(ctx context.Context, sub *bizbilling.BizSubscription, plan *bizbilling.Plan, first bool) []bizbilling.InvoiceLineItem {
 	qty := sub.Quantity
 	if qty <= 0 {
 		qty = 1
@@ -606,17 +787,38 @@ func (s *BizLifecycleService) generateSubscriptionInvoice(ctx context.Context, s
 		})
 	}
 
-	inv, err := s.buildInvoice(ctx, sub.AppID, sub.UserID, sub.ID, bizbilling.InvoiceTypeRecurring, items, plan.Currency, "")
-	if err != nil {
-		return nil, err
-	}
-	return s.IssueInvoice(ctx, sub.AppID, inv.ID)
+	return items
 }
 
 // CreateOneTimeInvoice creates an ad-hoc draft invoice.
 func (s *BizLifecycleService) CreateOneTimeInvoice(ctx context.Context, appID string, req *bizbilling.CreateInvoiceRequest) (*bizbilling.BizInvoice, error) {
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
+	var legacyID, legacyHash string
+	if bizOperationKey(ctx) != "" {
+		var err error
+		legacyID, legacyHash, err = legacyInvoiceIdentity(ctx, appID, req)
+		if err != nil {
+			return nil, err
+		}
+		if invoice, found, err := s.findLegacyInvoiceCreation(ctx, appID, legacyID, legacyHash); found || err != nil {
+			return invoice, err
+		}
+	}
+	if inv, handled, err := s.tryFinancialDraft(ctx, appID, bizbilling.InvoiceDraft{Request: *req}); handled || err != nil {
+		return inv, err
+	}
+	if req.GatewayMode != "" {
+		return nil, errors.Conflict("An explicit business payment mode requires a reviewed billing upgrade")
+	}
 	if req.UserID == "" {
 		return nil, errors.BadRequest("user_id is required")
+	}
+	if legacyID != "" {
+		return s.createLegacyInvoice(ctx, appID, legacyID, legacyHash, req)
 	}
 	inv, err := s.buildInvoice(ctx, appID, req.UserID, "", bizbilling.InvoiceTypeOneTime, req.LineItems, req.Currency, req.PaymentTerms)
 	if err != nil {
@@ -634,6 +836,18 @@ func (s *BizLifecycleService) CreateOneTimeInvoice(ctx context.Context, appID st
 
 // UpdateDraftInvoice updates a draft invoice and recomputes totals.
 func (s *BizLifecycleService) UpdateDraftInvoice(ctx context.Context, appID, id string, req *bizbilling.UpdateInvoiceRequest) (*bizbilling.BizInvoice, error) {
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
+	if inv, handled, err := s.tryFinancialInvoiceChange(ctx, appID, id, "amend", req); handled || err != nil {
+		return inv, err
+	}
+	if _, explicit := invoiceTaxOverrides(req.LineItems); explicit {
+		return nil, errors.Conflict("Explicit tax overrides require a reviewed billing upgrade")
+	}
+
 	taxCfg, err := s.configSvc.TaxConfig(ctx, appID)
 	if err != nil {
 		return nil, err
@@ -675,27 +889,64 @@ func (s *BizLifecycleService) UpdateDraftInvoice(ctx context.Context, appID, id 
 // attaches a payment link, sends the invoice notification, and creates the
 // revenue recognition schedule.
 func (s *BizLifecycleService) IssueInvoice(ctx context.Context, appID, id string) (*bizbilling.BizInvoice, error) {
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
+	if inv, handled, err := s.tryFinancialInvoiceChange(ctx, appID, id, "issue", nil); handled || err != nil {
+		return inv, err
+	}
+	// Prepare external effects once. The mutation below can be retried by OCC;
+	// it must never create another gateway order or portal credential.
+	draft, err := s.getOwnedInvoice(ctx, appID, id)
+	if err != nil {
+		return nil, err
+	}
+	if draft.Status != bizbilling.InvoiceStatusDraft {
+		return nil, errors.BadRequest("only draft invoices can be issued")
+	}
+	now := time.Now().UTC()
+	profile, err := s.users.GetByID(ctx, draft.UserID)
+	if err != nil {
+		return nil, err
+	}
+	snapshot, err := invoiceIssueSnapshot(ctx, s.configSvc, profile, draft, now)
+	if err != nil {
+		return nil, err
+	}
+	orderID := draft.GatewayOrderID
+	if s.gateway != nil && draft.AmountDuePaisa > 0 && orderID == "" {
+		order, orderErr := s.gateway.CreateOrder(ctx, draft.AppID, "bizinv", draft.AmountDuePaisa)
+		if orderErr != nil {
+			s.logger.Warn("bizbilling: gateway order creation failed; invoice issued without order",
+				zap.String("invoice_id", draft.ID), zap.Error(orderErr))
+		} else {
+			orderID = order.OrderID
+		}
+	}
+	paymentLink := draft.PaymentLink
+	if s.portalSvc != nil {
+		if link := s.portalSvc.PaymentLinkFor(ctx, draft.AppID, draft.UserID, draft.ID); link != "" {
+			paymentLink = link
+		}
+	}
 	inv, err := s.updateOwnedInvoice(ctx, appID, id, func(inv *bizbilling.BizInvoice) error {
 		if inv.Status != bizbilling.InvoiceStatusDraft {
 			return errors.BadRequest("only draft invoices can be issued")
 		}
-		now := time.Now().UTC()
+		// An order prepared for an earlier price, owner, or revision cannot be
+		// attached to an invoice concurrently edited by another request.
+		if inv.UserID != draft.UserID || inv.Currency != draft.Currency || inv.AmountDuePaisa != draft.AmountDuePaisa ||
+			inv.TotalPaisa != draft.TotalPaisa || !inv.UpdatedAt.Equal(draft.UpdatedAt) || inv.GatewayOrderID != draft.GatewayOrderID {
+			return bizbilling.ErrConflict
+		}
 		inv.Status = bizbilling.InvoiceStatusOpen
 		inv.IssuedAt = &now
 		inv.UpdatedAt = now
-
-		if s.gateway != nil && inv.AmountDuePaisa > 0 {
-			order, err := s.gateway.CreateOrder(ctx, inv.AppID, "bizinv", inv.AmountDuePaisa)
-			if err != nil {
-				s.logger.Warn("bizbilling: gateway order creation failed — invoice issued without order",
-					zap.String("invoice_id", inv.ID), zap.Error(err))
-			} else {
-				inv.GatewayOrderID = order.OrderID
-			}
-		}
-		if link := s.portalSvc.PaymentLinkFor(ctx, inv.AppID, inv.UserID, inv.ID); link != "" {
-			inv.PaymentLink = link
-		}
+		inv.GatewayOrderID = orderID
+		inv.PaymentLink = paymentLink
+		inv.IssuedSnapshot = snapshot
 		return nil
 	})
 	if err != nil {
@@ -709,6 +960,9 @@ func (s *BizLifecycleService) IssueInvoice(ctx context.Context, appID, id string
 
 // SendInvoice re-sends the invoice notification.
 func (s *BizLifecycleService) SendInvoice(ctx context.Context, appID, id string) (*bizbilling.BizInvoice, error) {
+	if inv, upgraded, err := s.tryFinancialInvoiceChange(ctx, appID, id, "send", nil); upgraded || err != nil {
+		return inv, err
+	}
 	inv, err := s.getOwnedInvoice(ctx, appID, id)
 	if err != nil {
 		return nil, err
@@ -722,6 +976,14 @@ func (s *BizLifecycleService) SendInvoice(ctx context.Context, appID, id string)
 
 // VoidInvoice voids an unpaid invoice.
 func (s *BizLifecycleService) VoidInvoice(ctx context.Context, appID, id string) (*bizbilling.BizInvoice, error) {
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
+	if inv, handled, err := s.tryFinancialInvoiceChange(ctx, appID, id, "void", nil); handled || err != nil {
+		return inv, err
+	}
 	return s.updateOwnedInvoice(ctx, appID, id, func(inv *bizbilling.BizInvoice) error {
 		if inv.Status == bizbilling.InvoiceStatusPaid {
 			return errors.BadRequest("paid invoices cannot be voided")
@@ -739,6 +1001,14 @@ func (s *BizLifecycleService) VoidInvoice(ctx context.Context, appID, id string)
 
 // WriteOffInvoice marks an uncollectible invoice as written off.
 func (s *BizLifecycleService) WriteOffInvoice(ctx context.Context, appID, id string) (*bizbilling.BizInvoice, error) {
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
+	if inv, handled, err := s.tryFinancialInvoiceChange(ctx, appID, id, "write_off", nil); handled || err != nil {
+		return inv, err
+	}
 	return s.updateOwnedInvoice(ctx, appID, id, func(inv *bizbilling.BizInvoice) error {
 		if inv.Status == bizbilling.InvoiceStatusPaid {
 			return errors.BadRequest("paid invoices cannot be written off")
@@ -756,6 +1026,23 @@ func (s *BizLifecycleService) WriteOffInvoice(ctx context.Context, appID, id str
 
 // ApplyCoupon applies a coupon code to a draft invoice.
 func (s *BizLifecycleService) ApplyCoupon(ctx context.Context, appID, id, code string) (*bizbilling.BizInvoice, error) {
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
+	scope, upgraded, err := s.financialInvoiceScope(ctx, appID, id)
+	if err != nil {
+		return nil, err
+	}
+	if upgraded {
+		event, err := s.applyFinancialCommand(ctx, bizbilling.Command{Kind: bizbilling.CommandCouponApply, Scope: scope, CouponApply: &bizbilling.CouponApply{InvoiceID: id, Code: normalizeCouponCode(code)}})
+		if err != nil {
+			return nil, err
+		}
+		return event.InvoiceAfter, nil
+	}
+
 	coupons, _, err := s.stores.Coupons.Find(ctx,
 		bizbillingrepo.NewQuery(appID).Term("code", code).Body("created_at", 1, 0))
 	if err != nil || len(coupons) == 0 {
@@ -803,6 +1090,22 @@ func (s *BizLifecycleService) ApplyCoupon(ctx context.Context, appID, id, code s
 
 // ApplyCredit applies the user's stored credit balance to an invoice.
 func (s *BizLifecycleService) ApplyCredit(ctx context.Context, appID, id string) (*bizbilling.BizInvoice, error) {
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
+	scope, upgraded, err := s.financialInvoiceScope(ctx, appID, id)
+	if err != nil {
+		return nil, err
+	}
+	if upgraded {
+		event, err := s.applyFinancialCommand(ctx, bizbilling.Command{Kind: bizbilling.CommandBalanceApplication, Scope: scope, BalanceApplication: &bizbilling.BalanceApplication{InvoiceID: id}})
+		if err != nil {
+			return nil, err
+		}
+		return event.InvoiceAfter, nil
+	}
 	inv, err := s.getOwnedInvoice(ctx, appID, id)
 	if err != nil {
 		return nil, err
@@ -845,6 +1148,14 @@ func (s *BizLifecycleService) applyCreditToInvoice(ctx context.Context, appID, i
 
 // ApplyCreditNoteToInvoice consumes a credit note against an invoice.
 func (s *BizLifecycleService) ApplyCreditNoteToInvoice(ctx context.Context, appID, creditNoteID, invoiceID string) (*bizbilling.BizInvoice, error) {
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
+	if inv, handled, err := s.tryFinancialSourceApplication(ctx, appID, invoiceID, "credit_note", creditNoteID); handled || err != nil {
+		return inv, err
+	}
 	inv, err := s.getOwnedInvoice(ctx, appID, invoiceID)
 	if err != nil {
 		return nil, err
@@ -861,6 +1172,14 @@ func (s *BizLifecycleService) ApplyCreditNoteToInvoice(ctx context.Context, appI
 
 // ApplyRetainerToInvoice consumes a retainer balance against an invoice.
 func (s *BizLifecycleService) ApplyRetainerToInvoice(ctx context.Context, appID, retainerID, invoiceID string) (*bizbilling.BizInvoice, error) {
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
+	if inv, handled, err := s.tryFinancialSourceApplication(ctx, appID, invoiceID, "retainer", retainerID); handled || err != nil {
+		return inv, err
+	}
 	inv, err := s.getOwnedInvoice(ctx, appID, invoiceID)
 	if err != nil {
 		return nil, err
@@ -877,6 +1196,14 @@ func (s *BizLifecycleService) ApplyRetainerToInvoice(ctx context.Context, appID,
 
 // AddLateFee manually applies the configured late fee to an overdue invoice.
 func (s *BizLifecycleService) AddLateFee(ctx context.Context, appID, id string) (*bizbilling.BizInvoice, error) {
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
+	if inv, handled, err := s.tryFinancialInvoiceChange(ctx, appID, id, "late_fee", nil); handled || err != nil {
+		return inv, err
+	}
 	lateCfg, err := s.configSvc.LateFeeConfig(ctx, appID)
 	if err != nil {
 		return nil, err
@@ -909,7 +1236,14 @@ func (s *BizLifecycleService) AddLateFee(ctx context.Context, appID, id string) 
 
 // ListInvoices lists invoices for an app.
 func (s *BizLifecycleService) ListInvoices(ctx context.Context, filter bizbilling.InvoiceFilter) ([]*bizbilling.BizInvoice, int, error) {
-	return s.repo.ListInvoices(ctx, filter)
+	rows, total, err := s.repo.ListInvoices(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	if err = guardFinancialRows(ctx, s.gate, s.operations, rows); err != nil {
+		return nil, 0, err
+	}
+	return rows, total, nil
 }
 
 // GetInvoice returns an invoice scoped to the app.
@@ -922,9 +1256,44 @@ func (s *BizLifecycleService) GetInvoice(ctx context.Context, appID, id string) 
 // RecordPayment records a manual or gateway payment against an invoice.
 // Supports partial payments; overpayments are credited to the user balance.
 func (s *BizLifecycleService) RecordPayment(ctx context.Context, appID, invoiceID string, req *bizbilling.RecordPaymentRequest) (*bizbilling.BizPayment, error) {
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
 	inv, err := s.getOwnedInvoice(ctx, appID, invoiceID)
 	if err != nil {
 		return nil, err
+	}
+	scope, upgraded, err := financialScopeFor(ctx, s.gate, appID, inv.UserID, inv.Currency)
+	if err != nil {
+		return nil, err
+	}
+	if upgraded {
+		scope.Mode = inv.FinancialScope().Mode
+	}
+	if bizOperationKey(ctx) != "" {
+		id, hash := legacyPaymentIdentity(ctx, appID, invoiceID, req)
+		receipt, err := legacyPaymentReceipt(inv, id, hash)
+		if err != nil {
+			return nil, err
+		}
+		if receipt != nil {
+			if upgraded {
+				return s.completedLegacyPayment(ctx, inv, receipt)
+			}
+			return s.finishLegacyPayment(ctx, inv, receipt)
+		}
+	}
+	if upgraded {
+		event, err := s.applyFinancialCommand(ctx, bizbilling.Command{Kind: bizbilling.CommandManualPayment, Scope: scope, ManualPayment: &bizbilling.ManualPayment{InvoiceID: invoiceID, AmountPaisa: req.AmountPaisa, TDSPaisa: req.TDSPaisa, Method: req.Method, Reference: req.Reference, Notes: req.Notes, GatewayPaymentID: req.GatewayTxnID}})
+		if err != nil {
+			return nil, err
+		}
+		return event.PaymentAfter, nil
+	}
+	if bizOperationKey(ctx) != "" {
+		return s.recordLegacyPayment(ctx, appID, invoiceID, req)
 	}
 	if !bizbilling.PayableStatuses[inv.Status] {
 		return nil, errors.BadRequest("invoice is not payable in its current status")
@@ -948,6 +1317,7 @@ func (s *BizLifecycleService) RecordPayment(ctx context.Context, appID, invoiceI
 		Currency:         inv.Currency,
 		Method:           req.Method,
 		GatewayPaymentID: req.GatewayTxnID,
+		Reference:        req.Reference,
 		Status:           bizbilling.PaymentStatusSuccess,
 		TDSPaisa:         req.TDSPaisa,
 		Notes:            req.Notes,
@@ -1011,41 +1381,62 @@ func (s *BizLifecycleService) RecordPayment(ctx context.Context, appID, invoiceI
 
 // RefundPayment records a full or partial refund.
 func (s *BizLifecycleService) RefundPayment(ctx context.Context, appID, paymentID string, req *bizbilling.RefundPaymentRequest) (*bizbilling.BizPayment, error) {
+	ctx, finishMutation, mutationErr := BeginBizMutation(ctx, s.gate, appID)
+	if mutationErr != nil {
+		return nil, mutationErr
+	}
+	defer releaseBizMutation(s.logger, finishMutation)
 	payment, err := s.repo.GetPayment(ctx, paymentID)
 	if err != nil || payment.AppID != appID {
 		return nil, errors.NotFound("payment", paymentID)
 	}
-	if payment.Status != bizbilling.PaymentStatusSuccess {
-		return nil, errors.BadRequest("only successful payments can be refunded")
+	if bizOperationKey(ctx) != "" {
+		id, hash := legacyRefundIdentity(ctx, appID, paymentID, req)
+		receipt, err := legacyRefundReceipt(payment, id, hash)
+		if err != nil {
+			return nil, err
+		}
+		if receipt != nil {
+			return s.finishLegacyRefund(ctx, payment, receipt)
+		}
+	}
+	if payment.GatewayBinding != nil {
+		if s.refunds == nil {
+			return nil, bizbilling.ErrMerchantUnavailable
+		}
+		result, refundErr := s.refunds.Request(ctx, appID, paymentID, *req, bizOperationKey(ctx))
+		if refundErr != nil {
+			return nil, refundErr
+		}
+		event, readErr := s.operations.completedFinancialEvent(ctx, appID, result.OperationID)
+		if readErr != nil || event.PaymentAfter == nil {
+			return nil, &bizbilling.OperationFailure{Result: result, Cause: bizbilling.ErrGatewayPending}
+		}
+		return event.PaymentAfter, nil
+	}
+	if payment.Method == "gateway" || payment.Gateway != "" {
+		return nil, bizbilling.ErrLegacyReviewRequired
+	}
+	scope, upgraded, scopeErr := financialScopeFor(ctx, s.gate, appID, payment.UserID, payment.Currency)
+	if upgraded {
+		scope.Mode = payment.FinancialScope().Mode
+	}
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
+	if upgraded {
+		reason := req.Reason
+		if reason == "" {
+			reason = "offline refund recorded by business"
+		}
+		event, err := s.applyFinancialCommand(ctx, bizbilling.Command{Kind: bizbilling.CommandOfflineRefund, Scope: scope, OfflineRefund: &bizbilling.RefundReservationRequest{PaymentID: paymentID, AmountPaisa: req.AmountPaisa, Reason: reason}})
+		if err != nil {
+			return nil, err
+		}
+		return event.PaymentAfter, nil
 	}
 
-	refundable := payment.AmountPaisa - payment.RefundedPaisa
-	amount := req.AmountPaisa
-	if amount == 0 {
-		amount = refundable
-	}
-	if amount <= 0 || amount > refundable {
-		return nil, errors.BadRequest("invalid refund amount")
-	}
-
-	now := time.Now().UTC()
-	payment.RefundedPaisa += amount
-	if payment.RefundedPaisa >= payment.AmountPaisa {
-		payment.Status = bizbilling.PaymentStatusRefunded
-	}
-	payment.UpdatedAt = now
-	if _, err := s.stores.Payments.Update(ctx, paymentID, func(p *bizbilling.BizPayment) error {
-		*p = *payment
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-
-	s.notifier.Send(ctx, appID, payment.UserID, "biz_refund_processed", "", map[string]interface{}{
-		"amount":       FormatPaisa(amount, payment.Currency),
-		"company_name": s.companyName(ctx, appID),
-	})
-	return payment, nil
+	return s.refundLegacyPayment(ctx, appID, paymentID, req)
 }
 
 // RecordGatewayPayment marks the invoice matching a gateway order as paid.
@@ -1074,7 +1465,14 @@ func (s *BizLifecycleService) RecordGatewayPayment(ctx context.Context, gatewayO
 
 // ListPayments lists payments for an app.
 func (s *BizLifecycleService) ListPayments(ctx context.Context, filter bizbilling.PaymentFilter) ([]*bizbilling.BizPayment, int, error) {
-	return s.repo.ListPayments(ctx, filter)
+	rows, total, err := s.repo.ListPayments(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	if err = guardFinancialRows(ctx, s.gate, s.operations, rows); err != nil {
+		return nil, 0, err
+	}
+	return rows, total, nil
 }
 
 // GetPayment returns a payment scoped to the app.
@@ -1083,6 +1481,10 @@ func (s *BizLifecycleService) GetPayment(ctx context.Context, appID, id string) 
 	if err != nil || p.AppID != appID {
 		return nil, errors.NotFound("payment", id)
 	}
+	if err = guardFinancialRead(ctx, s.gate, s.operations, p.FinancialScope(), p.LastSequence); err != nil {
+		return nil, err
+	}
+
 	return p, nil
 }
 
@@ -1174,5 +1576,31 @@ func dueDateFor(paymentTerms string, from time.Time) time.Time {
 		return from
 	default:
 		return from.AddDate(0, 0, 30)
+	}
+}
+
+// SetLifecycleGate installs the additive app-cutover guard.
+func (s *BizLifecycleService) SetLifecycleGate(g *BizLifecycleGate) {
+	s.gate = g
+	if reader, ok := s.repo.(interface {
+		SetFinancialReadOverlay(bizbillingrepo.FinancialReadOverlay)
+	}); ok {
+		reader.SetFinancialReadOverlay(financialReadOverlay(g, s.operations))
+	}
+	if guarded, ok := s.repo.(interface {
+		SetFinancialWriteGuard(bizbillingrepo.FinancialWriteGuard)
+	}); ok {
+		guarded.SetFinancialWriteGuard(financialWriteGuard(g, s.operations))
+	}
+	if s.stores != nil {
+		s.stores.SetFinancialWriteGuard(financialWriteGuard(g, s.operations))
+		s.stores.SetFinancialReadOverlay(financialReadOverlay(g, s.operations))
+	}
+}
+
+func (s *BizLifecycleService) SetOperationService(operations *BizOperationService) {
+	s.operations = operations
+	if s.gate != nil {
+		s.SetLifecycleGate(s.gate)
 	}
 }

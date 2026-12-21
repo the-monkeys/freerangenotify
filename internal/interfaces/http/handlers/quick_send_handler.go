@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
 
 	"github.com/gofiber/fiber/v2"
@@ -38,29 +37,22 @@ func (h *QuickSendHandler) SetIdempotencyStore(store *idempotency.Store) {
 // @Tags Quick Send
 // @Accept json
 // @Produce json
+// @Param Idempotency-Key header string false "Optional ASCII key: 1-256 letters, digits, underscores or hyphens; reuse only for the identical request in this application/environment/endpoint"
+// @Param X-Idempotency-Key header string false "Alias; if both headers are supplied their values must match"
 // @Param body body dto.QuickSendRequest true "Quick send request"
 // @Success 202 {object} map[string]interface{}
 // @Failure 400 {object} map[string]interface{}
 // @Failure 401 {object} map[string]interface{}
+// @Failure 409 {object} map[string]interface{} "Key conflict or pending outcome; reconcile before retrying"
+// @Failure 503 {object} map[string]interface{} "Idempotency storage or receipt unavailable"
 // @Failure 500 {object} map[string]interface{}
 // @Security ApiKeyAuth
 // @Security BearerAuth
 // @Router /v1/quick-send [post]
-func (h *QuickSendHandler) Send(c *fiber.Ctx) error {
+func (h *QuickSendHandler) Send(c *fiber.Ctx) (returnedErr error) {
 	appID, ok := c.Locals("app_id").(string)
 	if !ok || appID == "" {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "application not authenticated"})
-	}
-
-	// Idempotency: return cached response if key present and we've seen it before
-	if h.idemp != nil {
-		key := idempotency.GetIdempotencyKey(c)
-		if key != "" {
-			cached, err := h.idemp.Get(c.Context(), appID, key)
-			if err == nil && cached != nil {
-				return c.Status(cached.Status).Send(cached.Body)
-			}
-		}
 	}
 
 	var req dto.QuickSendRequest
@@ -74,6 +66,14 @@ func (h *QuickSendHandler) Send(c *fiber.Ctx) error {
 
 	if envID, ok := c.Locals("environment_id").(string); ok {
 		req.EnvironmentID = envID
+	}
+
+	operation, handled, err := beginNotificationOperation(c, h.idemp, appID, "quick", req, h.logger)
+	if handled {
+		return err
+	}
+	if operation != nil {
+		defer operation.finish(c, &returnedErr)
 	}
 
 	result, err := h.service.Send(c.Context(), appID, &req)
@@ -108,7 +108,8 @@ func (h *QuickSendHandler) Send(c *fiber.Ctx) error {
 		}
 
 		// Typed AppError (e.g. NotFound from user resolution)
-		if appErr, ok := err.(*pkgerrors.AppError); ok {
+		var appErr *pkgerrors.AppError
+		if errors.As(err, &appErr) {
 			return c.Status(appErr.GetHTTPStatus()).JSON(fiber.Map{
 				"success": false,
 				"error": fiber.Map{
@@ -119,15 +120,6 @@ func (h *QuickSendHandler) Send(c *fiber.Ctx) error {
 		}
 
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	// Idempotency: cache success response for replay
-	if h.idemp != nil {
-		key := idempotency.GetIdempotencyKey(c)
-		if key != "" {
-			bodyBytes, _ := json.Marshal(result)
-			_ = h.idemp.Set(c.Context(), appID, key, fiber.StatusAccepted, bodyBytes)
-		}
 	}
 
 	return c.Status(fiber.StatusAccepted).JSON(result)

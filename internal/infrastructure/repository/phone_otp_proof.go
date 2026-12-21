@@ -13,6 +13,57 @@ func (r *redisOTPRepository) DeletePhoneOTPIfCodeMatches(ctx context.Context, ui
 	return r.client.Eval(ctx, `local raw=redis.call('GET',KEYS[1]);if not raw then return 0 end;local p=cjson.decode(raw);if p.otp_code==ARGV[1] then redis.call('DEL',KEYS[1]) end;return 1`, []string{r.phoneKey(uid)}, code).Err()
 }
 
+// Snapshot and replacement are one transaction: a consumed proof cannot be
+// captured by a stale read and resurrected after a rejected resend.
+func (r *redisOTPRepository) ReplacePhoneOTP(ctx context.Context, uid string, next *auth.PendingRegistration) (*auth.PendingRegistration, time.Time, error) {
+	raw, err := json.Marshal(next)
+	if err != nil || next == nil {
+		return nil, time.Time{}, fmt.Errorf("Phone verification proof invalid")
+	}
+	const replace = `local old=redis.call('GET',KEYS[1]);local expiry=redis.call('PEXPIRETIME',KEYS[1]);redis.call('SET',KEYS[1],ARGV[1],'PX',ARGV[2]);return {old or '',expiry}`
+	result, err := r.client.Eval(ctx, replace, []string{r.phoneKey(uid)}, string(raw), otpTTL.Milliseconds()).Slice()
+	if err != nil || len(result) != 2 {
+		return nil, time.Time{}, fmt.Errorf("Phone verification proof replacement unavailable")
+	}
+	previousRaw, _ := result[0].(string)
+	if previousRaw == "" {
+		return nil, time.Time{}, nil
+	}
+	var previous auth.PendingRegistration
+	expiry, ok := result[1].(int64)
+	if json.Unmarshal([]byte(previousRaw), &previous) != nil || !ok || expiry <= 0 || previous.CreatedAt.IsZero() || previous.Attempts < 0 || previous.Attempts >= 5 {
+		return nil, time.Time{}, nil
+	}
+	deadline := time.UnixMilli(expiry)
+	if proofExpiry := previous.CreatedAt.Add(10 * time.Minute); proofExpiry.Before(deadline) {
+		deadline = proofExpiry
+	}
+	return &previous, deadline, nil
+}
+
+// Restore only the failed replacement, preserving the old proof's attempts and
+// original absolute expiry. A newer or consumed proof is never overwritten.
+func (r *redisOTPRepository) RestorePhoneOTP(ctx context.Context, uid string, expected, previous *auth.PendingRegistration, deadline time.Time) error {
+	if expected == nil {
+		return fmt.Errorf("Phone verification proof invalid")
+	}
+	prior := ""
+	if previous != nil {
+		raw, err := json.Marshal(previous)
+		if err != nil {
+			return fmt.Errorf("Phone verification proof invalid")
+		}
+		prior = string(raw)
+	}
+	const restore = `local raw=redis.call('GET',KEYS[1]);if not raw then return 0 end;local p=cjson.decode(raw);if p.otp_code~=ARGV[1] or p.created_at~=ARGV[2] or p.email~=ARGV[3] then return 0 end;
+ local clock=redis.call('TIME');local now=tonumber(clock[1])*1000+math.floor(tonumber(clock[2])/1000);
+ if ARGV[4]~='' and tonumber(ARGV[5])>now then redis.call('SET',KEYS[1],ARGV[4]);redis.call('PEXPIREAT',KEYS[1],ARGV[5]);else redis.call('DEL',KEYS[1]) end;return 1`
+	if err := r.client.Eval(ctx, restore, []string{r.phoneKey(uid)}, expected.OTPCode, expected.CreatedAt.Format(time.RFC3339Nano), expected.Email, prior, deadline.UnixMilli()).Err(); err != nil {
+		return fmt.Errorf("Phone verification proof restoration unavailable")
+	}
+	return nil
+}
+
 // Read the timestamp in Go (including legacy timezone offsets); the Lua CAS
 // binds the decision to that exact proof, preserves TTL, and consumes success.
 func (r *redisOTPRepository) VerifyPhoneOTPProof(ctx context.Context, uid, phone, code string) (*auth.PendingRegistration, error) {
